@@ -31,6 +31,8 @@ export interface ModalProps {
   containerClassName?: string;
   panelClassName?: string;
   bodyClassName?: string;
+  /** En mobile se ancla abajo y ocupa el ancho completo (bottom sheet). */
+  mobileSheet?: boolean;
   onPanelPointerDown?: React.PointerEventHandler<HTMLDivElement>;
   children: React.ReactNode;
 }
@@ -50,6 +52,7 @@ export const Modal: React.FC<ModalProps> = ({
   containerClassName = '',
   panelClassName = '',
   bodyClassName = 'p-4 sm:p-6',
+  mobileSheet = false,
   onPanelPointerDown,
   children,
 }) => {
@@ -98,7 +101,9 @@ export const Modal: React.FC<ModalProps> = ({
         }
         pointerDownOnBackdrop.current = false;
       }}
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-5 animate-fade-in ${containerClassName}`}
+      className={`fixed inset-0 ${zIndexClass} flex ${
+        mobileSheet ? 'items-end sm:items-center max-sm:p-0' : 'items-center'
+      } justify-center bg-black/55 backdrop-blur-xs p-3 sm:p-5 animate-fade-in ${containerClassName}`}
     >
       <div
         onMouseDown={(e) => {
@@ -107,7 +112,9 @@ export const Modal: React.FC<ModalProps> = ({
         }}
         onClick={(e) => e.stopPropagation()}
         onPointerDown={onPanelPointerDown}
-        className={`w-full ${MODAL_SIZE_MAP[size]} max-h-[92vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-scale-in ${panelClassName}`}
+        className={`w-full ${MODAL_SIZE_MAP[size]} max-h-[92vh] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col animate-scale-in ${
+          mobileSheet ? 'max-sm:rounded-b-none max-sm:max-h-[96vh]' : ''
+        } ${panelClassName}`}
       >
         {/* Standardized Modal Header */}
         <div

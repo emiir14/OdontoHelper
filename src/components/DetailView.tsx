@@ -29,6 +29,7 @@ import {
   UserPlus,
   Truck,
   CalendarDays,
+  CalendarPlus,
   Laptop,
   RotateCcw as DiscardIcon,
   X,
@@ -41,9 +42,20 @@ import {
   formatClinicalNoteText,
   hydrateClinicalNote,
 } from '../core/clinical/clinicalTemplates';
+import {
+  AppointmentSuggestion,
+  buildAppointmentSuggestion,
+} from '../core/clinical/appointmentSuggestion';
+import {
+  AppointmentConfirmModal,
+  AppointmentFormValues,
+  AppointmentSuggestionCard,
+  EmptyAppointmentCard,
+  ScheduledAppointmentsCard,
+} from './appointment/AppointmentPlanner';
 import { downloadTextFile, resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
 import { ExportFormatter, formatTimeDisplay } from '../core/export/formatter';
-import { ClinicalNote, TranscriptSegment, TranscriptionMode } from '../core/types';
+import { ClinicalNote, Appointment, TranscriptSegment, TranscriptionMode } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { audioStore, useAppStore } from '../store/useAppStore';
 import { AnchoredDropdown } from './ui/AnchoredDropdown';
@@ -96,7 +108,9 @@ export const DetailView: React.FC = () => {
     professionals,
     activeProfessionalId,
     profile,
-    captureAppointmentFromTranscript,
+    createAppointment,
+    updateAppointment,
+    deleteAppointment,
     setAgendaDate,
     localAudioAvailability,
     exportSessionAudioWav,
@@ -136,6 +150,14 @@ export const DetailView: React.FC = () => {
   );
   const [restoredDraftAt, setRestoredDraftAt] = useState<number | null>(null);
   const [isNoteDirty, setIsNoteDirty] = useState(false);
+  const [suggestionDismissed, setSuggestionDismissed] = useState(false);
+  const [appointmentModal, setAppointmentModal] = useState<{
+    mode: 'create' | 'edit';
+    appointmentId?: string;
+    values: AppointmentFormValues;
+    sourceQuote?: string;
+  } | null>(null);
+  const [appointmentSaving, setAppointmentSaving] = useState(false);
   const baselineNoteSnapshotRef = useRef<string>('');
   const noteDraftKey = activeSession ? `detail:clinical_note:${activeSession.id}` : '';
   const noteDirtyKey = activeSession ? `detail_note:${activeSession.id}` : '';
@@ -213,6 +235,47 @@ export const DetailView: React.FC = () => {
     if (!activeSession) return [];
     return appointments.filter((a) => !a.deletedAt && a.sourceSessionId === activeSession.id);
   }, [appointments, activeSession?.id]);
+
+  const appointmentSuggestion = useMemo(() => {
+    if (!activeSession || linkedAppointments.length > 0 || suggestionDismissed) return null;
+    const transcriptText = activeTranscript.map((s) => s.text).join(' ').trim();
+    return buildAppointmentSuggestion({
+      transcriptText,
+      nextVisit: noteDraft.nextVisit || activeSession.clinicalNote?.nextVisit || '',
+      referenceDate: new Date(activeSession.createdAt || Date.now()),
+      patientId: linkedPatient?.id,
+      patientName:
+        linkedPatient?.fullName ||
+        (activeSession.reference && !/^dictado r[aá]pido/i.test(activeSession.reference)
+          ? activeSession.reference.trim()
+          : '') ||
+        '',
+    });
+  }, [
+    activeSession?.id,
+    activeSession?.createdAt,
+    activeSession?.clinicalNote?.nextVisit,
+    activeTranscript,
+    noteDraft.nextVisit,
+    linkedPatient?.id,
+    linkedPatient?.fullName,
+    linkedAppointments.length,
+    suggestionDismissed,
+  ]);
+
+  useEffect(() => {
+    if (!activeSession) {
+      setSuggestionDismissed(false);
+      return;
+    }
+    try {
+      setSuggestionDismissed(
+        window.localStorage.getItem(`detail:appt-suggestion-dismissed:${activeSession.id}`) === '1'
+      );
+    } catch {
+      setSuggestionDismissed(false);
+    }
+  }, [activeSession?.id]);
 
   // Auto-scroll to latest segment as new chunks stream in
   useEffect(() => {
@@ -485,6 +548,144 @@ export const DetailView: React.FC = () => {
     showToast(`Paciente ${selected.fullName} vinculado a la ficha`, 'info');
   };
 
+  const buildAppointmentDefaults = (
+    suggestion?: AppointmentSuggestion | null
+  ): AppointmentFormValues => {
+    const fallback = new Date();
+    fallback.setDate(fallback.getDate() + 7);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const fallbackDate = `${fallback.getFullYear()}-${pad(fallback.getMonth() + 1)}-${pad(
+      fallback.getDate()
+    )}`;
+    const defaultProfessional =
+      professionals.find((p) => p.id === activeProfessionalId) ||
+      professionals.find((p) => p.role === 'owner') ||
+      professionals[0];
+
+    return {
+      patientId: linkedPatient?.id || '',
+      patientName:
+        linkedPatient?.fullName ||
+        noteDraft.patient?.fullName?.trim() ||
+        (activeSession.reference && !/^dictado r[aá]pido/i.test(activeSession.reference)
+          ? activeSession.reference.trim()
+          : '') ||
+        '',
+      date: suggestion?.date || fallbackDate,
+      startTime: suggestion?.startTime || '09:30',
+      durationMin: suggestion?.durationMin || 30,
+      procedure: suggestion?.procedure || noteDraft.nextVisit?.trim() || 'Control odontológico',
+      professionalId: defaultProfessional?.id || '',
+      notes: suggestion ? `Sugerido desde la consulta: "${suggestion.matchedText}"` : '',
+    };
+  };
+
+  const openAppointmentPlanner = (suggestion?: AppointmentSuggestion | null) => {
+    setAppointmentModal({
+      mode: 'create',
+      values: buildAppointmentDefaults(suggestion),
+      sourceQuote: suggestion?.matchedText,
+    });
+  };
+
+  const openAppointmentEditor = (appointment: Appointment) => {
+    setAppointmentModal({
+      mode: 'edit',
+      appointmentId: appointment.id,
+      values: {
+        patientId: appointment.patientId || '',
+        patientName: appointment.patientName,
+        date: appointment.date,
+        startTime: appointment.startTime,
+        durationMin: appointment.durationMin,
+        procedure: appointment.procedure,
+        professionalId: appointment.professionalId || '',
+        notes: appointment.notes || '',
+      },
+    });
+  };
+
+  const handleAppointmentSubmit = async (values: AppointmentFormValues) => {
+    if (appointmentSaving) return;
+    if (!values.patientName.trim()) {
+      showToast('Indicá el nombre del paciente para agendar el turno.', 'warning');
+      return;
+    }
+    if (!values.procedure.trim()) {
+      showToast('Indicá el motivo del turno.', 'warning');
+      return;
+    }
+
+    setAppointmentSaving(true);
+    try {
+      const chosenPatient = patients.find((p) => p.id === values.patientId && !p.deletedAt);
+      const chosenProfessional = professionals.find((p) => p.id === values.professionalId);
+      const payload = {
+        patientId: chosenPatient?.id,
+        patientName: chosenPatient?.fullName || values.patientName.trim(),
+        professionalId: chosenProfessional?.id,
+        professionalName: chosenProfessional?.fullName,
+        date: values.date,
+        startTime: values.startTime,
+        durationMin: values.durationMin,
+        procedure: values.procedure.trim(),
+        status: 'pending' as const,
+        notes: values.notes.trim() || undefined,
+      };
+
+      if (appointmentModal?.mode === 'edit' && appointmentModal.appointmentId) {
+        await updateAppointment(appointmentModal.appointmentId, payload);
+      } else {
+        await createAppointment({
+          ...payload,
+          sourceSessionId: activeSession.id,
+          autoCaptured: true,
+        });
+        try {
+          window.localStorage.setItem(
+            `detail:appt-suggestion-dismissed:${activeSession.id}`,
+            '1'
+          );
+        } catch {
+          // localStorage puede no estar disponible; no bloquea el agendado.
+        }
+        setSuggestionDismissed(true);
+      }
+
+      setAppointmentModal(null);
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo guardar el turno.',
+        'warning'
+      );
+    } finally {
+      setAppointmentSaving(false);
+    }
+  };
+
+  const handleRemoveAppointment = (appointment: Appointment) => {
+    openConfirm({
+      title: '¿Quitar turno de la Agenda?',
+      description: `Se eliminará el turno de ${appointment.patientName} del ${appointment.date} a las ${appointment.startTime} hs.`,
+      confirmText: 'Quitar turno',
+      cancelText: 'Cancelar',
+      isDestructive: true,
+      onConfirm: () => deleteAppointment(appointment.id),
+    });
+  };
+
+  const dismissAppointmentSuggestion = () => {
+    setSuggestionDismissed(true);
+    try {
+      window.localStorage.setItem(
+        `detail:appt-suggestion-dismissed:${activeSession.id}`,
+        '1'
+      );
+    } catch {
+      // localStorage puede no estar disponible; la sugerencia igual se oculta.
+    }
+  };
+
   const handleSaveClinicalNote = async () => {
     const patientName =
       noteDraft.patient?.fullName?.trim() || activeSession.reference?.trim() || '';
@@ -559,8 +760,20 @@ export const DetailView: React.FC = () => {
     !hasLinkedPatient &&
     Boolean(noteDraft.patient?.fullName?.trim() || activeSession.reference?.trim());
 
+  const appointmentSuggestionDateLabel = appointmentSuggestion
+    ? new Date(`${appointmentSuggestion.date}T12:00:00`).toLocaleDateString('es-UY', {
+        weekday: 'short',
+        day: 'numeric',
+        month: 'short',
+      })
+    : '';
+
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5 lg:h-full lg:flex lg:flex-col lg:overflow-hidden print:h-auto print:overflow-visible">
+    <div
+      className={`w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 space-y-5 lg:h-full lg:flex lg:flex-col lg:overflow-hidden print:h-auto print:overflow-visible ${
+        appointmentSuggestion ? 'pb-28 lg:pb-5' : 'pb-5'
+      }`}
+    >
       {/* Hidden Audio Player Element */}
       {audioUrl && (
         <audio
@@ -809,25 +1022,13 @@ export const DetailView: React.FC = () => {
                       <Truck className="w-3.5 h-3.5" />
                     </button>
                     <button
-                      onClick={async () => {
+                      onClick={() => {
                         setShowExportMenu(false);
-                        const linkedPat = activeSession.patientId
-                          ? patients.find((p) => p.id === activeSession.patientId)
-                          : undefined;
-                        await captureAppointmentFromTranscript(
-                          ExportFormatter.toCleanPlainText(activeTranscript),
-                          {
-                            sessionId: activeSession.id,
-                            patientId: linkedPat?.id,
-                            patientName: linkedPat?.fullName || activeSession.reference,
-                            referenceDate: new Date(activeSession.createdAt || Date.now()),
-                            silentIfNone: false,
-                          }
-                        );
+                        openAppointmentPlanner(appointmentSuggestion);
                       }}
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
-                      <span>Detectar turno para Agenda</span>
+                      <span>Agendar turno</span>
                       <CalendarDays className="w-3.5 h-3.5" />
                     </button>
                 </AnchoredDropdown>
@@ -1021,40 +1222,26 @@ export const DetailView: React.FC = () => {
             </div>
           ) : null}
 
-          {/* Auto-Captured Agenda Appointment Card */}
-          {linkedAppointments.length > 0 && (
-            <div className="p-4 rounded-2xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/60 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold text-teal-900 dark:text-teal-200">
-                  <CalendarDays className="w-4 h-4 text-teal-600 shrink-0" />
-                  <span>Turno agregado a Agenda</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAgendaDate(linkedAppointments[0].date);
-                    setView('agenda');
-                  }}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
-                >
-                  Ver en Agenda
-                </button>
-              </div>
-              {linkedAppointments.map((appt) => (
-                <div
-                  key={appt.id}
-                  className="text-xs text-slate-700 dark:text-slate-200 space-y-0.5"
-                >
-                  <div className="font-mono tabular-nums font-semibold">
-                    {appt.date} · {appt.startTime} hs
-                  </div>
-                  <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                    {appt.procedure}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          {/* Appointment suggestion / linked appointment */}
+          {linkedAppointments.length > 0 ? (
+            <ScheduledAppointmentsCard
+              appointments={linkedAppointments}
+              onView={(date) => {
+                setAgendaDate(date);
+                setView('agenda');
+              }}
+              onReschedule={openAppointmentEditor}
+              onRemove={handleRemoveAppointment}
+            />
+          ) : appointmentSuggestion ? (
+            <AppointmentSuggestionCard
+              suggestion={appointmentSuggestion}
+              onSchedule={() => openAppointmentPlanner(appointmentSuggestion)}
+              onDismiss={dismissAppointmentSuggestion}
+            />
+          ) : activeTranscript.length > 0 ? (
+            <EmptyAppointmentCard onSchedule={() => openAppointmentPlanner(null)} />
+          ) : null}
 
           {/* Transcription CTA, Progress, or Completed Data Management Card */}
           {activeSession.status !== 'completed' || isTranscribingThisSession ? (
@@ -1628,6 +1815,57 @@ export const DetailView: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Mobile sticky appointment suggestion */}
+      {appointmentSuggestion && (
+        <div className="no-print lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-teal-200/80 dark:border-teal-900/60 bg-white/95 dark:bg-slate-900/95 backdrop-blur px-3 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(15,23,42,0.12)]">
+          <div className="flex items-center gap-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-teal-700 dark:text-teal-300">
+                <CalendarPlus className="w-3 h-3 shrink-0" />
+                <span>Turno detectado</span>
+              </div>
+              <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate tabular-nums">
+                {appointmentSuggestionDateLabel} · {appointmentSuggestion.startTime} hs
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                {appointmentSuggestion.procedure}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAppointmentPlanner(appointmentSuggestion)}
+              className="shrink-0 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors min-h-[44px]"
+            >
+              Agendar
+            </button>
+            <button
+              type="button"
+              onClick={dismissAppointmentSuggestion}
+              aria-label="Descartar sugerencia de turno"
+              className="shrink-0 p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Appointment confirmation modal */}
+      {appointmentModal && (
+        <AppointmentConfirmModal
+          mode={appointmentModal.mode}
+          initialValues={appointmentModal.values}
+          patients={patients.filter((p) => !p.deletedAt)}
+          professionals={professionals}
+          sourceQuote={appointmentModal.sourceQuote}
+          saving={appointmentSaving}
+          onClose={() => {
+            if (!appointmentSaving) setAppointmentModal(null);
+          }}
+          onSubmit={handleAppointmentSubmit}
+        />
+      )}
     </div>
   );
 };

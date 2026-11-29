@@ -1848,35 +1848,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().applyTranscriptToIntake(intakeTarget, joinedText, sessionId);
       } else {
         set({ activeIntakeRecordingTarget: null });
-        const joinedText = segments.map((s) => s.text).join(' ').trim();
-        const alreadyLinked = get().appointments.some((a) => a.sourceSessionId === sessionId);
-        let autoAppt: Appointment | null = null;
-        if (joinedText && !alreadyLinked) {
-          const linkedPatient = currentSession?.patientId
-            ? get().patients.find((p) => p.id === currentSession.patientId)
-            : undefined;
-          const refLabel =
-            linkedPatient?.fullName ||
-            (currentSession?.reference &&
-            !/^dictado r[aá]pido/i.test(currentSession.reference)
-              ? currentSession.reference
-              : undefined);
-          autoAppt = await get().captureAppointmentFromTranscript(joinedText, {
-            sessionId,
-            patientId: linkedPatient?.id,
-            patientName: refLabel,
-            referenceDate: new Date(currentSession?.createdAt || Date.now()),
-            silentIfNone: true,
-          });
-        }
-        if (autoAppt) {
-          get().showToast(
-            `Turno captado en la conversación: ${autoAppt.date} a las ${autoAppt.startTime} hs`,
-            'success'
-          );
-        } else {
-          get().showToast('Transcripción completada con éxito', 'success');
-        }
+        get().showToast('Transcripción completada con éxito', 'success');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error en la transcripción';
