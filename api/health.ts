@@ -23,10 +23,12 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim() &&
       (process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || '').trim()
   );
+  const groqProxyConfigured = Boolean((process.env.GROQ_API_KEY || '').trim());
 
   return sendJson(res, 200, {
     ok: true,
     supabaseConfigured,
+    groqProxyConfigured,
     dbProvider: supabaseConfigured ? 'supabase' : 'local',
   });
 }

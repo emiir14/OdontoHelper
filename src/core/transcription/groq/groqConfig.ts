@@ -1,12 +1,18 @@
 /**
- * Configuración local del motor de transcripción en la nube (Groq).
+ * Configuración del motor de transcripción en la nube (Groq).
  *
- * La API key vive SOLO en este dispositivo (localStorage). Nunca se incluye
- * en el bundle ni se sincroniza con Supabase: cada profesional usa su propia
- * clave y su propio cupo gratuito.
+ * Hay dos formas de autenticar:
+ *  1. Clave del servidor (recomendada para producción): se configura una sola
+ *     vez como `GROQ_API_KEY` en Vercel y la app la usa a través de
+ *     `/api/groq-transcribe`. La clave nunca llega al navegador.
+ *  2. Clave personal: se guarda SOLO en este dispositivo (localStorage), para
+ *     uso offline, escritorio o instalaciones sin backend propio.
  */
 
+import { isTauriDesktop } from '../../runtime/platform';
+
 export type GroqModelId = 'whisper-large-v3-turbo' | 'whisper-large-v3';
+export type GroqTransport = 'direct' | 'proxy';
 
 export interface GroqConfig {
   /** Motor en la nube habilitado. */
@@ -57,7 +63,11 @@ export const DEFAULT_GROQ_CONFIG: GroqConfig = {
 const STORAGE_KEY = 'odontohelper:groq:config:v1';
 
 const listeners = new Set<(config: GroqConfig) => void>();
+const serverListeners = new Set<(available: boolean) => void>();
 let cachedConfig: GroqConfig | null = null;
+/** ¿El servidor tiene configurada una GROQ_API_KEY? Se consulta a /api/health. */
+let serverAvailable = false;
+let serverStatusChecked = false;
 
 function safeStorage(): Storage | null {
   try {
@@ -128,15 +138,95 @@ export function subscribeGroqConfig(listener: (config: GroqConfig) => void): () 
   };
 }
 
-/** Solo se usa Groq cuando está habilitado, hay clave y el aviso fue aceptado. */
+/* ============================================================
+ * Clave del servidor (proxy /api/groq-transcribe)
+ * ============================================================ */
+
+export function isGroqServerAvailable(): boolean {
+  return serverAvailable;
+}
+
+export function hasGroqServerStatus(): boolean {
+  return serverStatusChecked;
+}
+
+export function setGroqServerAvailable(available: boolean): void {
+  const next = Boolean(available);
+  const changed = next !== serverAvailable || !serverStatusChecked;
+  serverAvailable = next;
+  serverStatusChecked = true;
+  if (changed) {
+    serverListeners.forEach((listener) => {
+      try {
+        listener(next);
+      } catch {
+        // Un suscriptor roto no debe bloquear al resto.
+      }
+    });
+  }
+}
+
+export function subscribeGroqServerStatus(
+  listener: (available: boolean) => void
+): () => void {
+  serverListeners.add(listener);
+  return () => {
+    serverListeners.delete(listener);
+  };
+}
+
+/**
+ * Consulta /api/health para saber si el despliegue tiene GROQ_API_KEY.
+ * En escritorio/Tauri no hay backend propio: se usa la clave personal.
+ */
+export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boolean> {
+  if (typeof window === 'undefined' || isTauriDesktop()) {
+    setGroqServerAvailable(false);
+    return false;
+  }
+  try {
+    const timeout =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(3000)
+        : undefined;
+    const response = await fetch('/api/health', {
+      headers: { Accept: 'application/json' },
+      signal: signal ?? timeout,
+    });
+    if (!response.ok) {
+      setGroqServerAvailable(false);
+      return false;
+    }
+    const data = (await response.json()) as { groqProxyConfigured?: boolean };
+    const available = data.groqProxyConfigured === true;
+    setGroqServerAvailable(available);
+    return available;
+  } catch {
+    setGroqServerAvailable(false);
+    return false;
+  }
+}
+
+/** Clave personal si existe; si no, proxy con la clave del servidor. */
+export function resolveGroqTransport(config: GroqConfig = readGroqConfig()): GroqTransport {
+  return config.apiKey ? 'direct' : 'proxy';
+}
+
+/** Solo se usa Groq cuando está habilitado, hay una clave disponible y el aviso fue aceptado. */
 export function isGroqReady(config: GroqConfig = readGroqConfig()): boolean {
-  return Boolean(config.enabled && config.apiKey && config.consentAccepted);
+  return Boolean(
+    config.enabled && config.consentAccepted && (config.apiKey || serverAvailable)
+  );
 }
 
 /** Motivo por el que Groq no está operativo, para mostrarlo en la UI. */
 export function getGroqReadinessIssue(config: GroqConfig = readGroqConfig()): string | null {
   if (!config.enabled) return 'El motor en la nube está desactivado.';
-  if (!config.apiKey) return 'Falta la API key de Groq.';
+  if (!config.apiKey && !serverAvailable) {
+    return serverStatusChecked
+      ? 'Falta la API key de Groq y el servidor no tiene una clave configurada.'
+      : 'Falta la API key de Groq.';
+  }
   if (!config.consentAccepted) return 'Falta aceptar el aviso de privacidad.';
   return null;
 }

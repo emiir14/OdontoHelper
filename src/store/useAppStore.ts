@@ -38,7 +38,10 @@ import {
   resolveCloudAudioCapability,
 } from '../core/audio/cloudAudioSync';
 import { RecordingController, VuData } from '../core/audio/recordingController';
-import { isGroqReady } from '../core/transcription/groq/groqConfig';
+import {
+  isGroqReady,
+  refreshGroqServerStatus,
+} from '../core/transcription/groq/groqConfig';
 import {
   formatQuotaDuration,
   getGroqQuotaSnapshot,
@@ -659,6 +662,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   init: async () => {
     try {
       applyThemeClass('light');
+      // Consulta en segundo plano si el despliegue tiene GROQ_API_KEY. No
+      // bloquea el arranque: si tarda, el motor local sigue disponible.
+      void refreshGroqServerStatus();
       let visitedLoginRoute = false;
       if (typeof window !== 'undefined') {
         const parsed = parseAppLocation(window.location.pathname, window.location.search);

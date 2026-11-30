@@ -8,6 +8,7 @@ import {
   ExternalLink,
   KeyRound,
   RefreshCw,
+  Server,
   ShieldCheck,
   Zap,
 } from 'lucide-react';
@@ -25,11 +26,11 @@ import {
   looksLikeGroqKey,
   maskGroqKey,
 } from '../../core/transcription/groq/groqConfig';
-import { validateGroqKey } from '../../core/transcription/groq/groqClient';
+import { validateGroqKey, validateGroqServerConnection } from '../../core/transcription/groq/groqClient';
 import { useAppStore } from '../../store/useAppStore';
 import { Button } from '../ui/Button';
 import { inputClass, labelCompactClass } from '../ui/uiClasses';
-import { useGroqConfig, useGroqQuota } from './useGroq';
+import { useGroqConfig, useGroqQuota, useGroqServerStatus } from './useGroq';
 
 const TONE_BAR: Record<'ok' | 'warning' | 'empty', string> = {
   ok: 'bg-teal-500',
@@ -47,8 +48,10 @@ export const GroqSettingsCard: React.FC = () => {
   const { showToast } = useAppStore();
   const [config, updateConfig] = useGroqConfig();
   const quota = useGroqQuota(config.model);
+  const server = useGroqServerStatus();
 
   const [showKey, setShowKey] = useState(false);
+  const [showPersonalKey, setShowPersonalKey] = useState(false);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
@@ -57,15 +60,23 @@ export const GroqSettingsCard: React.FC = () => {
   const dailyUsedPct = Math.min(100, Math.round(quota.dailyUsedRatio * 100));
   const hourlyUsedPct = Math.min(100, Math.round(quota.hourlyUsedRatio * 100));
   const keyLooksValid = config.apiKey ? looksLikeGroqKey(config.apiKey) : true;
+  const usingServerKey = server.available && !showPersonalKey && !config.apiKey;
 
   const handleTest = async () => {
-    if (!config.apiKey.trim()) {
-      setTestResult({ ok: false, message: 'Pegá primero la API key de Groq.' });
+    if (!config.apiKey.trim() && !server.available) {
+      setTestResult({
+        ok: false,
+        message: server.checked
+          ? 'El servidor no tiene una clave configurada. Pegá tu API key de Groq.'
+          : 'Todavía no se pudo verificar la clave del servidor.',
+      });
       return;
     }
     setTesting(true);
     setTestResult(null);
-    const result = await validateGroqKey(config.apiKey.trim());
+    const result = config.apiKey.trim()
+      ? await validateGroqKey(config.apiKey.trim())
+      : await validateGroqServerConnection();
     setTestResult({ ok: result.ok, message: result.message });
     setTesting(false);
     showToast(result.message, result.ok ? 'success' : 'warning');
@@ -127,74 +138,146 @@ export const GroqSettingsCard: React.FC = () => {
 
       {config.enabled && (
         <>
-          {/* API key */}
-          <div className="space-y-1.5">
-            <label className={labelCompactClass} htmlFor="groq-api-key">
-              API key personal de Groq
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  id="groq-api-key"
-                  type={showKey ? 'text' : 'password'}
-                  value={config.apiKey}
-                  onChange={(event) => updateConfig({ apiKey: event.target.value })}
-                  placeholder="gsk_..."
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={`${inputClass} pl-9 pr-10 font-mono text-xs`}
-                />
+          {/* Autenticación: clave del servidor o clave personal */}
+          {usingServerKey ? (
+            <div className="rounded-2xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/30 p-3.5 space-y-2.5">
+              <div className="flex items-start gap-2">
+                <Server className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-teal-900 dark:text-teal-200">
+                    Clave de Groq configurada en el servidor
+                  </p>
+                  <p className="text-[11px] text-teal-800/80 dark:text-teal-300/80 leading-relaxed">
+                    La app usa una clave compartida de la instalación. No hace falta pegarla en cada
+                    dispositivo y nunca se envía al navegador.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={testing}
+                  onClick={handleTest}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                >
+                  Probar conexión
+                </Button>
                 <button
                   type="button"
-                  onClick={() => setShowKey((prev) => !prev)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                  aria-label={showKey ? 'Ocultar clave' : 'Mostrar clave'}
-                  title={showKey ? 'Ocultar clave' : 'Mostrar clave'}
+                  onClick={() => setShowPersonalKey(true)}
+                  className="px-2 py-1 rounded-lg text-[10px] font-medium text-teal-700 dark:text-teal-300 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 transition-colors min-h-[28px]"
                 >
-                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  Usar mi propia clave
                 </button>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={testing}
-                onClick={handleTest}
-                icon={<RefreshCw className="w-3.5 h-3.5" />}
-                className="sm:w-auto"
-              >
-                Probar conexión
-              </Button>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Se guarda solo en este dispositivo. Nunca se sincroniza con la nube de OdontoHelper.
-              {config.apiKey && (
-                <span className="ml-1 font-mono text-slate-400">{maskGroqKey(config.apiKey)}</span>
+              {testResult && (
+                <p
+                  className={`text-[11px] flex items-start gap-1.5 ${
+                    testResult.ok
+                      ? 'text-teal-700 dark:text-teal-300'
+                      : 'text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {testResult.ok ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  )}
+                  <span>{testResult.message}</span>
+                </p>
               )}
-            </p>
-            {!keyLooksValid && (
-              <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                Las claves de Groq empiezan con <span className="font-mono">gsk_</span>.
-              </p>
-            )}
-            {testResult && (
-              <p
-                className={`text-[11px] flex items-start gap-1.5 ${
-                  testResult.ok
-                    ? 'text-teal-700 dark:text-teal-300'
-                    : 'text-rose-700 dark:text-rose-300'
-                }`}
-              >
-                {testResult.ok ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
-                ) : (
-                  <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              <label className={labelCompactClass} htmlFor="groq-api-key">
+                API key personal de Groq
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1">
+                  <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    id="groq-api-key"
+                    type={showKey ? 'text' : 'password'}
+                    value={config.apiKey}
+                    onChange={(event) => updateConfig({ apiKey: event.target.value })}
+                    placeholder="gsk_..."
+                    autoComplete="off"
+                    spellCheck={false}
+                    className={`${inputClass} pl-9 pr-10 font-mono text-xs`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((prev) => !prev)}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    aria-label={showKey ? 'Ocultar clave' : 'Mostrar clave'}
+                    title={showKey ? 'Ocultar clave' : 'Mostrar clave'}
+                  >
+                    {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={testing}
+                  onClick={handleTest}
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                  className="sm:w-auto"
+                >
+                  Probar conexión
+                </Button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Se guarda solo en este dispositivo. Nunca se sincroniza con la nube de OdontoHelper.
+                {config.apiKey && (
+                  <span className="ml-1 font-mono text-slate-400">
+                    {maskGroqKey(config.apiKey)}
+                  </span>
                 )}
-                <span>{testResult.message}</span>
               </p>
-            )}
-          </div>
+              {!server.available && server.checked && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Este servidor no tiene una clave compartida. Podés usar tu propia clave gratuita
+                  de Groq.
+                </p>
+              )}
+              {!keyLooksValid && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5" />
+                  Las claves de Groq empiezan con <span className="font-mono">gsk_</span>.
+                </p>
+              )}
+              {testResult && (
+                <p
+                  className={`text-[11px] flex items-start gap-1.5 ${
+                    testResult.ok
+                      ? 'text-teal-700 dark:text-teal-300'
+                      : 'text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {testResult.ok ? (
+                    <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  ) : (
+                    <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                  )}
+                  <span>{testResult.message}</span>
+                </p>
+              )}
+              {server.available && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateConfig({ apiKey: '' });
+                    setShowPersonalKey(false);
+                    setTestResult(null);
+                  }}
+                  className="px-2 py-1 rounded-lg text-[10px] font-medium text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors min-h-[28px]"
+                >
+                  Volver a la clave del servidor
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Modelo */}
           <div className="space-y-2">
@@ -329,9 +412,11 @@ export const GroqSettingsCard: React.FC = () => {
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
               <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[280px] leading-relaxed">
-                {quota.hourlyIsAuthoritative
-                  ? 'La barra por hora usa el dato real que informa Groq; el total diario se estima con el audio enviado.'
-                  : 'Estimado por la app según el audio enviado. El número oficial está en la consola de Groq.'}
+                {usingServerKey
+                  ? 'La clave es compartida por toda la instalación: la barra por hora usa el dato real de Groq y el total diario es una estimación del audio enviado desde este dispositivo.'
+                  : quota.hourlyIsAuthoritative
+                    ? 'La barra por hora usa el dato real que informa Groq; el total diario se estima con el audio enviado.'
+                    : 'Estimado por la app según el audio enviado. El número oficial está en la consola de Groq.'}
               </p>
               <div className="flex items-center gap-1.5">
                 <button
@@ -360,10 +445,10 @@ export const GroqSettingsCard: React.FC = () => {
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                El audio de la consulta sale de este dispositivo y se procesa en servidores de Groq
-                en Estados Unidos. Groq puede retener las entradas hasta 30 días salvo que actives
-                Zero Data Retention en su consola. Es dato sensible de salud: informá al paciente
-                antes de grabar.
+                El audio de la consulta sale de este dispositivo, pasa por una función del servidor de
+                OdontoHelper que no lo almacena y se procesa en servidores de Groq en Estados Unidos.
+                Groq puede retener las entradas hasta 30 días salvo que actives Zero Data Retention
+                en su consola. Es dato sensible de salud: informá al paciente antes de grabar.
               </p>
             </div>
             <label className="flex items-start gap-2.5 cursor-pointer select-none">

@@ -6,7 +6,7 @@ import {
   formatResetClock,
 } from '../../core/transcription/groq/groqQuota';
 import { isGroqReady } from '../../core/transcription/groq/groqConfig';
-import { useGroqConfig, useGroqQuota } from './useGroq';
+import { useGroqConfig, useGroqQuota, useGroqServerStatus } from './useGroq';
 
 /**
  * Chip compacto con las horas gratuitas restantes de Groq.
@@ -15,6 +15,9 @@ import { useGroqConfig, useGroqQuota } from './useGroq';
 export const GroqQuotaChip: React.FC<{ onClick?: () => void }> = ({ onClick }) => {
   const [config] = useGroqConfig();
   const quota = useGroqQuota(config.model);
+  // Suscribe el chip al estado del proxy para que aparezca apenas se detecta
+  // la clave del servidor, sin esperar a otro cambio de configuración.
+  useGroqServerStatus();
 
   if (!isGroqReady(config)) return null;
 

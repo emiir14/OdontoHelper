@@ -13,6 +13,14 @@ export const GROQ_MAX_CHUNK_SECONDS = 600;
 /** Margen de seguridad bajo el límite de 25 MB del plan gratuito. */
 export const GROQ_MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 
+/**
+ * Límites cuando se usa el proxy `/api/groq-transcribe`.
+ * Vercel acepta como máximo 4,5 MB por request en el plan Hobby: 2 minutos de
+ * WAV 16 kHz mono pesan ≈ 3,8 MB, así que dejamos margen para el multipart.
+ */
+export const GROQ_PROXY_MAX_CHUNK_SECONDS = 120;
+export const GROQ_PROXY_MAX_UPLOAD_BYTES = 4.5 * 1024 * 1024;
+
 export interface TrimResult {
   samples: Float32Array;
   /** Desplazamiento del audio recortado respecto del original (segundos). */

@@ -1,13 +1,17 @@
 /**
  * Cliente HTTP de Groq para transcripción de audio.
  *
- * Se llama directamente desde el navegador con la clave personal del
- * profesional (Groq permite CORS). La clave nunca viaja al servidor de la app.
+ * Dos transportes:
+ *  - `direct`: el navegador llama a api.groq.com con la clave personal.
+ *  - `proxy`: el navegador llama a `/api/groq-transcribe` y el servidor usa
+ *    `GROQ_API_KEY`. La clave del servidor nunca llega al cliente.
  */
 
-import { GroqModelId } from './groqConfig';
+import { getSupabaseClient } from '../../../adapters/supabase/supabaseClient';
+import { GroqModelId, GroqTransport } from './groqConfig';
 
 export const GROQ_API_BASE = 'https://api.groq.com/openai/v1';
+export const GROQ_PROXY_ENDPOINT = '/api/groq-transcribe';
 
 export type GroqErrorKind =
   | 'auth'
@@ -143,11 +147,25 @@ function buildRateLimitError(
   return new GroqApiError(friendly, 'rate_limit', status, details);
 }
 
-function mapHttpError(status: number, message: string, retryAfterSec?: number): GroqApiError {
+function mapHttpError(
+  status: number,
+  message: string,
+  retryAfterSec?: number,
+  isProxy = false
+): GroqApiError {
   if (status === 401 || status === 403) {
     return new GroqApiError(
-      'La API key de Groq no es válida o fue revocada. Verificala en Ajustes.',
+      isProxy
+        ? 'La sesión del profesional no es válida o expiró. Volvé a iniciar sesión.'
+        : 'La API key de Groq no es válida o fue revocada. Verificala en Ajustes.',
       'auth',
+      status
+    );
+  }
+  if (status === 404) {
+    return new GroqApiError(
+      'El servidor de transcripción no está disponible. Se usará el motor local.',
+      'server',
       status
     );
   }
@@ -158,6 +176,13 @@ function mapHttpError(status: number, message: string, retryAfterSec?: number): 
     return new GroqApiError(
       'El audio es demasiado grande para Groq. Se dividirá automáticamente.',
       'payload',
+      status
+    );
+  }
+  if (status === 503) {
+    return new GroqApiError(
+      'El servidor no tiene configurada la clave de Groq. Se usará el motor local.',
+      'server',
       status
     );
   }
@@ -179,6 +204,53 @@ export interface ValidateGroqKeyResult {
   ok: boolean;
   message: string;
   models?: string[];
+}
+
+/**
+ * Prueba la clave configurada en el servidor (`GROQ_API_KEY`) a través del
+ * proxy. No envía audio ni consume cupo.
+ */
+export async function validateGroqServerConnection(
+  signal?: AbortSignal
+): Promise<ValidateGroqKeyResult> {
+  try {
+    const response = await fetch(GROQ_PROXY_ENDPOINT, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    const data = (await response.json().catch(() => null)) as
+      | { ok?: boolean; message?: string; models?: string[] }
+      | null;
+
+    if (!response.ok) {
+      if (response.status === 503) {
+        return {
+          ok: false,
+          message: 'El servidor no tiene configurada la clave de Groq.',
+        };
+      }
+      return {
+        ok: false,
+        message:
+          data?.message ||
+          `El servidor de transcripción respondió ${response.status}.`,
+      };
+    }
+
+    return {
+      ok: data?.ok === true,
+      message:
+        data?.message ||
+        (data?.ok ? 'Conexión con Groq verificada.' : 'El servidor no pudo verificar Groq.'),
+      models: data?.models,
+    };
+  } catch {
+    return {
+      ok: false,
+      message: 'No se pudo conectar con el servidor de transcripción.',
+    };
+  }
 }
 
 /** Verifica la clave contra /models. No consume cupo de audio. */
@@ -240,19 +312,23 @@ export async function validateGroqKey(
 }
 
 export interface TranscribeGroqParams {
+  /** Clave personal (gsk_...). Obligatoria solo en transporte `direct`. */
   apiKey: string;
   model: GroqModelId;
   blob: Blob;
   prompt?: string;
   language?: string;
   signal?: AbortSignal;
+  /** `direct` (clave en el navegador) o `proxy` (clave del servidor). */
+  transport?: GroqTransport;
 }
 
 /** Envía un bloque de audio y devuelve texto + segmentos con tiempos. */
 export async function transcribeGroqAudio(
   params: TranscribeGroqParams
 ): Promise<GroqTranscriptionResponse> {
-  const { apiKey, model, blob, prompt, language = 'es', signal } = params;
+  const { apiKey, model, blob, prompt, language = 'es', signal, transport = 'direct' } = params;
+  const isProxy = transport === 'proxy';
 
   const form = new FormData();
   form.append('file', blob, 'consulta.wav');
@@ -262,11 +338,30 @@ export async function transcribeGroqAudio(
   form.append('temperature', '0');
   if (prompt) form.append('prompt', prompt);
 
+  const headers: Record<string, string> = {};
+  let endpoint: string;
+  if (isProxy) {
+    endpoint = GROQ_PROXY_ENDPOINT;
+    // Si hay sesión de Supabase, el proxy puede exigirla (GROQ_PROXY_REQUIRE_AUTH=1).
+    try {
+      const client = getSupabaseClient();
+      const session = client ? (await client.auth.getSession()).data.session : null;
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+    } catch {
+      // Sin sesión seguimos: el proxy decide si la autenticación es obligatoria.
+    }
+  } else {
+    endpoint = `${GROQ_API_BASE}/audio/transcriptions`;
+    headers.Authorization = `Bearer ${apiKey}`;
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${GROQ_API_BASE}/audio/transcriptions`, {
+    response = await fetch(endpoint, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers,
       body: form,
       signal,
     });
@@ -275,7 +370,9 @@ export async function transcribeGroqAudio(
       throw new GroqApiError('Transcripción cancelada por el usuario', 'cancelled');
     }
     throw new GroqApiError(
-      'No se pudo conectar con Groq. Se usará el motor local.',
+      isProxy
+        ? 'No se pudo conectar con el servidor de transcripción. Se usará el motor local.'
+        : 'No se pudo conectar con Groq. Se usará el motor local.',
       'network'
     );
   }
@@ -285,7 +382,7 @@ export async function transcribeGroqAudio(
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
-    throw mapHttpError(response.status, extractErrorMessage(body), retryAfterSec);
+    throw mapHttpError(response.status, extractErrorMessage(body), retryAfterSec, isProxy);
   }
 
   let raw: GroqRawResponse;

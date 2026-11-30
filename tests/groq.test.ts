@@ -2,6 +2,8 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   durationSeconds,
   encodeWav16BitMono,
+  GROQ_PROXY_MAX_CHUNK_SECONDS,
+  GROQ_PROXY_MAX_UPLOAD_BYTES,
   GROQ_SAMPLE_RATE,
   splitAudioForUpload,
   trimSilence,
@@ -25,6 +27,8 @@ import {
   isGroqReady,
   maskGroqKey,
   normalizeGroqConfig,
+  resolveGroqTransport,
+  setGroqServerAvailable,
 } from '../src/core/transcription/groq/groqConfig';
 import type {
   GroqHourlySync,
@@ -110,6 +114,21 @@ describe('groqAudio', () => {
     expect(chunks[2].samples.length).toBe(Math.floor(300 * GROQ_SAMPLE_RATE));
     const totalSamples = chunks.reduce((sum, chunk) => sum + chunk.samples.length, 0);
     expect(totalSamples).toBe(audio.length);
+  });
+
+  it('usa bloques de 2 minutos que entran en el límite del proxy de Vercel', async () => {
+    const audio = makeTone(300); // 5 minutos
+    const chunks = splitAudioForUpload(audio, GROQ_SAMPLE_RATE, GROQ_PROXY_MAX_CHUNK_SECONDS);
+
+    expect(chunks).toHaveLength(3);
+    expect(chunks[0].offsetSec).toBe(0);
+    expect(chunks[1].offsetSec).toBe(120);
+    expect(chunks[2].offsetSec).toBe(240);
+
+    for (const chunk of chunks) {
+      const blob = encodeWav16BitMono(chunk.samples);
+      expect(blob.size).toBeLessThan(GROQ_PROXY_MAX_UPLOAD_BYTES);
+    }
   });
 });
 
@@ -279,6 +298,10 @@ describe('groqQuota', () => {
 });
 
 describe('groqConfig', () => {
+  beforeEach(() => {
+    setGroqServerAvailable(false);
+  });
+
   it('normaliza configuraciones parciales o inválidas', () => {
     expect(normalizeGroqConfig(null)).toMatchObject({
       enabled: false,
@@ -306,6 +329,26 @@ describe('groqConfig', () => {
         })
       )
     ).toBe(true);
+  });
+
+  it('está listo sin clave personal si el servidor tiene GROQ_API_KEY', () => {
+    const config = normalizeGroqConfig({ enabled: true, consentAccepted: true });
+    expect(isGroqReady(config)).toBe(false);
+
+    setGroqServerAvailable(true);
+    expect(isGroqReady(config)).toBe(true);
+  });
+
+  it('usa la clave personal si existe y el proxy si no', () => {
+    const withKey = normalizeGroqConfig({
+      enabled: true,
+      consentAccepted: true,
+      apiKey: 'gsk_personal',
+    });
+    expect(resolveGroqTransport(withKey)).toBe('direct');
+
+    const withoutKey = normalizeGroqConfig({ enabled: true, consentAccepted: true });
+    expect(resolveGroqTransport(withoutKey)).toBe('proxy');
   });
 
   it('enmascara la clave sin exponerla completa', () => {

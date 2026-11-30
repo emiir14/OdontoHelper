@@ -1,12 +1,13 @@
 # Escriba — Transcripción Odontológica Local y Privada
 
-**Escriba** es una aplicación web médica progresiva (PWA) de nivel de producción diseñada para odontólogas y profesionales de la salud. Permite grabar consultas clínicas completas (de minutos a varias horas) y transcribirlas a texto en español latino **100% en el dispositivo del usuario**, sin subir jamás audio ni texto a la nube.
+**Escriba** es una aplicación web médica progresiva (PWA) de nivel de producción diseñada para odontólogas y profesionales de la salud. Permite grabar consultas clínicas completas (de minutos a varias horas) y transcribirlas a texto en español latino **en el dispositivo del usuario**. Opcionalmente, el profesional puede activar la transcripción en la nube con Groq (8 horas gratis por día) y volver al motor local cuando quiera.
 
 ---
 
 ## Características Principales
 
-- **Privacidad por diseño absoluta:** El audio y las transcripciones se procesan y almacenan exclusivamente en el navegador local (IndexedDB con Dexie.js).
+- **Privacidad por diseño:** Por defecto el audio y las transcripciones se procesan y almacenan exclusivamente en el navegador local (IndexedDB con Dexie.js). La nube es opt-in y requiere consentimiento explícito.
+- **Transcripción en la nube opcional (Groq):** Con una `GROQ_API_KEY` configurada en el servidor, la app transcribe consultas en segundos usando `whisper-large-v3-turbo`. El plan gratuito incluye 8 h/día; si se agota o falla, vuelve solo al motor local. La clave nunca llega al navegador.
 - **Inferencia en el dispositivo:** Utiliza modelos abiertos Whisper de Hugging Face (`@huggingface/transformers`) ejecutándose en un Web Worker en segundo plano, con aceleración WebGPU y fallback resiliente a WebAssembly (WASM).
 - **Captura robusta con AudioWorklet:** Graba en PCM Int16 mono a 16 kHz. Cada ~30 segundos se persiste un bloque atómico en disco, impidiendo la saturación de memoria RAM y garantizando recuperación ante cierres inesperados.
 - **Screen Wake Lock y Telemetría en Vivo:** Mantiene la pantalla activa durante la consulta, monitorea el nivel de audio (VU meter) a 60 fps, alerta ante 30 segundos de silencio continuo y supervisa el estado de batería.
@@ -64,12 +65,22 @@ npx vercel
 ```
 O conectá el repositorio directamente en tu panel de control de Vercel (Framework Preset: **Vite**).
 
+### Transcripción en la nube con Groq (opcional)
+
+1. Creá una clave gratuita en [console.groq.com](https://console.groq.com/keys) (no pide tarjeta).
+2. En Vercel → **Project Settings → Environment Variables**, agregá:
+   - `GROQ_API_KEY` = la clave `gsk_...` (solo servidor, **sin** prefijo `VITE_`).
+   - `GROQ_PROXY_REQUIRE_AUTH` = `1` para exigir sesión de Supabase (recomendado).
+3. Redeploy. La app consulta `/api/health` y, si detecta la clave, usa el proxy `/api/groq-transcribe`; el profesional no tiene que pegar nada en Ajustes.
+
+La clave personal en Ajustes sigue disponible como alternativa (por ejemplo, en la app de escritorio o para usar el cupo propio). El audio se envía a Groq en bloques de 2 minutos y no se guarda en servidores de OdontoHelper. Ver [docs/PRIVACY.md](docs/PRIVACY.md).
+
 ---
 
 ## Descargas y Firma de Código (Windows y Android)
 
 - **Instaladores oficiales (`.exe` para Windows y `.apk` para Android):** [GitHub Releases](https://github.com/emiir14/OdontoHelper/releases)
-- **Política de Privacidad:** [docs/PRIVACY.md](docs/PRIVACY.md) — Escriba no recopila ni envía datos ni audio del usuario a ningún servidor externo; todo se procesa y guarda localmente en el equipo.
+- **Política de Privacidad:** [docs/PRIVACY.md](docs/PRIVACY.md) — Por defecto Escriba no envía audio a ningún servidor; si se activa la nube de Groq, el audio se procesa en EE. UU. con consentimiento previo del paciente.
 
 Free code signing on Windows provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
