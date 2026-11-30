@@ -1,0 +1,244 @@
+/**
+ * Orquestador de transcripción en la nube.
+ *
+ * Toma el audio completo de la consulta, lo recorta, lo parte en bloques y lo
+ * envía a Groq. A diferencia del motor local (que transcribe fragmentos de VAD
+ * de 24 s), acá Whisper recibe hasta 10 minutos seguidos de contexto, lo que
+ * mejora la puntuación y la coherencia del texto clínico.
+ */
+
+import { GroqModelId } from './groqConfig';
+import {
+  durationSeconds,
+  encodeWav16BitMono,
+  GROQ_MAX_UPLOAD_BYTES,
+  splitAudioForUpload,
+  trimSilence,
+} from './groqAudio';
+import {
+  GroqApiError,
+  toSingleSegment,
+  transcribeGroqAudio,
+} from './groqClient';
+import {
+  applyGroqUsageCorrection,
+  recordGroqUsage,
+  syncGroqHourlyQuota,
+  updateGroqQuotaLimits,
+} from './groqQuota';
+
+export interface CloudSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface CloudProgress {
+  percent: number;
+  chunkIndex: number;
+  totalChunks: number;
+  statusText: string;
+  lastTranscribedText?: string;
+}
+
+export interface CloudTranscriptionParams {
+  samples: Float32Array;
+  model: GroqModelId;
+  apiKey: string;
+  prompt?: string;
+  signal?: AbortSignal;
+  shouldCancel?: () => boolean;
+  onProgress?: (progress: CloudProgress) => void;
+}
+
+export interface CloudTranscriptionResult {
+  segments: CloudSegment[];
+  /** Segundos de audio efectivamente enviados (lo que descuenta Groq). */
+  usedSeconds: number;
+  originalDurationSec: number;
+  sentDurationSec: number;
+  trimmedStartSec: number;
+  language?: string;
+}
+
+export class CloudTranscriptionCancelledError extends Error {
+  constructor() {
+    super('Transcripción cancelada por el usuario');
+    this.name = 'CloudTranscriptionCancelledError';
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Transcribe el audio completo con Groq.
+ * Lanza GroqApiError si Groq rechaza la solicitud, para que el llamador decida
+ * si cae al motor local.
+ */
+export async function transcribeInCloud(
+  params: CloudTranscriptionParams
+): Promise<CloudTranscriptionResult> {
+  const { samples, model, apiKey, prompt, signal, shouldCancel, onProgress } = params;
+
+  const originalDurationSec = durationSeconds(samples);
+  if (samples.length === 0) {
+    return {
+      segments: [],
+      usedSeconds: 0,
+      originalDurationSec: 0,
+      sentDurationSec: 0,
+      trimmedStartSec: 0,
+    };
+  }
+
+  const trimmed = trimSilence(samples);
+  const chunks = splitAudioForUpload(trimmed.samples);
+
+  const segments: CloudSegment[] = [];
+  let usedSeconds = 0;
+  let language: string | undefined;
+  let rollingContext = '';
+
+  for (let index = 0; index < chunks.length; index++) {
+    if (shouldCancel?.() || signal?.aborted) {
+      throw new CloudTranscriptionCancelledError();
+    }
+
+    const chunk = chunks[index];
+    const chunkDurationSec = durationSeconds(chunk.samples);
+    const baseOffsetSec = trimmed.startSec + chunk.offsetSec;
+
+    onProgress?.({
+      percent: 12 + Math.round((index / Math.max(1, chunks.length)) * 80),
+      chunkIndex: index,
+      totalChunks: chunks.length,
+      statusText:
+        chunks.length === 1
+          ? 'Transcribiendo en la nube (Groq)...'
+          : `Transcribiendo en la nube: bloque ${index + 1} de ${chunks.length}...`,
+    });
+
+    const blob = encodeWav16BitMono(chunk.samples);
+    if (blob.size > GROQ_MAX_UPLOAD_BYTES) {
+      throw new GroqApiError(
+        'El bloque de audio supera el límite de subida de Groq.',
+        'payload',
+        413
+      );
+    }
+
+    // Contexto rodante: el final del bloque anterior ayuda a mantener nombres,
+    // piezas dentales y puntuación entre bloques de 10 minutos.
+    const chunkPrompt = [prompt, rollingContext]
+      .filter((part): part is string => Boolean(part && part.trim()))
+      .join(' ')
+      .slice(-900);
+
+    let response;
+    try {
+      response = await transcribeGroqAudio({
+        apiKey,
+        model,
+        blob,
+        prompt: chunkPrompt || undefined,
+        signal,
+      });
+    } catch (err) {
+      // Un reintento único para fallos transitorios de red o 5xx.
+      if (
+        err instanceof GroqApiError &&
+        (err.kind === 'network' || err.kind === 'server') &&
+        !signal?.aborted
+      ) {
+        await sleep(1200);
+        response = await transcribeGroqAudio({
+          apiKey,
+          model,
+          blob,
+          prompt: chunkPrompt || undefined,
+          signal,
+        });
+      } else {
+        if (err instanceof GroqApiError && err.kind === 'rate_limit' && err.details) {
+          if (err.details.scope === 'day' && typeof err.details.usedSeconds === 'number') {
+            applyGroqUsageCorrection(err.details.usedSeconds, model);
+          }
+          if (typeof err.details.limitSeconds === 'number') {
+            if (err.details.scope === 'hour') {
+              // El 429 informa el total usado real en la ventana de una hora.
+              if (typeof err.details.usedSeconds === 'number') {
+                syncGroqHourlyQuota(
+                  Math.max(0, err.details.limitSeconds - err.details.usedSeconds),
+                  err.details.limitSeconds,
+                  model
+                );
+              } else {
+                updateGroqQuotaLimits({ hourlySeconds: err.details.limitSeconds }, model);
+              }
+            } else if (err.details.scope === 'day') {
+              updateGroqQuotaLimits({ dailySeconds: err.details.limitSeconds }, model);
+            }
+          }
+        }
+        throw err;
+      }
+    }
+
+    // Contabilidad del cupo: Groq descuenta el audio enviado, no el procesado.
+    const usageNow = Date.now();
+    usedSeconds += chunkDurationSec;
+    recordGroqUsage(chunkDurationSec, model, usageNow);
+    const { hourlySeconds, hourlyRemainingSeconds, requestsPerDay } = response.limits;
+    // Los headers son autoritativos para la ventana móvil de una hora.
+    if (hourlySeconds !== undefined && hourlyRemainingSeconds !== undefined) {
+      syncGroqHourlyQuota(hourlyRemainingSeconds, hourlySeconds, model, usageNow);
+    } else if (hourlySeconds !== undefined) {
+      updateGroqQuotaLimits({ hourlySeconds }, model, usageNow);
+    }
+    if (requestsPerDay !== undefined) {
+      updateGroqQuotaLimits({ requestsPerDay }, model, usageNow);
+    }
+
+    language = response.language || language;
+
+    const chunkSegments =
+      response.segments.length > 0
+        ? response.segments
+        : toSingleSegment(response.text, 0, chunkDurationSec);
+
+    for (const segment of chunkSegments) {
+      const start = baseOffsetSec + Math.max(0, segment.start);
+      const rawEnd = baseOffsetSec + (segment.end > 0 ? segment.end : chunkDurationSec);
+      const end = Math.max(start + 0.1, rawEnd);
+      const text = segment.text.trim();
+      if (!text) continue;
+      segments.push({ start, end, text });
+    }
+
+    if (response.text.trim()) {
+      rollingContext = response.text.trim().slice(-320);
+    }
+
+    onProgress?.({
+      percent: 12 + Math.round(((index + 1) / Math.max(1, chunks.length)) * 80),
+      chunkIndex: index,
+      totalChunks: chunks.length,
+      statusText:
+        chunks.length === 1
+          ? 'Transcripción en la nube completada'
+          : `Bloque ${index + 1} de ${chunks.length} transcrito`,
+      lastTranscribedText: segments[segments.length - 1]?.text,
+    });
+  }
+
+  return {
+    segments: segments.sort((a, b) => a.start - b.start),
+    usedSeconds,
+    originalDurationSec,
+    sentDurationSec: durationSeconds(trimmed.samples),
+    trimmedStartSec: trimmed.startSec,
+    language,
+  };
+}

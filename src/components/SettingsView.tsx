@@ -46,6 +46,7 @@ import { NativeCapabilitiesResponse } from '../core/transcription/tauriEngine';
 import { detectHardwareCapabilities, HardwareCapabilities } from '../core/transcription/tierDetector';
 import { CurrencyCode, ModelTier } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
+import { GroqSettingsCard } from './groq/GroqSettingsCard';
 import { Button } from './ui/Button';
 import {
   cardClass,
@@ -806,6 +807,9 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {/* Transcripción en la nube (Groq) */}
+      <GroqSettingsCard />
 
       {/* Section 2: Audio, Mic & Recording Settings */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>

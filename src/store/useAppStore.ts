@@ -38,6 +38,11 @@ import {
   resolveCloudAudioCapability,
 } from '../core/audio/cloudAudioSync';
 import { RecordingController, VuData } from '../core/audio/recordingController';
+import { isGroqReady } from '../core/transcription/groq/groqConfig';
+import {
+  formatQuotaDuration,
+  getGroqQuotaSnapshot,
+} from '../core/transcription/groq/groqQuota';
 import {
   exportGlossaryJson,
   importGlossaryJson,
@@ -1329,7 +1334,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       onChunkSaved: (lastSavedAt, _totalChunks, chunk) => {
         set({ lastSavedAt });
         const settings = get().settings;
-        if ((settings?.progressiveTranscription ?? true) && chunk) {
+        // Con Groq activo no conviene pre-transcribir localmente: gastaría CPU y
+        // luego la nube reemplazaría esos fragmentos igual.
+        if ((settings?.progressiveTranscription ?? true) && chunk && !isGroqReady()) {
           backgroundChunkTranscriber.enqueue(chunk, chunk.sessionId, ws.id);
         }
       },
@@ -1472,7 +1479,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       onChunkSaved: (lastSavedAt, _totalChunks, chunk) => {
         set({ lastSavedAt });
         const settings = get().settings;
-        if ((settings?.progressiveTranscription ?? true) && chunk) {
+        // Con Groq activo no conviene pre-transcribir localmente: gastaría CPU y
+        // luego la nube reemplazaría esos fragmentos igual.
+        if ((settings?.progressiveTranscription ?? true) && chunk && !isGroqReady()) {
           backgroundChunkTranscriber.enqueue(chunk, chunk.sessionId, ws.id);
         }
       },
@@ -1756,6 +1765,13 @@ export const useAppStore = create<AppState>((set, get) => ({
             transcriptionFallbackNotice: `Se cambió automáticamente a CPU (WASM): ${withPeriod} La transcripción continúa con normalidad.`,
           });
         },
+        onCloudFallback: (reason) => {
+          const detail = (reason || 'Groq no respondió').trim();
+          const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
+          set({
+            transcriptionFallbackNotice: `Se continuó con el motor local: ${withPeriod} La transcripción sigue en curso.`,
+          });
+        },
       }
     );
 
@@ -1848,7 +1864,20 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().applyTranscriptToIntake(intakeTarget, joinedText, sessionId);
       } else {
         set({ activeIntakeRecordingTarget: null });
-        get().showToast('Transcripción completada con éxito', 'success');
+        const runInfo = pipeline.getLastRunInfo();
+        if (runInfo?.engine === 'groq') {
+          const quotaSnapshot = getGroqQuotaSnapshot(
+            runInfo.cloudModel || 'whisper-large-v3-turbo'
+          );
+          get().showToast(
+            `Transcrito con Groq (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
+              quotaSnapshot.remainingSecondsToday
+            )} gratis hoy.`,
+            'success'
+          );
+        } else {
+          get().showToast('Transcripción completada con éxito', 'success');
+        }
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error en la transcripción';

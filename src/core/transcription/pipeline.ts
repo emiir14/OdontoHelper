@@ -14,6 +14,12 @@ import { getSharedWhisperEngine } from './engine';
 import { buildSegmentPrompt } from './prompts';
 import { ClinicalAudioSegmenter } from './vad';
 import { wakeLockManager } from '../utils/wakeLockManager';
+import { isGroqReady, readGroqConfig, type GroqModelId } from './groq/groqConfig';
+import { GroqApiError } from './groq/groqClient';
+import {
+  CloudTranscriptionCancelledError,
+  transcribeInCloud,
+} from './groq/groqTranscriber';
 
 export interface PipelineProgress {
   sessionId: string;
@@ -26,13 +32,28 @@ export interface PipelineProgress {
   modelDownloadProgress?: number;
   lastTranscribedText?: string;
   currentSegmentTime?: string;
-  activeBackend?: 'webgpu' | 'wasm';
+  activeBackend?: 'webgpu' | 'wasm' | 'groq';
   activeTier?: ModelTier;
+}
+
+export interface PipelineRunInfo {
+  engine: 'local' | 'groq';
+  /** Segundos de audio enviados a la nube (0 en local). */
+  usedSeconds: number;
+  cloudModel?: GroqModelId;
+}
+
+export interface PipelineOptions {
+  onCorruptionFallback?: (reason: string) => void;
+  onCloudFallback?: (reason: string) => void;
 }
 
 export class TranscriptionPipeline {
   private engine: ITranscriptionEngine;
   private isCancelled = false;
+  private abortController: AbortController | null = null;
+  private lastRunInfo: PipelineRunInfo | null = null;
+  private readonly onCloudFallback?: (reason: string) => void;
 
   constructor(
     private sessionRepo: ISessionRepository,
@@ -40,15 +61,25 @@ export class TranscriptionPipeline {
     private audioStore: IAudioStore,
     private glossaryRepo: IGlossaryRepository,
     private settingsRepo: ISettingsRepository,
-    options: { onCorruptionFallback?: (reason: string) => void } = {}
+    options: PipelineOptions = {}
   ) {
     this.engine = getSharedWhisperEngine({
       onCorruptionFallback: options.onCorruptionFallback,
     });
+    this.onCloudFallback = options.onCloudFallback;
   }
 
   public cancel() {
     this.isCancelled = true;
+    try {
+      this.abortController?.abort();
+    } catch {
+      // El abort ya no tiene efecto si la petición terminó.
+    }
+  }
+
+  public getLastRunInfo(): PipelineRunInfo | null {
+    return this.lastRunInfo;
   }
 
   public async run(
@@ -59,6 +90,7 @@ export class TranscriptionPipeline {
     runOptions: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode } = {}
   ): Promise<TranscriptSegment[]> {
     this.isCancelled = false;
+    this.lastRunInfo = null;
     await wakeLockManager.acquire(`pipeline_${sessionId}`);
     try {
       const session = await this.sessionRepo.getById(sessionId);
@@ -84,7 +116,48 @@ export class TranscriptionPipeline {
         throw new Error('No se encontraron datos de audio para esta sesión');
       }
 
-      // 3. Segment audio using VAD + windowed audio leveling
+      const settings = await this.settingsRepo.get(workspaceId);
+      const transcriptionMode: TranscriptionMode =
+        runOptions.modeOverride || settings.transcriptionMode || 'dental';
+
+      // 3. Camino en la nube (Groq). Si falla y hay fallback habilitado,
+      //    continuamos con el motor local sin interrumpir al profesional.
+      const groqConfig = readGroqConfig();
+      const canUseCloud =
+        isGroqReady(groqConfig) &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false);
+
+      if (canUseCloud) {
+        try {
+          return await this.runCloud(
+            sessionId,
+            workspaceId,
+            fullAudio,
+            transcriptionMode,
+            groqConfig.model,
+            groqConfig.apiKey,
+            runOptions,
+            onProgress,
+            onSegmentTranscribed
+          );
+        } catch (err) {
+          if (err instanceof CloudTranscriptionCancelledError || this.isCancelled) {
+            await this.sessionRepo.update(sessionId, { status: 'recorded' });
+            throw new Error('Transcripción cancelada por el usuario');
+          }
+
+          const reason = err instanceof Error ? err.message : 'No se pudo usar la nube.';
+          if (!groqConfig.autoFallbackToLocal) {
+            await this.sessionRepo.update(sessionId, { status: 'error', error: reason });
+            throw err;
+          }
+
+          console.warn('[TranscriptionPipeline] Groq falló, se usa el motor local:', err);
+          this.onCloudFallback?.(reason);
+        }
+      }
+
+      // 4. Segment audio using VAD + windowed audio leveling
       onProgress?.({
         sessionId,
         percent: 10,
@@ -99,13 +172,11 @@ export class TranscriptionPipeline {
 
       if (speechSegments.length === 0) {
         await this.sessionRepo.update(sessionId, { status: 'completed' });
+        this.lastRunInfo = { engine: 'local', usedSeconds: 0 };
         return [];
       }
 
-      // 4. Load Whisper model (when forcing retranscribe, always use the latest chosen settings.modelTier)
-      const settings = await this.settingsRepo.get(workspaceId);
-      const transcriptionMode: TranscriptionMode =
-        runOptions.modeOverride || settings.transcriptionMode || 'dental';
+      // 5. Load Whisper model (when forcing retranscribe, always use the latest chosen settings.modelTier)
       const tier: ModelTier = runOptions.forceRetranscribe
         ? settings.modelTier || 'balanced'
         : session.modelTierUsed || settings.modelTier || 'balanced';
@@ -148,11 +219,11 @@ export class TranscriptionPipeline {
         await this.transcriptRepo.deleteBySessionId(sessionId);
       }
 
-      // 5. Load Glossary only when operating in clinical dental mode
+      // 6. Load Glossary only when operating in clinical dental mode
       const glossaryEntries =
         transcriptionMode === 'dental' ? await this.glossaryRepo.getAll(workspaceId) : [];
 
-      // 6. Check existing segments to support resumption & progressive pre-transcription.
+      // 7. Check existing segments to support resumption & progressive pre-transcription.
       let existingSegments = await this.transcriptRepo.getBySessionId(sessionId);
 
       const getOverlappingExisting = (seg: { startSec: number; endSec: number }) => {
@@ -184,6 +255,7 @@ export class TranscriptionPipeline {
           status: 'completed',
           modelTierUsed: this.engine.getActiveTier(),
         });
+        this.lastRunInfo = { engine: 'local', usedSeconds: 0 };
         onProgress?.({
           sessionId,
           percent: 100,
@@ -206,7 +278,7 @@ export class TranscriptionPipeline {
       let previousText =
         existingSegments.length > 0 ? existingSegments[existingSegments.length - 1].text : '';
 
-      // 7. Transcribe remaining segments with rolling context prompt
+      // 8. Transcribe remaining segments with rolling context prompt
       for (let i = 0; i < speechSegments.length; i++) {
         if (this.isCancelled) {
           await this.sessionRepo.update(sessionId, { status: 'recorded' });
@@ -323,6 +395,8 @@ export class TranscriptionPipeline {
         modelTierUsed: this.engine.getActiveTier(),
       });
 
+      this.lastRunInfo = { engine: 'local', usedSeconds: 0 };
+
       onProgress?.({
         sessionId,
         percent: 100,
@@ -341,7 +415,131 @@ export class TranscriptionPipeline {
     }
   }
 
+  /**
+   * Transcribe la consulta completa con Groq y persiste los segmentos.
+   * Lanza un error si Groq no responde; el llamador decide el fallback local.
+   */
+  private async runCloud(
+    sessionId: string,
+    workspaceId: string,
+    fullAudio: Float32Array,
+    transcriptionMode: TranscriptionMode,
+    model: GroqModelId,
+    apiKey: string,
+    runOptions: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode },
+    onProgress?: (progress: PipelineProgress) => void,
+    onSegmentTranscribed?: (segment: TranscriptSegment) => void
+  ): Promise<TranscriptSegment[]> {
+    const abortController = new AbortController();
+    this.abortController = abortController;
+
+    try {
+      onProgress?.({
+        sessionId,
+        percent: 8,
+        currentSegment: 0,
+        totalSegments: 1,
+        estimatedRemainingSec: 0,
+        statusText: 'Preparando audio para Groq...',
+        activeBackend: 'groq',
+      });
+
+      const glossaryEntries =
+        transcriptionMode === 'dental' ? await this.glossaryRepo.getAll(workspaceId) : [];
+      const prompt = buildSegmentPrompt(transcriptionMode);
+
+      const cloud = await transcribeInCloud({
+        samples: fullAudio,
+        model,
+        apiKey,
+        prompt,
+        signal: abortController.signal,
+        shouldCancel: () => this.isCancelled,
+        onProgress: (progress) => {
+          onProgress?.({
+            sessionId,
+            percent: Math.min(96, progress.percent),
+            currentSegment: progress.chunkIndex + 1,
+            totalSegments: progress.totalChunks,
+            estimatedRemainingSec: 0,
+            statusText: progress.statusText,
+            lastTranscribedText: progress.lastTranscribedText,
+            activeBackend: 'groq',
+          });
+        },
+      });
+
+      if (this.isCancelled) {
+        throw new CloudTranscriptionCancelledError();
+      }
+
+      // La nube cubre el audio completo: reemplazamos los fragmentos previos.
+      await this.transcriptRepo.deleteBySessionId(sessionId);
+
+      const now = Date.now();
+      const created: TranscriptSegment[] = [];
+      let previousText = '';
+
+      for (let i = 0; i < cloud.segments.length; i++) {
+        const rawText = cloud.segments[i].text.trim();
+        if (!rawText) continue;
+        if (isHallucination(rawText) || isConsecutiveDuplicate(rawText, previousText)) continue;
+
+        const processedText =
+          transcriptionMode === 'dental' ? applyGlossary(rawText, glossaryEntries) : rawText;
+
+        const segment: TranscriptSegment = {
+          id: `seg_${sessionId}_${now}_${i}`,
+          sessionId,
+          start: cloud.segments[i].start,
+          end: cloud.segments[i].end,
+          text: processedText,
+          originalText: rawText,
+          edited: false,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        await this.transcriptRepo.addSegment(segment);
+        created.push(segment);
+        previousText = processedText;
+        onSegmentTranscribed?.(segment);
+      }
+
+      await this.sessionRepo.update(sessionId, { status: 'completed' });
+
+      this.lastRunInfo = {
+        engine: 'groq',
+        usedSeconds: cloud.usedSeconds,
+        cloudModel: model,
+      };
+
+      onProgress?.({
+        sessionId,
+        percent: 100,
+        currentSegment: cloud.segments.length,
+        totalSegments: cloud.segments.length,
+        estimatedRemainingSec: 0,
+        statusText: '¡Transcripción completada con Groq!',
+        lastTranscribedText: previousText || undefined,
+        activeBackend: 'groq',
+      });
+
+      return created.sort((a, b) => a.start - b.start);
+    } catch (err) {
+      if (err instanceof GroqApiError && err.kind === 'cancelled') {
+        throw new CloudTranscriptionCancelledError();
+      }
+      throw err;
+    } finally {
+      if (this.abortController === abortController) {
+        this.abortController = null;
+      }
+    }
+  }
+
   public async dispose(): Promise<void> {
+    this.cancel();
     await this.engine.dispose();
   }
 }
