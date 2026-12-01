@@ -11,6 +11,8 @@
  *
  * Si esa opción está deshabilitada, `ensureGuestCloudSession` devuelve
  * `anonymous_disabled` y la app cae a Whisper local sin romper nada.
+ *
+ * Nota de despliegue: este archivo activa el modo invitado en producción.
  */
 import { getSupabaseClient, isSupabaseConfigured } from '../../adapters/supabase/supabaseClient';
 
