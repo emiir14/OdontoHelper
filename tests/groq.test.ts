@@ -25,9 +25,7 @@ import {
 import { parseGroqRateLimitMessage } from '../src/core/transcription/groq/groqClient';
 import {
   isGroqReady,
-  maskGroqKey,
   normalizeGroqConfig,
-  resolveGroqTransport,
   setGroqServerAvailable,
 } from '../src/core/transcription/groq/groqConfig';
 import type {
@@ -305,56 +303,30 @@ describe('groqConfig', () => {
   it('normaliza configuraciones parciales o inválidas', () => {
     expect(normalizeGroqConfig(null)).toMatchObject({
       enabled: false,
-      apiKey: '',
       model: 'whisper-large-v3-turbo',
       consentAccepted: false,
     });
     expect(
-      normalizeGroqConfig({ enabled: true, apiKey: '  gsk_test  ', model: 'otro' })
+      normalizeGroqConfig({ enabled: true, model: 'otro', apiKey: 'gsk_vieja' })
     ).toMatchObject({
       enabled: true,
-      apiKey: 'gsk_test',
       model: 'whisper-large-v3-turbo',
     });
+    // La clave personal ya no forma parte de la configuración.
+    expect('apiKey' in normalizeGroqConfig({ apiKey: 'gsk_vieja' })).toBe(false);
   });
 
-  it('solo está listo con clave, consentimiento y motor activo', () => {
-    expect(isGroqReady(normalizeGroqConfig({}))).toBe(false);
-    expect(
-      isGroqReady(
-        normalizeGroqConfig({
-          enabled: true,
-          apiKey: 'gsk_abc',
-          consentAccepted: true,
-        })
-      )
-    ).toBe(true);
-  });
-
-  it('está listo sin clave personal si el servidor tiene GROQ_API_KEY', () => {
-    const config = normalizeGroqConfig({ enabled: true, consentAccepted: true });
-    expect(isGroqReady(config)).toBe(false);
+  it('solo está listo con el servidor configurado, consentimiento y motor activo', () => {
+    const enabled = normalizeGroqConfig({ enabled: true, consentAccepted: true });
+    expect(isGroqReady(enabled)).toBe(false);
 
     setGroqServerAvailable(true);
-    expect(isGroqReady(config)).toBe(true);
-  });
-
-  it('usa la clave personal si existe y el proxy si no', () => {
-    const withKey = normalizeGroqConfig({
-      enabled: true,
-      consentAccepted: true,
-      apiKey: 'gsk_personal',
-    });
-    expect(resolveGroqTransport(withKey)).toBe('direct');
-
-    const withoutKey = normalizeGroqConfig({ enabled: true, consentAccepted: true });
-    expect(resolveGroqTransport(withoutKey)).toBe('proxy');
-  });
-
-  it('enmascara la clave sin exponerla completa', () => {
-    const masked = maskGroqKey('gsk_1234567890abcdefghij');
-    expect(masked.startsWith('gsk_12')).toBe(true);
-    expect(masked).toContain('••');
-    expect(masked).not.toContain('7890abcdefghij');
+    expect(isGroqReady(enabled)).toBe(true);
+    expect(
+      isGroqReady(normalizeGroqConfig({ enabled: true, consentAccepted: false }))
+    ).toBe(false);
+    expect(
+      isGroqReady(normalizeGroqConfig({ enabled: false, consentAccepted: true }))
+    ).toBe(false);
   });
 });

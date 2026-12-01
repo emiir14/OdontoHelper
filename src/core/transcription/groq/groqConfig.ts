@@ -1,24 +1,18 @@
 /**
  * Configuración del motor de transcripción en la nube (Groq).
  *
- * Hay dos formas de autenticar:
- *  1. Clave del servidor (recomendada para producción): se configura una sola
- *     vez como `GROQ_API_KEY` en Vercel y la app la usa a través de
- *     `/api/groq-transcribe`. La clave nunca llega al navegador.
- *  2. Clave personal: se guarda SOLO en este dispositivo (localStorage), para
- *     uso offline, escritorio o instalaciones sin backend propio.
+ * La clave se configura UNA sola vez en el servidor (`GROQ_API_KEY` en Vercel)
+ * y el navegador la usa a través de `/api/groq-transcribe`. La clave nunca llega
+ * al cliente ni se guarda en localStorage.
  */
 
 import { isTauriDesktop } from '../../runtime/platform';
 
 export type GroqModelId = 'whisper-large-v3-turbo' | 'whisper-large-v3';
-export type GroqTransport = 'direct' | 'proxy';
 
 export interface GroqConfig {
   /** Motor en la nube habilitado. */
   enabled: boolean;
-  /** Clave personal del profesional (gsk_...). */
-  apiKey: string;
   /** Modelo de Groq a utilizar. */
   model: GroqModelId;
   /** El profesional leyó y aceptó el aviso de privacidad. */
@@ -54,7 +48,6 @@ export const GROQ_MODELS: GroqModelMeta[] = [
 
 export const DEFAULT_GROQ_CONFIG: GroqConfig = {
   enabled: false,
-  apiKey: '',
   model: 'whisper-large-v3-turbo',
   consentAccepted: false,
   autoFallbackToLocal: true,
@@ -87,7 +80,6 @@ export function normalizeGroqConfig(raw: unknown): GroqConfig {
   const source = (raw && typeof raw === 'object' ? raw : {}) as Partial<GroqConfig>;
   return {
     enabled: source.enabled === true,
-    apiKey: typeof source.apiKey === 'string' ? source.apiKey.trim() : '',
     model: isGroqModelId(source.model) ? source.model : DEFAULT_GROQ_CONFIG.model,
     consentAccepted: source.consentAccepted === true,
     autoFallbackToLocal: source.autoFallbackToLocal !== false,
@@ -103,7 +95,22 @@ export function readGroqConfig(): GroqConfig {
   }
   try {
     const raw = storage.getItem(STORAGE_KEY);
-    cachedConfig = raw ? normalizeGroqConfig(JSON.parse(raw)) : { ...DEFAULT_GROQ_CONFIG };
+    if (!raw) {
+      cachedConfig = { ...DEFAULT_GROQ_CONFIG };
+      return cachedConfig;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    cachedConfig = normalizeGroqConfig(parsed);
+
+    // Migración: versiones anteriores guardaban la clave personal en el
+    // navegador. La eliminamos del almacenamiento local al leerla.
+    if (parsed && typeof parsed === 'object' && 'apiKey' in parsed) {
+      try {
+        storage.setItem(STORAGE_KEY, JSON.stringify(cachedConfig));
+      } catch {
+        // Sin almacenamiento disponible: la configuración queda solo en memoria.
+      }
+    }
   } catch {
     cachedConfig = { ...DEFAULT_GROQ_CONFIG };
   }
@@ -177,7 +184,7 @@ export function subscribeGroqServerStatus(
 
 /**
  * Consulta /api/health para saber si el despliegue tiene GROQ_API_KEY.
- * En escritorio/Tauri no hay backend propio: se usa la clave personal.
+ * En escritorio/Tauri no hay backend propio: la nube queda deshabilitada.
  */
 export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boolean> {
   if (typeof window === 'undefined' || isTauriDesktop()) {
@@ -207,37 +214,19 @@ export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boo
   }
 }
 
-/** Clave personal si existe; si no, proxy con la clave del servidor. */
-export function resolveGroqTransport(config: GroqConfig = readGroqConfig()): GroqTransport {
-  return config.apiKey ? 'direct' : 'proxy';
-}
-
-/** Solo se usa Groq cuando está habilitado, hay una clave disponible y el aviso fue aceptado. */
+/** Solo se usa Groq cuando está habilitado, el aviso fue aceptado y el servidor tiene clave. */
 export function isGroqReady(config: GroqConfig = readGroqConfig()): boolean {
-  return Boolean(
-    config.enabled && config.consentAccepted && (config.apiKey || serverAvailable)
-  );
+  return Boolean(config.enabled && config.consentAccepted && serverAvailable);
 }
 
 /** Motivo por el que Groq no está operativo, para mostrarlo en la UI. */
 export function getGroqReadinessIssue(config: GroqConfig = readGroqConfig()): string | null {
   if (!config.enabled) return 'El motor en la nube está desactivado.';
-  if (!config.apiKey && !serverAvailable) {
+  if (!serverAvailable) {
     return serverStatusChecked
-      ? 'Falta la API key de Groq y el servidor no tiene una clave configurada.'
-      : 'Falta la API key de Groq.';
+      ? 'El servidor no tiene configurada la clave de Groq.'
+      : 'Verificando la configuración del servidor...';
   }
   if (!config.consentAccepted) return 'Falta aceptar el aviso de privacidad.';
   return null;
-}
-
-export function looksLikeGroqKey(key: string): boolean {
-  return /^gsk_[A-Za-z0-9]{20,}$/.test(key.trim());
-}
-
-/** Muestra la clave enmascarada para confirmar cuál está cargada. */
-export function maskGroqKey(key: string): string {
-  const trimmed = key.trim();
-  if (trimmed.length <= 10) return trimmed ? '••••' : '';
-  return `${trimmed.slice(0, 6)}••••••••${trimmed.slice(-4)}`;
 }

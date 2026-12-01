@@ -7,11 +7,10 @@
  * mejora la puntuación y la coherencia del texto clínico.
  */
 
-import { GroqModelId, GroqTransport } from './groqConfig';
+import { GroqModelId } from './groqConfig';
 import {
   durationSeconds,
   encodeWav16BitMono,
-  GROQ_MAX_UPLOAD_BYTES,
   GROQ_PROXY_MAX_CHUNK_SECONDS,
   GROQ_PROXY_MAX_UPLOAD_BYTES,
   GROQ_SAMPLE_RATE,
@@ -47,13 +46,10 @@ export interface CloudProgress {
 export interface CloudTranscriptionParams {
   samples: Float32Array;
   model: GroqModelId;
-  apiKey: string;
   prompt?: string;
   signal?: AbortSignal;
   shouldCancel?: () => boolean;
   onProgress?: (progress: CloudProgress) => void;
-  /** `direct` (clave en el navegador) o `proxy` (clave del servidor). */
-  transport?: GroqTransport;
 }
 
 export interface CloudTranscriptionResult {
@@ -64,8 +60,6 @@ export interface CloudTranscriptionResult {
   sentDurationSec: number;
   trimmedStartSec: number;
   language?: string;
-  /** Transporte realmente usado, para mostrarlo en la UI. */
-  transport: GroqTransport;
 }
 
 export class CloudTranscriptionCancelledError extends Error {
@@ -90,12 +84,10 @@ export async function transcribeInCloud(
   const {
     samples,
     model,
-    apiKey,
     prompt,
     signal,
     shouldCancel,
     onProgress,
-    transport = 'direct',
   } = params;
 
   const originalDurationSec = durationSeconds(samples);
@@ -106,16 +98,17 @@ export async function transcribeInCloud(
       originalDurationSec: 0,
       sentDurationSec: 0,
       trimmedStartSec: 0,
-      transport,
     };
   }
 
-  const isProxy = transport === 'proxy';
-  const maxChunkSeconds = isProxy ? GROQ_PROXY_MAX_CHUNK_SECONDS : undefined;
-  const maxUploadBytes = isProxy ? GROQ_PROXY_MAX_UPLOAD_BYTES : GROQ_MAX_UPLOAD_BYTES;
+  const maxUploadBytes = GROQ_PROXY_MAX_UPLOAD_BYTES;
 
   const trimmed = trimSilence(samples);
-  const chunks = splitAudioForUpload(trimmed.samples, GROQ_SAMPLE_RATE, maxChunkSeconds);
+  const chunks = splitAudioForUpload(
+    trimmed.samples,
+    GROQ_SAMPLE_RATE,
+    GROQ_PROXY_MAX_CHUNK_SECONDS
+  );
 
   const segments: CloudSegment[] = [];
   let usedSeconds = 0;
@@ -160,12 +153,10 @@ export async function transcribeInCloud(
     let response;
     try {
       response = await transcribeGroqAudio({
-        apiKey,
         model,
         blob,
         prompt: chunkPrompt || undefined,
         signal,
-        transport,
       });
     } catch (err) {
       // Un reintento único para fallos transitorios de red o 5xx.
@@ -176,12 +167,10 @@ export async function transcribeInCloud(
       ) {
         await sleep(1200);
         response = await transcribeGroqAudio({
-          apiKey,
           model,
           blob,
           prompt: chunkPrompt || undefined,
           signal,
-          transport,
         });
       } else {
         if (err instanceof GroqApiError && err.kind === 'rate_limit' && err.details) {
@@ -263,6 +252,5 @@ export async function transcribeInCloud(
     sentDurationSec: durationSeconds(trimmed.samples),
     trimmedStartSec: trimmed.startSec,
     language,
-    transport,
   };
 }

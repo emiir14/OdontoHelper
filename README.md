@@ -73,7 +73,7 @@ O conectá el repositorio directamente en tu panel de control de Vercel (Framewo
    - `GROQ_PROXY_REQUIRE_AUTH` = `1` para exigir sesión de Supabase (recomendado).
 3. Redeploy. La app consulta `/api/health` y, si detecta la clave, usa el proxy `/api/groq-transcribe`; el profesional no tiene que pegar nada en Ajustes.
 
-La clave personal en Ajustes sigue disponible como alternativa (por ejemplo, en la app de escritorio o para usar el cupo propio). El audio se envía a Groq en bloques de 2 minutos y no se guarda en servidores de OdontoHelper. Ver [docs/PRIVACY.md](docs/PRIVACY.md).
+La clave se configura solo en el servidor: no se puede cargar una clave personal desde Ajustes. En la app de escritorio (Tauri) no hay backend propio, así que la nube queda deshabilitada y se usa el motor local. El audio se envía a Groq en bloques de 2 minutos y no se guarda en servidores de OdontoHelper. Ver [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---
 

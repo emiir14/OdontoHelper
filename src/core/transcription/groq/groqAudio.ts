@@ -10,8 +10,6 @@
 export const GROQ_SAMPLE_RATE = 16000;
 /** 10 minutos de WAV 16 kHz mono ≈ 19,2 MB, por debajo del límite de 25 MB. */
 export const GROQ_MAX_CHUNK_SECONDS = 600;
-/** Margen de seguridad bajo el límite de 25 MB del plan gratuito. */
-export const GROQ_MAX_UPLOAD_BYTES = 24 * 1024 * 1024;
 
 /**
  * Límites cuando se usa el proxy `/api/groq-transcribe`.

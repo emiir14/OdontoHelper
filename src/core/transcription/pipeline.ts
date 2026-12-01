@@ -19,9 +19,7 @@ import {
   isGroqReady,
   readGroqConfig,
   refreshGroqServerStatus,
-  resolveGroqTransport,
   type GroqModelId,
-  type GroqTransport,
 } from './groq/groqConfig';
 import { GroqApiError } from './groq/groqClient';
 import {
@@ -49,8 +47,6 @@ export interface PipelineRunInfo {
   /** Segundos de audio enviados a la nube (0 en local). */
   usedSeconds: number;
   cloudModel?: GroqModelId;
-  /** Cómo se autenticó la nube: clave personal o proxy del servidor. */
-  cloudTransport?: GroqTransport;
 }
 
 export interface PipelineOptions {
@@ -133,9 +129,9 @@ export class TranscriptionPipeline {
       // 3. Camino en la nube (Groq). Si falla y hay fallback habilitado,
       //    continuamos con el motor local sin interrumpir al profesional.
       const groqConfig = readGroqConfig();
-      // Si no hay clave personal y el estado del proxy aún no se consultó,
-      // verificarlo ahora para no perder la nube en la primera consulta.
-      if (groqConfig.enabled && !groqConfig.apiKey && !hasGroqServerStatus()) {
+      // Si el estado del proxy aún no se consultó, verificarlo ahora para no
+      // perder la nube en la primera consulta.
+      if (groqConfig.enabled && !hasGroqServerStatus()) {
         await refreshGroqServerStatus();
       }
       const canUseCloud =
@@ -150,8 +146,6 @@ export class TranscriptionPipeline {
             fullAudio,
             transcriptionMode,
             groqConfig.model,
-            groqConfig.apiKey,
-            resolveGroqTransport(groqConfig),
             runOptions,
             onProgress,
             onSegmentTranscribed
@@ -441,8 +435,6 @@ export class TranscriptionPipeline {
     fullAudio: Float32Array,
     transcriptionMode: TranscriptionMode,
     model: GroqModelId,
-    apiKey: string,
-    transport: GroqTransport,
     runOptions: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode },
     onProgress?: (progress: PipelineProgress) => void,
     onSegmentTranscribed?: (segment: TranscriptSegment) => void
@@ -468,11 +460,9 @@ export class TranscriptionPipeline {
       const cloud = await transcribeInCloud({
         samples: fullAudio,
         model,
-        apiKey,
         prompt,
         signal: abortController.signal,
         shouldCancel: () => this.isCancelled,
-        transport,
         onProgress: (progress) => {
           onProgress?.({
             sessionId,
@@ -530,7 +520,6 @@ export class TranscriptionPipeline {
         engine: 'groq',
         usedSeconds: cloud.usedSeconds,
         cloudModel: model,
-        cloudTransport: cloud.transport,
       };
 
       onProgress?.({
