@@ -140,17 +140,19 @@ export class TranscriptionPipeline {
       if (groqConfig.enabled && (!hasGroqServerStatus() || !isGroqServerAvailable())) {
         await refreshGroqServerStatus();
       }
+      // Re-leer la config por si cambió (ej. usuario aceptó consentimiento justo antes de grabar)
+      const currentGroqConfig = readGroqConfig();
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-      const canUseCloud = isGroqReady(groqConfig) && online;
+      const canUseCloud = isGroqReady(currentGroqConfig) && online;
 
-      if (groqConfig.enabled && !canUseCloud) {
+      if (currentGroqConfig.enabled && !canUseCloud) {
         const issue = !online
           ? 'No hay conexión a internet.'
-          : getGroqReadinessIssue(groqConfig) || 'La nube no está disponible.';
+          : getGroqReadinessIssue(currentGroqConfig) || 'La nube no está disponible.';
         console.info('[TranscriptionPipeline] Se usará el motor local.', {
           reason: issue,
-          enabled: groqConfig.enabled,
-          consent: groqConfig.consentAccepted,
+          enabled: currentGroqConfig.enabled,
+          consent: currentGroqConfig.consentAccepted,
           server: isGroqServerAvailable(),
           online,
         });
@@ -164,7 +166,7 @@ export class TranscriptionPipeline {
             workspaceId,
             fullAudio,
             transcriptionMode,
-            groqConfig.model,
+            currentGroqConfig.model,
             runOptions,
             onProgress,
             onSegmentTranscribed

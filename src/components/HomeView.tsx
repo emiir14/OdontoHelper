@@ -14,7 +14,6 @@ import {
   Zap,
   Laptop,
   AlertTriangle,
-  Cloud,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
 import { Session } from '../core/types';
@@ -23,6 +22,7 @@ import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, labelClass, selectClass } from './ui/uiClasses';
 import { useGroqConfig } from './groq/useGroq';
+import { readGroqConfig } from '../core/transcription/groq/groqConfig';
 
 export const HomeView: React.FC = () => {
   const {
@@ -56,15 +56,19 @@ export const HomeView: React.FC = () => {
   const [consentChecked, setConsentChecked] = useState(false);
   const [groqConsentChecked, setGroqConsentChecked] = useState(false);
 
-  // Check if cloud transcription is enabled but Groq consent not accepted
+  // La nube está activada pero todavía no se aceptó el aviso de privacidad.
   const cloudEnabledButNoConsent = groqConfig.enabled && !groqConfig.consentAccepted;
 
-  // Sync groqConsentChecked with groqConfig.consentAccepted when modal opens
+  // Se muestra el aviso de la nube cada vez que se graba con la nube activada,
+  // así el profesional puede aceptarlo o revisarlo en el mismo momento de grabar.
+  const showGroqConsent = groqConfig.enabled;
+
+  // Al abrir el modal sincronizamos el checkbox con la configuración vigente.
   useEffect(() => {
     if (showModal) {
-      setGroqConsentChecked(groqConfig.consentAccepted);
+      setGroqConsentChecked(readGroqConfig().consentAccepted);
     }
-  }, [showModal, groqConfig.consentAccepted]);
+  }, [showModal]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -83,7 +87,15 @@ export const HomeView: React.FC = () => {
 
   const handleStartModalConfirm = async () => {
     if (settings?.requireConsent && !consentChecked) return;
-    if (cloudEnabledButNoConsent && !groqConsentChecked) return;
+
+    // Si el profesional aceptó el aviso de la nube, lo persistimos de forma
+    // síncrona antes de grabar (writeGroqConfig actualiza caché + localStorage).
+    // Si no lo acepta, la grabación continúa en local: el consentimiento de la
+    // nube es opcional y nunca debe bloquear la atención del paciente.
+    if (groqConfig.enabled && groqConsentChecked && !readGroqConfig().consentAccepted) {
+      updateGroqConfig({ consentAccepted: true });
+    }
+
     setShowModal(false);
     await startRecording(referenceInput, consentChecked, {
       patientId: selectedPatientId || undefined,
@@ -178,7 +190,9 @@ export const HomeView: React.FC = () => {
 
           <button
             onClick={() => {
-              if (settings?.requireConsent) {
+              // Abrimos el modal si hace falta el consentimiento del paciente o
+              // si la nube está activa y falta aceptar el aviso de privacidad.
+              if (settings?.requireConsent || cloudEnabledButNoConsent) {
                 setShowModal(true);
               } else {
                 startRecording();
@@ -272,7 +286,7 @@ export const HomeView: React.FC = () => {
           {!searchQuery && (
             <button
               onClick={() => {
-                if (settings?.requireConsent) {
+                if (settings?.requireConsent || cloudEnabledButNoConsent) {
                   setShowModal(true);
                 } else {
                   startRecording();
@@ -301,10 +315,7 @@ export const HomeView: React.FC = () => {
               <Button
                 variant="primary"
                 onClick={handleStartModalConfirm}
-                disabled={
-                  (settings?.requireConsent && !consentChecked) ||
-                  (cloudEnabledButNoConsent && !groqConsentChecked)
-                }
+                disabled={Boolean(settings?.requireConsent && !consentChecked)}
                 icon={<Mic className="w-3.5 h-3.5" />}
               >
                 Iniciar grabación
@@ -368,14 +379,15 @@ export const HomeView: React.FC = () => {
               </label>
             )}
 
-            {/* Groq Cloud Transcription Privacy Notice Consent */}
-            {cloudEnabledButNoConsent && (
+            {/* Cloud Transcription Privacy Notice Consent */}
+            {showGroqConsent && (
               <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 space-y-2.5">
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
-                    La transcripción en la nube está activada pero requiere aceptar el aviso de privacidad.
-                    El audio se enviará a Groq (EE. UU.) para transcribir y no se almacena en nuestros servidores.
+                    {cloudEnabledButNoConsent
+                      ? 'La transcripción en la nube está activada pero requiere aceptar el aviso de privacidad. El audio se enviará a Groq (EE. UU.) para transcribir y no se almacena en nuestros servidores.'
+                      : 'La transcripción en la nube está activada. El audio se enviará a Groq (EE. UU.) para transcribir y no se almacena en nuestros servidores.'}
                   </p>
                 </div>
                 <label className="flex items-start gap-2.5 cursor-pointer select-none">
