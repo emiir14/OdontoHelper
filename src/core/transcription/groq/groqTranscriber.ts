@@ -151,6 +151,8 @@ export async function transcribeInCloud(
       .slice(-900);
 
     let response;
+    const requestStartedAt =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
     try {
       response = await transcribeGroqAudio({
         model,
@@ -199,6 +201,13 @@ export async function transcribeInCloud(
     }
 
     // Contabilidad del cupo: Groq descuenta el audio enviado, no el procesado.
+    const requestMs =
+      (typeof performance !== 'undefined' ? performance.now() : Date.now()) - requestStartedAt;
+    const requestSec = Math.max(0.001, requestMs / 1000);
+    console.info(
+      `[Groq] Bloque ${index + 1}/${chunks.length}: ${chunkDurationSec.toFixed(1)} s de audio en ${requestSec.toFixed(2)} s (${(chunkDurationSec / requestSec).toFixed(0)}× tiempo real).`,
+      { model, bytes: blob.size }
+    );
     const usageNow = Date.now();
     usedSeconds += chunkDurationSec;
     recordGroqUsage(chunkDurationSec, model, usageNow);

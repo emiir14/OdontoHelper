@@ -421,7 +421,10 @@ export class TranscriptionPipeline {
       });
 
       this.lastRunInfo = { engine: 'local', usedSeconds: 0 };
-
+      console.info('[TranscriptionPipeline] Transcripción completada con el motor local.', {
+        tier: this.engine.getActiveTier(),
+        segments: allSegments.length,
+      });
       onProgress?.({
         sessionId,
         percent: 100,
@@ -456,6 +459,7 @@ export class TranscriptionPipeline {
   ): Promise<TranscriptSegment[]> {
     const abortController = new AbortController();
     this.abortController = abortController;
+    console.info('[TranscriptionPipeline] Iniciando transcripción con Groq.', { model });
 
     try {
       onProgress?.({
@@ -536,6 +540,12 @@ export class TranscriptionPipeline {
         usedSeconds: cloud.usedSeconds,
         cloudModel: model,
       };
+      console.info('[TranscriptionPipeline] Transcripción completada con Groq.', {
+        model,
+        usedSeconds: cloud.usedSeconds,
+        originalDurationSec: cloud.originalDurationSec,
+        sentDurationSec: cloud.sentDurationSec,
+      });
 
       onProgress?.({
         sessionId,
