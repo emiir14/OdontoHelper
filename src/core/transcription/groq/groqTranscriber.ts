@@ -130,14 +130,14 @@ export async function transcribeInCloud(
       totalChunks: chunks.length,
       statusText:
         chunks.length === 1
-          ? 'Transcribiendo en la nube (Groq)...'
+          ? 'Transcribiendo en la nube...'
           : `Transcribiendo en la nube: bloque ${index + 1} de ${chunks.length}...`,
     });
 
     const blob = encodeWav16BitMono(chunk.samples);
     if (blob.size > maxUploadBytes) {
       throw new GroqApiError(
-        'El bloque de audio supera el límite de subida de Groq.',
+        'El bloque de audio supera el límite de subida del servicio en la nube.',
         'payload',
         413
       );

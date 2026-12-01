@@ -29,8 +29,8 @@ export const GroqQuotaChip: React.FC<{ onClick?: () => void }> = ({ onClick }) =
         : 'text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-900/60';
 
   const title = [
-    `Groq gratis: quedan ${formatQuotaDuration(quota.remainingSecondsToday)} de ${formatQuotaHours(quota.dailyLimitSeconds)} hoy`,
-    `Límite por hora: ${formatQuotaDuration(quota.remainingSecondsThisHour)} de ${formatQuotaHours(quota.hourlyLimitSeconds)}${quota.hourlyIsAuthoritative ? ' (dato de Groq)' : ''}`,
+    `Nube gratis: quedan ${formatQuotaDuration(quota.remainingSecondsToday)} de ${formatQuotaHours(quota.dailyLimitSeconds)} hoy`,
+    `Límite por hora: ${formatQuotaDuration(quota.remainingSecondsThisHour)} de ${formatQuotaHours(quota.hourlyLimitSeconds)}${quota.hourlyIsAuthoritative ? ' (dato real)' : ''}`,
     `Se renueva a las ${formatResetClock(quota.dailyResetAt)}`,
   ].join(' · ');
 

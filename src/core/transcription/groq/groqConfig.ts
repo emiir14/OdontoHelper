@@ -224,7 +224,7 @@ export function getGroqReadinessIssue(config: GroqConfig = readGroqConfig()): st
   if (!config.enabled) return 'El motor en la nube está desactivado.';
   if (!serverAvailable) {
     return serverStatusChecked
-      ? 'El servidor no tiene configurada la clave de Groq.'
+      ? 'El servidor no tiene configurada la clave del servicio en la nube.'
       : 'Verificando la configuración del servidor...';
   }
   if (!config.consentAccepted) return 'Falta aceptar el aviso de privacidad.';

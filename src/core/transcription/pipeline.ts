@@ -177,7 +177,7 @@ export class TranscriptionPipeline {
             currentSegment: 0,
             totalSegments: 1,
             estimatedRemainingSec: 0,
-            statusText: `Groq no respondió. Se usará el motor local para continuar...`,
+            statusText: `La nube no respondió. Se usará el motor local para continuar...`,
           });
         }
       }
@@ -468,7 +468,7 @@ export class TranscriptionPipeline {
         currentSegment: 0,
         totalSegments: 1,
         estimatedRemainingSec: 0,
-        statusText: 'Preparando audio para Groq...',
+        statusText: 'Preparando audio para procesar en la nube...',
         activeBackend: 'groq',
       });
 
@@ -553,7 +553,7 @@ export class TranscriptionPipeline {
         currentSegment: cloud.segments.length,
         totalSegments: cloud.segments.length,
         estimatedRemainingSec: 0,
-        statusText: '¡Transcripción completada con Groq!',
+        statusText: '¡Transcripción completada en la nube!',
         lastTranscribedText: previousText || undefined,
         activeBackend: 'groq',
       });

@@ -157,7 +157,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     if (!apiKey) {
       return sendJson(res, 503, {
         ok: false,
-        message: 'El servidor no tiene configurada la clave de Groq.',
+        message: 'El servidor no tiene configurada la clave del servicio en la nube.',
         code: 'groq_not_configured',
       });
     }
@@ -168,7 +168,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
       if (!response.ok) {
         return sendJson(res, 502, {
           ok: false,
-          message: `Groq respondió ${response.status} al verificar la clave del servidor.`,
+          message: `El servicio en la nube respondió ${response.status} al verificar la clave del servidor.`,
         });
       }
       const data = (await response.json()) as { data?: Array<{ id?: string }> };
@@ -186,7 +186,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     } catch {
       return sendJson(res, 502, {
         ok: false,
-        message: 'No se pudo conectar con Groq desde el servidor.',
+        message: 'No se pudo conectar con el servicio en la nube desde el servidor.',
       });
     }
   }
@@ -203,7 +203,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   const apiKey = (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
     return sendJson(res, 503, {
-      error: 'El servidor no tiene configurada GROQ_API_KEY.',
+      error: 'El servidor no tiene configurada la clave del servicio en la nube.',
       code: 'groq_not_configured',
     });
   }
@@ -253,7 +253,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     });
   } catch {
     return sendJson(res, 502, {
-      error: 'No se pudo conectar con Groq.',
+      error: 'No se pudo conectar con el servicio en la nube.',
       code: 'groq_unreachable',
     });
   }
@@ -262,7 +262,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
   // un problema de sesión del profesional. Lo devolvemos como error de servidor.
   if (groqResponse.status === 401 || groqResponse.status === 403) {
     return sendJson(res, 502, {
-      error: 'La clave de Groq del servidor no es válida o fue revocada.',
+      error: 'La clave del servicio en la nube del servidor no es válida o fue revocada.',
       code: 'groq_auth_failed',
     });
   }

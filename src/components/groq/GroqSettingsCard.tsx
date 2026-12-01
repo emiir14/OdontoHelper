@@ -58,7 +58,7 @@ export const GroqSettingsCard: React.FC = () => {
       setTestResult({
         ok: false,
         message: server.checked
-          ? 'El servidor no tiene una clave de Groq configurada.'
+          ? 'El servidor no tiene configurado el servicio en la nube.'
           : 'Todavía no se pudo verificar la configuración del servidor.',
       });
       return;
@@ -91,7 +91,7 @@ export const GroqSettingsCard: React.FC = () => {
               id="groq-settings-title"
               className="text-sm font-semibold text-slate-900 dark:text-slate-100"
             >
-              Transcripción en la nube (Groq)
+              Transcripción en la nube
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Mucho más rápida que el navegador. Plan gratuito: 8 horas de audio por día.
@@ -152,8 +152,8 @@ export const GroqSettingsCard: React.FC = () => {
                   }`}
                 >
                   {server.available
-                    ? 'Clave de Groq configurada en el servidor'
-                    : 'Groq no está configurado en el servidor'}
+                    ? 'Servicio en la nube configurado en el servidor'
+                    : 'El servicio en la nube no está configurado en el servidor'}
                 </p>
                 <p
                   className={`text-[11px] leading-relaxed ${
@@ -165,7 +165,7 @@ export const GroqSettingsCard: React.FC = () => {
                   {server.available
                     ? 'La app usa una clave compartida de la instalación. No se pega ninguna clave en el navegador.'
                     : server.checked
-                      ? 'El administrador debe configurar GROQ_API_KEY en Vercel. Mientras tanto se usa el motor local.'
+                      ? 'El administrador debe configurar la clave del servicio en la nube en Vercel. Mientras tanto se usa el motor local.'
                       : 'Verificando la configuración del servidor...'}
                 </p>
               </div>
@@ -331,14 +331,14 @@ export const GroqSettingsCard: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
               <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[280px] leading-relaxed">
                 La clave es compartida por toda la instalación: la barra por hora usa el dato real
-                de Groq y el total diario es una estimación del audio enviado desde este dispositivo.
+                del servicio en la nube y el total diario es una estimación del audio enviado desde este dispositivo.
               </p>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleResetCounter}
                   className="px-2 py-1 rounded-lg text-[10px] font-medium text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors min-h-[28px]"
-                  title="Reinicia el contador local sin afectar tu cupo real en Groq"
+                  title="Reinicia el contador local sin afectar tu cupo real en la nube"
                 >
                   Reiniciar contador
                 </button>
@@ -348,7 +348,7 @@ export const GroqSettingsCard: React.FC = () => {
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors min-h-[28px]"
                 >
-                  Ver en Groq
+                  Ver límites
                   <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
@@ -361,9 +361,9 @@ export const GroqSettingsCard: React.FC = () => {
               <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
                 El audio de la consulta sale de este dispositivo, pasa por una función del servidor de
-                OdontoHelper que no lo almacena y se procesa en servidores de Groq en Estados Unidos.
-                Groq puede retener las entradas hasta 30 días salvo que actives Zero Data Retention
-                en su consola. Es dato sensible de salud: informá al paciente antes de grabar.
+                OdontoHelper que no lo almacena y se procesa en servidores del servicio en la nube en
+                Estados Unidos. El proveedor puede retener las entradas hasta 30 días salvo que actives
+                Zero Data Retention en su consola. Es dato sensible de salud: informá al paciente antes de grabar.
               </p>
             </div>
             <label className="flex items-start gap-2.5 cursor-pointer select-none">
@@ -374,8 +374,8 @@ export const GroqSettingsCard: React.FC = () => {
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
               />
               <span className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                Entiendo que el audio se envía a Groq y me comprometo a informar y obtener el
-                consentimiento del paciente.
+                Entiendo que el audio se envía al servicio en la nube y me comprometo a informar y
+                obtener el consentimiento del paciente.
               </span>
             </label>
           </div>
@@ -384,7 +384,7 @@ export const GroqSettingsCard: React.FC = () => {
           {ready ? (
             <p className="text-[11px] text-teal-700 dark:text-teal-300 flex items-center gap-1.5">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              Groq está listo. Las próximas transcripciones usan la nube.
+              La nube está lista. Las próximas transcripciones se procesan en la nube.
             </p>
           ) : (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
@@ -403,7 +403,7 @@ export const GroqSettingsCard: React.FC = () => {
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
             <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Si Groq falla o se agota el cupo, avisar y continuar con el motor local
+              Si la nube falla o se agota el cupo, avisar y continuar con el motor local
               (recomendado). El error se muestra en consola y en la interfaz.
             </span>
           </label>

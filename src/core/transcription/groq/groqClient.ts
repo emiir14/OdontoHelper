@@ -133,12 +133,12 @@ function buildRateLimitError(
   let friendly: string;
   if (details.scope === 'day') {
     friendly =
-      'Se agotó el cupo gratuito diario de Groq (8 horas). Se reanuda a las 21:00 de Uruguay.';
+      'Se agotó el cupo gratuito diario del servicio en la nube (8 horas). Se reanuda a las 21:00 de Uruguay.';
   } else if (details.scope === 'hour') {
     friendly =
-      'Se agotó el cupo gratuito por hora de Groq (2 horas). Esperá unos minutos o usá el motor local.';
+      'Se agotó el cupo gratuito por hora del servicio en la nube (2 horas). Esperá unos minutos o usá el motor local.';
   } else {
-    friendly = 'Groq limitó las solicitudes. Esperá un momento y volvé a intentar.';
+    friendly = 'El servicio en la nube limitó las solicitudes. Esperá un momento y volvé a intentar.';
   }
 
   return new GroqApiError(friendly, 'rate_limit', status, details);
@@ -168,27 +168,27 @@ function mapHttpError(
   }
   if (status === 413) {
     return new GroqApiError(
-      'El audio es demasiado grande para Groq. Se dividirá automáticamente.',
+      'El audio es demasiado grande para el servicio en la nube. Se dividirá automáticamente.',
       'payload',
       status
     );
   }
   if (status === 503) {
     return new GroqApiError(
-      'El servidor no tiene configurada la clave de Groq. Se usará el motor local.',
+      'El servidor no tiene configurada la clave del servicio en la nube. Se usará el motor local.',
       'server',
       status
     );
   }
   if (status >= 500) {
     return new GroqApiError(
-      'Groq no está respondiendo correctamente. Se usará el motor local.',
+      'El servicio en la nube no está respondiendo correctamente. Se usará el motor local.',
       'server',
       status
     );
   }
   return new GroqApiError(
-    message || `Groq respondió con un error (${status}).`,
+    message || `El servicio en la nube respondió con un error (${status}).`,
     'unknown',
     status
   );
@@ -221,7 +221,7 @@ export async function validateGroqServerConnection(
       if (response.status === 503) {
         return {
           ok: false,
-          message: 'El servidor no tiene configurada la clave de Groq.',
+          message: 'El servidor no tiene configurada la clave del servicio en la nube.',
         };
       }
       return {
@@ -236,7 +236,7 @@ export async function validateGroqServerConnection(
       ok: data?.ok === true,
       message:
         data?.message ||
-        (data?.ok ? 'Conexión con Groq verificada.' : 'El servidor no pudo verificar Groq.'),
+        (data?.ok ? 'Conexión con la nube verificada.' : 'El servidor no pudo verificar el servicio en la nube.'),
       models: data?.models,
     };
   } catch {
@@ -311,7 +311,7 @@ export async function transcribeGroqAudio(
   try {
     raw = (await response.json()) as GroqRawResponse;
   } catch {
-    throw new GroqApiError('Groq devolvió una respuesta ilegible.', 'server', response.status);
+    throw new GroqApiError('El servicio en la nube devolvió una respuesta ilegible.', 'server', response.status);
   }
 
   const text = (raw.text || '').trim();

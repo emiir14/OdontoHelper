@@ -1291,7 +1291,9 @@ export const DetailView: React.FC = () => {
                     <span className="inline-flex items-center gap-1">
                       <Cpu className="w-3.5 h-3.5 text-teal-600" />
                       {transcriptionProgress?.activeBackend
-                        ? transcriptionProgress.activeBackend.toUpperCase()
+                        ? transcriptionProgress.activeBackend === 'groq'
+                          ? 'NUBE'
+                          : transcriptionProgress.activeBackend.toUpperCase()
                         : 'LOCAL'}
                     </span>
                   </div>

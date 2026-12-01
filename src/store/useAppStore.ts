@@ -1772,9 +1772,9 @@ export const useAppStore = create<AppState>((set, get) => ({
           });
         },
         onCloudFallback: (reason) => {
-          const detail = (reason || 'Groq no respondió').trim();
+          const detail = (reason || 'la nube no respondió').trim();
           const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
-          const message = `Groq no pudo completar la transcripción: ${withPeriod} Se usará el motor local para continuar.`;
+          const message = `La nube no pudo completar la transcripción: ${withPeriod} Se usará el motor local para continuar.`;
           set({ transcriptionFallbackNotice: message });
           get().showToast(message, 'warning');
         },
@@ -1876,7 +1876,7 @@ export const useAppStore = create<AppState>((set, get) => ({
             runInfo.cloudModel || 'whisper-large-v3-turbo'
           );
           get().showToast(
-            `Transcrito con Groq (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
+            `Transcrito en la nube (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
               quotaSnapshot.remainingSecondsToday
             )} gratis hoy.`,
             'success'
