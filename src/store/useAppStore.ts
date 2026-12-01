@@ -1778,6 +1778,13 @@ export const useAppStore = create<AppState>((set, get) => ({
           set({ transcriptionFallbackNotice: message });
           get().showToast(message, 'warning');
         },
+        onCloudUnavailable: (reason) => {
+          const detail = (reason || 'la nube no está disponible').trim();
+          const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
+          set({
+            transcriptionFallbackNotice: `La nube está activada pero no está lista: ${withPeriod} Se usará el motor local mientras tanto.`,
+          });
+        },
       }
     );
 

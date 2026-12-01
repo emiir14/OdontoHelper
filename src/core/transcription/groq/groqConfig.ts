@@ -47,13 +47,15 @@ export const GROQ_MODELS: GroqModelMeta[] = [
 ];
 
 export const DEFAULT_GROQ_CONFIG: GroqConfig = {
-  enabled: false,
+  enabled: true,
   model: 'whisper-large-v3-turbo',
   consentAccepted: false,
   autoFallbackToLocal: true,
 };
 
 const STORAGE_KEY = 'odontohelper:groq:config:v1';
+const SERVER_CHECK_TIMEOUT_MS = 6000;
+const SERVER_CHECK_THROTTLE_MS = 5000;
 
 const listeners = new Set<(config: GroqConfig) => void>();
 const serverListeners = new Set<(available: boolean) => void>();
@@ -61,6 +63,7 @@ let cachedConfig: GroqConfig | null = null;
 /** ¿El servidor tiene configurada una GROQ_API_KEY? Se consulta a /api/health. */
 let serverAvailable = false;
 let serverStatusChecked = false;
+let serverStatusCheckedAt = 0;
 
 function safeStorage(): Storage | null {
   try {
@@ -191,15 +194,21 @@ export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boo
     setGroqServerAvailable(false);
     return false;
   }
+  const now = Date.now();
+  // Evita repetir la consulta en ráfaga (p. ej. varias sesiones pendientes).
+  if (serverStatusChecked && now - serverStatusCheckedAt < SERVER_CHECK_THROTTLE_MS) {
+    return serverAvailable;
+  }
   try {
     const timeout =
       typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(3000)
+        ? AbortSignal.timeout(SERVER_CHECK_TIMEOUT_MS)
         : undefined;
     const response = await fetch('/api/health', {
       headers: { Accept: 'application/json' },
       signal: signal ?? timeout,
     });
+    serverStatusCheckedAt = Date.now();
     if (!response.ok) {
       setGroqServerAvailable(false);
       return false;
@@ -209,6 +218,9 @@ export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boo
     setGroqServerAvailable(available);
     return available;
   } catch {
+    // Un timeout de arranque no debe dejar la nube apagada para siempre: la
+    // próxima transcripción vuelve a consultar (con throttle de 5 s).
+    serverStatusCheckedAt = Date.now();
     setGroqServerAvailable(false);
     return false;
   }

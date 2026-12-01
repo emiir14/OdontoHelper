@@ -6,7 +6,7 @@
  */
 
 import { getSupabaseClient } from '../../../adapters/supabase/supabaseClient';
-import { GroqModelId } from './groqConfig';
+import { GroqModelId, setGroqServerAvailable } from './groqConfig';
 
 export const GROQ_PROXY_ENDPOINT = '/api/groq-transcribe';
 
@@ -218,6 +218,7 @@ export async function validateGroqServerConnection(
       | null;
 
     if (!response.ok) {
+      setGroqServerAvailable(false);
       if (response.status === 503) {
         return {
           ok: false,
@@ -232,11 +233,15 @@ export async function validateGroqServerConnection(
       };
     }
 
+    const ok = data?.ok === true;
+    // Si la prueba real funciona, el proxy está operativo aunque /api/health
+    // haya fallado antes por un arranque en frío.
+    setGroqServerAvailable(ok);
     return {
-      ok: data?.ok === true,
+      ok,
       message:
         data?.message ||
-        (data?.ok ? 'Conexión con la nube verificada.' : 'El servidor no pudo verificar el servicio en la nube.'),
+        (ok ? 'Conexión con la nube verificada.' : 'El servidor no pudo verificar el servicio en la nube.'),
       models: data?.models,
     };
   } catch {

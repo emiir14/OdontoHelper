@@ -12,7 +12,7 @@ export const PrivacyView: React.FC = () => {
           Arquitectura de privacidad y datos
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-          OdontoHelper mantiene el audio de tus consultas y la inferencia de voz 100% en tu navegador. Solo las fichas clínicas, pacientes, proveedores y agenda se sincronizan con tu base de datos Supabase.
+          OdontoHelper puede transcribir el audio en tu navegador (motor local) o en la nube con tu consentimiento. Las fichas clínicas, pacientes, proveedores y agenda se sincronizan con tu base de datos Supabase.
         </p>
       </div>
 
@@ -22,10 +22,10 @@ export const PrivacyView: React.FC = () => {
             <HardDrive className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            1. Audio 100% en tu navegador
+            1. Audio bajo tu control
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Las grabaciones de audio se convierten inmediatamente en bloques PCM locales en IndexedDB. Ningún fragmento de audio es enviado a servidores externos ni almacenado en la nube.
+            Las grabaciones se convierten en bloques PCM locales en IndexedDB. Si activás la transcripción en la nube, el audio se envía únicamente para generar el texto y no se almacena en el servidor de OdontoHelper.
           </p>
         </div>
 
@@ -34,10 +34,10 @@ export const PrivacyView: React.FC = () => {
             <Cpu className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            2. Transcripción con IA local
+            2. Transcripción local o en la nube
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            La transcripción utiliza modelos de Whisper que se ejecutan directamente en el procesador (WASM) o en la tarjeta gráfica (WebGPU) de tu propio dispositivo.
+            Con el aviso de privacidad aceptado, la app usa la nube para transcribir más rápido. Si la nube falla o la desactivás, el motor Whisper local se ejecuta en el procesador (WASM) o en la tarjeta gráfica (WebGPU) de tu dispositivo.
           </p>
         </div>
 
@@ -79,7 +79,7 @@ export const PrivacyView: React.FC = () => {
               1. Consentimiento e identificación
             </h3>
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              Informá brevemente al paciente que utilizarás transcripción de voz local para confeccionar su ficha odontológica. Por buena práctica clínica y resguardo ético, podés titular la sesión con sus iniciales o número de historia clínica/cédula interna.
+              Informá brevemente al paciente si usás transcripción en la nube y obtené su consentimiento para confeccionar su ficha odontológica. Por buena práctica clínica y resguardo ético, podés titular la sesión con sus iniciales o número de historia clínica/cédula interna.
             </p>
           </div>
 

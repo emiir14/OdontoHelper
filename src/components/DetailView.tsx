@@ -61,6 +61,9 @@ import { audioStore, useAppStore } from '../store/useAppStore';
 import { AnchoredDropdown } from './ui/AnchoredDropdown';
 import { AutoResizeTextarea } from './ui/AutoResizeTextarea';
 import { ClinicalRecordForm } from './ClinicalRecordForm';
+import { Modal } from './ui/Modal';
+import { getGroqReadinessIssue } from '../core/transcription/groq/groqConfig';
+import { useGroqConfig, useGroqServerStatus } from './groq/useGroq';
 
 const SPEAKER_CYCLE: Array<string | undefined> = [
   undefined,
@@ -126,11 +129,14 @@ export const DetailView: React.FC = () => {
   const [totalAudioDuration, setTotalAudioDuration] = useState(0);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
-  const rightTab: 'transcript' | 'clinical_note' =
-    moduleQuery.tab === 'ficha' ? 'clinical_note' : 'transcript';
-  const setRightTab = (tab: 'transcript' | 'clinical_note') => {
-    setModuleQuery({ tab: tab === 'clinical_note' ? 'ficha' : undefined });
-  };
+  const isClinicalNoteOpen = moduleQuery.tab === 'ficha';
+  const openClinicalNote = () => setModuleQuery({ tab: 'ficha' });
+  const closeClinicalNote = () => setModuleQuery({ tab: undefined });
+
+  const [groqConfig] = useGroqConfig();
+  const groqServer = useGroqServerStatus();
+  const cloudReady = groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
+  const cloudIssue = groqConfig.enabled ? getGroqReadinessIssue(groqConfig) : null;
   const [autoScroll, setAutoScroll] = useState(true);
   const [transcriptSearch, setTranscriptSearch] = useState('');
   const [editingSegmentId, setEditingSegmentId] = useState<string | null>(null);
@@ -686,7 +692,7 @@ export const DetailView: React.FC = () => {
     }
   };
 
-  const handleSaveClinicalNote = async () => {
+  const handleSaveClinicalNote = async (): Promise<boolean> => {
     const patientName =
       noteDraft.patient?.fullName?.trim() || activeSession.reference?.trim() || '';
     if (!patientName) {
@@ -694,7 +700,7 @@ export const DetailView: React.FC = () => {
         'Ingresá el nombre del paciente para guardar la ficha clínica.',
         'warning'
       );
-      return;
+      return false;
     }
 
     const noteToSave: ClinicalNote = hydrateClinicalNote(
@@ -717,6 +723,7 @@ export const DetailView: React.FC = () => {
     if (noteDirtyKey) setDraftDirty(noteDirtyKey, null);
     setRestoredDraftAt(null);
     setIsNoteDirty(false);
+    return true;
   };
 
   const handleDiscardNoteDraft = () => {
@@ -1269,11 +1276,20 @@ export const DetailView: React.FC = () => {
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isTranscribingThisSession
-                        ? 'Motor Whisper 100% en tu equipo'
+                        ? transcriptionProgress?.activeBackend === 'groq'
+                          ? 'Procesando en la nube'
+                          : 'Motor local en tu equipo'
                         : activeTranscript.length > 0
                         ? `${activeTranscript.length} fragmentos ya guardados`
+                        : cloudReady
+                        ? 'Nube lista: se procesará al finalizar la grabación'
                         : 'Audio listo para convertir a texto'}
                     </p>
+                    {!isTranscribingThisSession && groqConfig.enabled && groqServer.checked && !cloudReady && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        Nube no disponible: {cloudIssue || 'revisá la configuración en Ajustes.'}
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1288,12 +1304,19 @@ export const DetailView: React.FC = () => {
                         <span className="hidden sm:inline">Pantalla activa</span>
                       </span>
                     )}
-                    <span className="inline-flex items-center gap-1">
+                    <span
+                      className="inline-flex items-center gap-1"
+                      title={
+                        transcriptionProgress?.activeBackend === 'groq'
+                          ? 'Procesando en la nube'
+                          : 'Procesando en tu equipo (motor local)'
+                      }
+                    >
                       <Cpu className="w-3.5 h-3.5 text-teal-600" />
-                      {transcriptionProgress?.activeBackend
-                        ? transcriptionProgress.activeBackend === 'groq'
-                          ? 'NUBE'
-                          : transcriptionProgress.activeBackend.toUpperCase()
+                      {transcriptionProgress?.activeBackend === 'groq'
+                        ? 'NUBE'
+                        : transcriptionProgress?.activeBackend
+                        ? `LOCAL · ${transcriptionProgress.activeBackend.toUpperCase()}`
                         : 'LOCAL'}
                     </span>
                   </div>
@@ -1332,7 +1355,7 @@ export const DetailView: React.FC = () => {
                   <div className="flex items-center justify-center gap-1 py-1.5 px-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
                     <RotateCw className="w-3.5 h-3.5 text-teal-600 animate-spin shrink-0" />
                     <span className="ml-2 text-[11px] text-slate-600 dark:text-slate-300 font-medium break-words">
-                      {transcriptionProgress?.statusText || 'Procesando modelo Whisper...'}
+                      {transcriptionProgress?.statusText || 'Procesando audio...'}
                     </span>
                   </div>
 
@@ -1407,6 +1430,8 @@ export const DetailView: React.FC = () => {
                         ? 'Audio en otro dispositivo'
                         : activeTranscript.length > 0
                         ? 'Reanudar transcripción'
+                        : cloudReady
+                        ? 'Iniciar transcripción en la nube'
                         : 'Iniciar transcripción local'}
                     </span>
                   </button>
@@ -1507,9 +1532,9 @@ export const DetailView: React.FC = () => {
             <div className="flex flex-wrap items-center justify-center gap-1 p-1 bg-slate-100 dark:bg-slate-900/80 rounded-xl border border-slate-200/60 dark:border-slate-800/60 self-center sm:self-start max-w-full">
               <button
                 type="button"
-                onClick={() => setRightTab('transcript')}
+                onClick={closeClinicalNote}
                 className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[36px] ${
-                  rightTab === 'transcript'
+                  !isClinicalNoteOpen
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
@@ -1519,9 +1544,9 @@ export const DetailView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setRightTab('clinical_note')}
+                onClick={openClinicalNote}
                 className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[36px] ${
-                  rightTab === 'clinical_note'
+                  isClinicalNoteOpen
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
@@ -1541,81 +1566,7 @@ export const DetailView: React.FC = () => {
             )}
           </div>
 
-          {rightTab === 'clinical_note' ? (
-            <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800/80 shadow-xs p-5 sm:p-6 space-y-5 lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-thin">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Ficha clínica estructurada (100% local)
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Organizá la historia clínica por especialidad y copiala o imprimila directo en PDF.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleAutofillClinicalNote}
-                  disabled={activeTranscript.length === 0}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 disabled:opacity-50 transition-colors whitespace-normal sm:whitespace-nowrap text-center min-h-[40px] w-full sm:w-auto"
-                >
-                  Autocompletar desde transcripción
-                </button>
-              </div>
-
-              {(restoredDraftAt || isNoteDirty) && (
-                <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
-                  <span>
-                    {restoredDraftAt
-                      ? 'Se recuperó un borrador local automático de esta ficha clínica.'
-                      : 'Borrador guardado automáticamente en este dispositivo (falta confirmar con "Guardar ficha").'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleDiscardNoteDraft}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 cursor-pointer"
-                  >
-                    <DiscardIcon className="w-3 h-3" />
-                    <span>Descartar borrador</span>
-                  </button>
-                </div>
-              )}
-
-              <ClinicalRecordForm
-                note={noteDraft}
-                onChange={updateNoteDraftWithAutoSave}
-                patients={patients}
-                session={activeSession}
-                onSelectPatient={handleSelectPatient}
-              />
-
-              <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {willCreatePatient && (
-                  <p className="w-full text-[11px] text-teal-800 dark:text-teal-200 bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/60 rounded-xl px-3 py-2">
-                    Al guardar se creará un paciente nuevo con estos datos y la consulta quedará
-                    vinculada a su historia clínica.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  onClick={handleCopyClinicalNote}
-                  className="px-4 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  <span>Copiar ficha</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveClinicalNote}
-                  className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  <span>{willCreatePatient ? 'Guardar ficha y crear paciente' : 'Guardar ficha'}</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
+          <>
               {/* Transcript Control Bar */}
               <div className="shrink-0 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 shadow-xs">
                 <div className="relative flex-1">
@@ -1773,7 +1724,7 @@ export const DetailView: React.FC = () => {
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-relaxed mt-0.5">
                             {transcriptionProgress?.lastTranscribedText
                               ? `Último texto: "${transcriptionProgress.lastTranscribedText}"`
-                              : 'Whisper analizando fragmento acústico...'}
+                              : 'Analizando fragmento acústico...'}
                           </p>
                         </div>
                       </div>
@@ -1789,10 +1740,10 @@ export const DetailView: React.FC = () => {
                     </div>
                     <div className="max-w-md mx-auto space-y-1.5">
                       <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                        Iniciando transcripción en tiempo real...
+                        Iniciando transcripción...
                       </h3>
                       <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                        Whisper está analizando el primer fragmento de voz. En cuanto termine, aparecerá aquí inmediatamente.
+                        Se está procesando el primer fragmento de voz. En cuanto termine, aparecerá aquí inmediatamente.
                       </p>
                     </div>
                     {transcriptionProgress && (
@@ -1813,8 +1764,7 @@ export const DetailView: React.FC = () => {
                   </div>
                 )}
               </div>
-            </>
-          )}
+          </>
         </div>
       </div>
 
@@ -1852,6 +1802,93 @@ export const DetailView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Clinical note modal */}
+      <Modal
+        open={isClinicalNoteOpen}
+        onClose={closeClinicalNote}
+        title="Ficha clínica estructurada"
+        subtitle="Organizá la historia clínica por especialidad y copiala o imprimila directo en PDF."
+        icon={<ClipboardList className="w-5 h-5" />}
+        size="6xl"
+        headerVariant="teal"
+        bodyClassName="p-4 sm:p-6 space-y-5"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={handleCopyClinicalNote}
+              className="px-4 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Copiar ficha</span>
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                const saved = await handleSaveClinicalNote();
+                if (saved) closeClinicalNote();
+              }}
+              className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>{willCreatePatient ? 'Guardar ficha y crear paciente' : 'Guardar ficha'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Datos de la consulta
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Completá la ficha o autocompletala desde la transcripción.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleAutofillClinicalNote}
+            disabled={activeTranscript.length === 0}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 disabled:opacity-50 transition-colors whitespace-normal sm:whitespace-nowrap text-center min-h-[40px] w-full sm:w-auto"
+          >
+            Autocompletar desde transcripción
+          </button>
+        </div>
+
+        {(restoredDraftAt || isNoteDirty) && (
+          <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
+            <span>
+              {restoredDraftAt
+                ? 'Se recuperó un borrador local automático de esta ficha clínica.'
+                : 'Borrador guardado automáticamente en este dispositivo (falta confirmar con "Guardar ficha").'}
+            </span>
+            <button
+              type="button"
+              onClick={handleDiscardNoteDraft}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 cursor-pointer"
+            >
+              <DiscardIcon className="w-3 h-3" />
+              <span>Descartar borrador</span>
+            </button>
+          </div>
+        )}
+
+        <ClinicalRecordForm
+          note={noteDraft}
+          onChange={updateNoteDraftWithAutoSave}
+          patients={patients}
+          session={activeSession}
+          onSelectPatient={handleSelectPatient}
+        />
+
+        {willCreatePatient && (
+          <p className="text-[11px] text-teal-800 dark:text-teal-200 bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/60 rounded-xl px-3 py-2">
+            Al guardar se creará un paciente nuevo con estos datos y la consulta quedará
+            vinculada a su historia clínica.
+          </p>
+        )}
+      </Modal>
 
       {/* Appointment confirmation modal */}
       {appointmentModal && (

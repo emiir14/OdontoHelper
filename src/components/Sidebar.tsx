@@ -248,7 +248,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={handleDictateClick}
-          title="Dictar historia clínica (función exclusiva de voz local)"
+          title="Dictar historia clínica"
           className={`w-full flex items-center gap-2 cursor-pointer ${
             collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
           } py-2.5 rounded-xl text-[13px] font-semibold transition-all min-h-[44px] ${

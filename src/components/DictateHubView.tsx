@@ -54,7 +54,7 @@ export const DictateHubView: React.FC = () => {
             </div>
 
             <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Transcripción Whisper 100% local en este dispositivo
+              Transcripción local o en la nube según tu configuración
             </span>
           </div>
         </div>

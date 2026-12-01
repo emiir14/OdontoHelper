@@ -15,8 +15,10 @@ import { buildSegmentPrompt } from './prompts';
 import { ClinicalAudioSegmenter } from './vad';
 import { wakeLockManager } from '../utils/wakeLockManager';
 import {
+  getGroqReadinessIssue,
   hasGroqServerStatus,
   isGroqReady,
+  isGroqServerAvailable,
   readGroqConfig,
   refreshGroqServerStatus,
   type GroqModelId,
@@ -52,6 +54,7 @@ export interface PipelineRunInfo {
 export interface PipelineOptions {
   onCorruptionFallback?: (reason: string) => void;
   onCloudFallback?: (reason: string) => void;
+  onCloudUnavailable?: (reason: string) => void;
 }
 
 export class TranscriptionPipeline {
@@ -60,6 +63,7 @@ export class TranscriptionPipeline {
   private abortController: AbortController | null = null;
   private lastRunInfo: PipelineRunInfo | null = null;
   private readonly onCloudFallback?: (reason: string) => void;
+  private readonly onCloudUnavailable?: (reason: string) => void;
 
   constructor(
     private sessionRepo: ISessionRepository,
@@ -73,6 +77,7 @@ export class TranscriptionPipeline {
       onCorruptionFallback: options.onCorruptionFallback,
     });
     this.onCloudFallback = options.onCloudFallback;
+    this.onCloudUnavailable = options.onCloudUnavailable;
   }
 
   public cancel() {
@@ -129,14 +134,28 @@ export class TranscriptionPipeline {
       // 3. Camino en la nube (Groq). Si falla y hay fallback habilitado,
       //    continuamos con el motor local sin interrumpir al profesional.
       const groqConfig = readGroqConfig();
-      // Si el estado del proxy aún no se consultó, verificarlo ahora para no
-      // perder la nube en la primera consulta.
-      if (groqConfig.enabled && !hasGroqServerStatus()) {
+      // Si la nube está activada, revalidar el proxy cuando el estado es
+      // desconocido o figura caído (un timeout de arranque en frío no debe
+      // dejar la nube apagada durante toda la sesión).
+      if (groqConfig.enabled && (!hasGroqServerStatus() || !isGroqServerAvailable())) {
         await refreshGroqServerStatus();
       }
-      const canUseCloud =
-        isGroqReady(groqConfig) &&
-        (typeof navigator === 'undefined' || navigator.onLine !== false);
+      const online = typeof navigator === 'undefined' || navigator.onLine !== false;
+      const canUseCloud = isGroqReady(groqConfig) && online;
+
+      if (groqConfig.enabled && !canUseCloud) {
+        const issue = !online
+          ? 'No hay conexión a internet.'
+          : getGroqReadinessIssue(groqConfig) || 'La nube no está disponible.';
+        console.info('[TranscriptionPipeline] Se usará el motor local.', {
+          reason: issue,
+          enabled: groqConfig.enabled,
+          consent: groqConfig.consentAccepted,
+          server: isGroqServerAvailable(),
+          online,
+        });
+        this.onCloudUnavailable?.(issue);
+      }
 
       if (canUseCloud) {
         try {
