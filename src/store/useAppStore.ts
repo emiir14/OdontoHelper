@@ -1774,9 +1774,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         onCloudFallback: (reason) => {
           const detail = (reason || 'Groq no respondió').trim();
           const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
-          set({
-            transcriptionFallbackNotice: `Se continuó con el motor local: ${withPeriod} La transcripción sigue en curso.`,
-          });
+          const message = `Groq no pudo completar la transcripción: ${withPeriod} Se usará el motor local para continuar.`;
+          set({ transcriptionFallbackNotice: message });
+          get().showToast(message, 'warning');
         },
       }
     );

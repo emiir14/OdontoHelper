@@ -403,8 +403,8 @@ export const GroqSettingsCard: React.FC = () => {
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
             />
             <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Si Groq falla o se agota el cupo, continuar automáticamente con el motor local
-              (recomendado).
+              Si Groq falla o se agota el cupo, avisar y continuar con el motor local
+              (recomendado). El error se muestra en consola y en la interfaz.
             </span>
           </label>
         </>

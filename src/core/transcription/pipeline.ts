@@ -158,12 +158,27 @@ export class TranscriptionPipeline {
 
           const reason = err instanceof Error ? err.message : 'No se pudo usar la nube.';
           if (!groqConfig.autoFallbackToLocal) {
+            console.error('[TranscriptionPipeline] Groq falló y el fallback local está desactivado:', err);
             await this.sessionRepo.update(sessionId, { status: 'error', error: reason });
             throw err;
           }
 
-          console.warn('[TranscriptionPipeline] Groq falló, se usa el motor local:', err);
+          console.error(
+            '[TranscriptionPipeline] Groq falló; se cambiará al motor local.',
+            err instanceof GroqApiError
+              ? { kind: err.kind, status: err.status, reason }
+              : { reason },
+            err
+          );
           this.onCloudFallback?.(reason);
+          onProgress?.({
+            sessionId,
+            percent: 10,
+            currentSegment: 0,
+            totalSegments: 1,
+            estimatedRemainingSec: 0,
+            statusText: `Groq no respondió. Se usará el motor local para continuar...`,
+          });
         }
       }
 
