@@ -27,6 +27,7 @@ import {
   getTestAuthSession,
   isTestAuthActive,
 } from '../core/auth/testAuth';
+import { ensureGuestCloudSession, clearGuestCloudSession, isAnonymousSupabaseUser } from '../core/auth/guestCloudSession';
 import { getSupabaseClient, isSupabaseConfigured } from '../adapters/supabase/supabaseClient';
 import {
   extractAppointmentFromTranscript,
@@ -742,16 +743,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (testSession) {
         resolvedAuthUserId = `test_user_${testSession.username}`;
         set({ authRequired: false, authEmail: testSession.username, authUserId: resolvedAuthUserId });
+        // Sesión invitado de Supabase para poder usar Groq con drtest.
+        void ensureGuestCloudSession();
       } else if (trialSession) {
         resolvedAuthUserId = `trial_user_${trialSession.email}`;
         set({ authRequired: false, authEmail: trialSession.email, authUserId: resolvedAuthUserId });
+        // La prueba local tampoco tiene JWT: misma sesión invitado para la nube.
+        void ensureGuestCloudSession();
       } else if (isSupabaseConfigured()) {
         const supabase = getSupabaseClient();
         if (supabase) {
           const {
             data: { session },
           } = await supabase.auth.getSession();
-          if (!session) {
+          // Las sesiones invitado (signInAnonymously) solo existen para
+          // autenticar el proxy de Groq con la cuenta de prueba local. Nunca
+          // deben abrir un consultorio real de Supabase.
+          if (session && isAnonymousSupabaseUser(session.user)) {
+            await supabase.auth.signOut().catch(() => {});
+          }
+          const realSession =
+            session && !isAnonymousSupabaseUser(session.user) ? session : null;
+          if (!realSession) {
             const currentPath =
               typeof window !== 'undefined'
                 ? sanitizeInternalNextPath(`${window.location.pathname}${window.location.search}`)
@@ -764,10 +777,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             }));
             return;
           }
-          resolvedAuthUserId = session.user.id;
+          resolvedAuthUserId = realSession.user.id;
           set({
             authRequired: false,
-            authEmail: session.user.email || null,
+            authEmail: realSession.user.email || null,
             authUserId: resolvedAuthUserId,
           });
         }
@@ -879,6 +892,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const msg = err instanceof Error ? err.message : '';
       if (msg === 'AUTH_REQUIRED') {
         clearTestAuthSession();
+        await clearGuestCloudSession();
         set({ authRequired: true, authEmail: null });
         return;
       }

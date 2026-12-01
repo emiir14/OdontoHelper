@@ -73,6 +73,12 @@ O conectá el repositorio directamente en tu panel de control de Vercel (Framewo
    - `GROQ_PROXY_REQUIRE_AUTH` = `1` para exigir sesión de Supabase (recomendado).
 3. Redeploy. La app consulta `/api/health` y, si detecta la clave, usa el proxy `/api/groq-transcribe`; el profesional no tiene que pegar nada en Ajustes.
 
+**Cuenta de prueba local (`drtest`) y la nube.** Ese usuario no tiene JWT de Supabase, así que el proxy lo rechazaría con `401`. Para permitirle usar Groq sin exponer el endpoint, la app crea una **sesión invitado** de Supabase al iniciar como `drtest`:
+
+- En Supabase → **Authentication → Sign In / Providers**, activá **Allow anonymous sign-ins**.
+- Cada navegador con `drtest` recibe un usuario anónimo propio; el proxy valida su JWT real y sigue exigiendo `GROQ_PROXY_REQUIRE_AUTH=1`.
+- Si esa opción está deshabilitada, `drtest` cae a Whisper local y muestra un aviso claro en lugar del 401 confuso.
+
 La clave se configura solo en el servidor: no se puede cargar una clave personal desde Ajustes. En la app de escritorio (Tauri) no hay backend propio, así que la nube queda deshabilitada y se usa el motor local. El audio se envía a Groq en bloques de 2 minutos y no se guarda en servidores de OdontoHelper. Ver [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ---

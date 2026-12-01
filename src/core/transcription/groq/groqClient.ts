@@ -6,6 +6,8 @@
  */
 
 import { getSupabaseClient } from '../../../adapters/supabase/supabaseClient';
+import { isTestAuthActive } from '../../auth/testAuth';
+import { ensureGuestCloudSession } from '../../auth/guestCloudSession';
 import { GroqModelId, setGroqServerAvailable } from './groqConfig';
 
 export const GROQ_PROXY_ENDPOINT = '/api/groq-transcribe';
@@ -260,6 +262,26 @@ export interface TranscribeGroqParams {
   signal?: AbortSignal;
 }
 
+/**
+ * Token para el proxy: la sesión real de Supabase o, en la cuenta de prueba
+ * local (drtest), una sesión invitado creada solo para autenticar la nube.
+ */
+async function resolveProxyAuthToken(): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  try {
+    const session = (await client.auth.getSession()).data.session;
+    if (session?.access_token) return session.access_token;
+    if (!isTestAuthActive()) return null;
+    const guest = await ensureGuestCloudSession();
+    if (!guest.ok) return null;
+    const retry = (await client.auth.getSession()).data.session;
+    return retry?.access_token ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** Envía un bloque de audio al proxy y devuelve texto + segmentos con tiempos. */
 export async function transcribeGroqAudio(
   params: TranscribeGroqParams
@@ -276,14 +298,9 @@ export async function transcribeGroqAudio(
 
   const headers: Record<string, string> = {};
   // Si hay sesión de Supabase, el proxy puede exigirla (GROQ_PROXY_REQUIRE_AUTH=1).
-  try {
-    const client = getSupabaseClient();
-    const session = client ? (await client.auth.getSession()).data.session : null;
-    if (session?.access_token) {
-      headers.Authorization = `Bearer ${session.access_token}`;
-    }
-  } catch {
-    // Sin sesión seguimos: el proxy decide si la autenticación es obligatoria.
+  const authToken = await resolveProxyAuthToken();
+  if (authToken) {
+    headers.Authorization = `Bearer ${authToken}`;
   }
 
   let response: Response;
@@ -309,6 +326,15 @@ export async function transcribeGroqAudio(
 
   if (!response.ok) {
     const body = await response.text().catch(() => '');
+    if (response.status === 401 && !authToken) {
+      throw new GroqApiError(
+        isTestAuthActive()
+          ? 'La nube necesita una sesión verificada: habilitá los accesos anónimos en Supabase o iniciá sesión con una cuenta real. Se usará el motor local.'
+          : 'La sesión del profesional no es válida o expiró. Volvé a iniciar sesión.',
+        'auth',
+        response.status
+      );
+    }
     throw mapHttpError(response.status, extractErrorMessage(body), retryAfterSec);
   }
 

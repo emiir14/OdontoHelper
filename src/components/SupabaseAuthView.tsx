@@ -15,6 +15,7 @@ import {
   signInWithTestCredentials,
   startLocalTrialSession,
 } from '../core/auth/testAuth';
+import { ensureGuestCloudSession } from '../core/auth/guestCloudSession';
 import {
   calculatePlanPricing,
   getCycleDisplayLabel,
@@ -98,6 +99,10 @@ export const SupabaseAuthView: React.FC<SupabaseAuthViewProps> = ({
 
     try {
       if (mode === 'login' && signInWithTestCredentials(email, password)) {
+        // La cuenta drtest vive solo en localStorage. Creamos una sesión
+        // invitado de Supabase para que el proxy de Groq pueda validar el JWT.
+        // Si el proyecto no permite accesos anónimos, seguimos en local.
+        await ensureGuestCloudSession();
         onAuthenticated();
         return;
       }

@@ -365,7 +365,7 @@ export const SettingsView: React.FC = () => {
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               {authEmail === 'drtest'
-                ? 'Sesión de prueba local activa (drtest). Los datos de demostración, el audio y Whisper corren localmente en tu navegador.'
+                ? 'Sesión de prueba local activa (drtest). Los datos de demostración y el audio se guardan en este navegador; la transcripción puede usar la nube si el proyecto Supabase permite accesos anónimos, o Whisper local si no.'
                 : 'Tus fichas clínicas, pacientes, radiografías y agenda se guardan en Supabase. El audio y Whisper corren solo en tu navegador.'}
             </p>
           </div>
