@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   Mic,
   Upload,
@@ -13,6 +13,8 @@ import {
   Trash2,
   Zap,
   Laptop,
+  AlertTriangle,
+  Cloud,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
 import { Session } from '../core/types';
@@ -20,6 +22,7 @@ import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, labelClass, selectClass } from './ui/uiClasses';
+import { useGroqConfig } from './groq/useGroq';
 
 export const HomeView: React.FC = () => {
   const {
@@ -38,6 +41,7 @@ export const HomeView: React.FC = () => {
     moduleQuery,
     setModuleQuery,
   } = useAppStore();
+  const [groqConfig, updateGroqConfig] = useGroqConfig();
 
   const [searchQuery, setSearchQuery] = useState('');
   const statusFilter: 'all' | 'recorded' | 'transcribing' | 'completed' =
@@ -50,6 +54,17 @@ export const HomeView: React.FC = () => {
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [referenceInput, setReferenceInput] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
+  const [groqConsentChecked, setGroqConsentChecked] = useState(false);
+
+  // Check if cloud transcription is enabled but Groq consent not accepted
+  const cloudEnabledButNoConsent = groqConfig.enabled && !groqConfig.consentAccepted;
+
+  // Sync groqConsentChecked with groqConfig.consentAccepted when modal opens
+  useEffect(() => {
+    if (showModal) {
+      setGroqConsentChecked(groqConfig.consentAccepted);
+    }
+  }, [showModal, groqConfig.consentAccepted]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -68,6 +83,7 @@ export const HomeView: React.FC = () => {
 
   const handleStartModalConfirm = async () => {
     if (settings?.requireConsent && !consentChecked) return;
+    if (cloudEnabledButNoConsent && !groqConsentChecked) return;
     setShowModal(false);
     await startRecording(referenceInput, consentChecked, {
       patientId: selectedPatientId || undefined,
@@ -75,6 +91,7 @@ export const HomeView: React.FC = () => {
     setSelectedPatientId('');
     setReferenceInput('');
     setConsentChecked(false);
+    setGroqConsentChecked(false);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -284,7 +301,10 @@ export const HomeView: React.FC = () => {
               <Button
                 variant="primary"
                 onClick={handleStartModalConfirm}
-                disabled={settings?.requireConsent && !consentChecked}
+                disabled={
+                  (settings?.requireConsent && !consentChecked) ||
+                  (cloudEnabledButNoConsent && !groqConsentChecked)
+                }
                 icon={<Mic className="w-3.5 h-3.5" />}
               >
                 Iniciar grabación
@@ -346,6 +366,35 @@ export const HomeView: React.FC = () => {
                   Informé al paciente sobre el registro de la consulta y cuento con su consentimiento informado para grabar.
                 </span>
               </label>
+            )}
+
+            {/* Groq Cloud Transcription Privacy Notice Consent */}
+            {cloudEnabledButNoConsent && (
+              <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 space-y-2.5">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <p className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                    La transcripción en la nube está activada pero requiere aceptar el aviso de privacidad.
+                    El audio se enviará a Groq (EE. UU.) para transcribir y no se almacena en nuestros servidores.
+                  </p>
+                </div>
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={groqConsentChecked}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setGroqConsentChecked(checked);
+                      updateGroqConfig({ consentAccepted: checked });
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                    Entiendo que el audio se envía al servicio en la nube y me comprometo a informar y
+                    obtener el consentimiento del paciente.
+                  </span>
+                </label>
+              </div>
             )}
           </div>
         </Modal>
