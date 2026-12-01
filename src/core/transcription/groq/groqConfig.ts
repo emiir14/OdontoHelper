@@ -89,17 +89,25 @@ export function normalizeGroqConfig(raw: unknown): GroqConfig {
   };
 }
 
-export function readGroqConfig(): GroqConfig {
-  if (cachedConfig) return cachedConfig;
+export interface ReadGroqConfigOptions {
+  /** Ignora la caché en memoria y relee localStorage. */
+  force?: boolean;
+}
+
+export function readGroqConfig(options: ReadGroqConfigOptions = {}): GroqConfig {
+  if (!options.force && cachedConfig) return cachedConfig;
   const storage = safeStorage();
   if (!storage) {
-    cachedConfig = { ...DEFAULT_GROQ_CONFIG };
+    // Sin almacenamiento, dentro de esta sesión vale la config en memoria.
+    cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
     return cachedConfig;
   }
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
-      cachedConfig = { ...DEFAULT_GROQ_CONFIG };
+      // Si nunca se guardó nada (o el navegador bloqueó la escritura),
+      // conservamos lo que ya había en memoria en lugar de perder el consentimiento.
+      cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
       return cachedConfig;
     }
     const parsed = JSON.parse(raw) as unknown;
@@ -115,13 +123,15 @@ export function readGroqConfig(): GroqConfig {
       }
     }
   } catch {
-    cachedConfig = { ...DEFAULT_GROQ_CONFIG };
+    cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
   }
   return cachedConfig;
 }
 
 export function writeGroqConfig(patch: Partial<GroqConfig>): GroqConfig {
-  const next = normalizeGroqConfig({ ...readGroqConfig(), ...patch });
+  // Partimos siempre de lo persistido para no pisar cambios hechos por otra
+  // pestaña o por otra instancia del módulo con una caché vieja.
+  const next = normalizeGroqConfig({ ...readGroqConfig({ force: true }), ...patch });
   cachedConfig = next;
   const storage = safeStorage();
   if (storage) {

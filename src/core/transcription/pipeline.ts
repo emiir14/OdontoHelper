@@ -133,15 +133,18 @@ export class TranscriptionPipeline {
 
       // 3. Camino en la nube (Groq). Si falla y hay fallback habilitado,
       //    continuamos con el motor local sin interrumpir al profesional.
-      const groqConfig = readGroqConfig();
+      // Leemos siempre desde localStorage (no desde la caché en memoria): así el
+      // consentimiento recién aceptado en el modal se ve aunque el módulo haya
+      // quedado cacheado por una versión anterior de la app.
+      const groqConfig = readGroqConfig({ force: true });
       // Si la nube está activada, revalidar el proxy cuando el estado es
       // desconocido o figura caído (un timeout de arranque en frío no debe
       // dejar la nube apagada durante toda la sesión).
       if (groqConfig.enabled && (!hasGroqServerStatus() || !isGroqServerAvailable())) {
         await refreshGroqServerStatus();
       }
-      // Re-leer la config por si cambió (ej. usuario aceptó consentimiento justo antes de grabar)
-      const currentGroqConfig = readGroqConfig();
+      // Re-leer por si el usuario aceptó el consentimiento justo antes de grabar.
+      const currentGroqConfig = readGroqConfig({ force: true });
       const online = typeof navigator === 'undefined' || navigator.onLine !== false;
       const canUseCloud = isGroqReady(currentGroqConfig) && online;
 

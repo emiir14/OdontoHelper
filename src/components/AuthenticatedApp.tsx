@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Menu, Mic, Sun, Moon, RotateCw } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
+import { CloudConsentModal } from './groq/CloudConsentModal';
 import { GroqQuotaChip } from './groq/GroqQuotaChip';
 import { OnboardingModal } from './OnboardingModal';
 import { ShareInviteModal } from './ShareInviteModal';
@@ -451,6 +452,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
       </div>
 
       {/* Global Modals & Toast */}
+      <CloudConsentModal />
       <ShareInviteModal />
       <TransferPaymentModal />
       <OnboardingModal />

@@ -40,7 +40,10 @@ import {
 import { RecordingController, VuData } from '../core/audio/recordingController';
 import {
   isGroqReady,
+  isGroqServerAvailable,
+  readGroqConfig,
   refreshGroqServerStatus,
+  writeGroqConfig,
 } from '../core/transcription/groq/groqConfig';
 import {
   formatQuotaDuration,
@@ -257,6 +260,17 @@ const EMPTY_PATIENT_INDEXES: ClinicPatientIndexes = {
   appointmentsByPatientName: new Map(),
 };
 
+/**
+ * ¿Hay que pedir el aviso de privacidad antes de usar la nube?
+ * Solo si la nube está activa, el servidor puede transcribir y todavía no se
+ * aceptó el aviso. Con la nube sin configurar la app graba en local y no hace
+ * falta interrumpir al profesional.
+ */
+function requiresCloudConsent(): boolean {
+  const config = readGroqConfig({ force: true });
+  return config.enabled && !config.consentAccepted && isGroqServerAvailable();
+}
+
 export interface VoiceIntakeDraft {
   target: 'patient' | 'provider';
   sessionId?: string;
@@ -265,6 +279,33 @@ export interface VoiceIntakeDraft {
   extractedProvider?: Partial<ProviderDraftInput>;
   createdAt: number;
 }
+
+export interface StartRecordingOptions {
+  isQuickDictation?: boolean;
+  patientId?: string;
+  intakeTarget?: 'consultation' | 'patient' | 'provider';
+}
+
+/**
+ * Grabación que quedó esperando que el profesional acepte (o rechace) el
+ * aviso de privacidad de la nube. Mientras esté pendiente no se toca el audio.
+ */
+export type PendingCloudConsent =
+  | {
+      kind: 'start-recording';
+      reference: string;
+      consentGiven: boolean;
+      options: StartRecordingOptions;
+    }
+  | {
+      kind: 'append-recording';
+      sessionId: string;
+    }
+  | {
+      kind: 'import-audio';
+      file: File;
+      reference: string;
+    };
 
 interface AppState {
   currentView: AppView;
@@ -359,6 +400,8 @@ interface AppState {
   unclosedSession: Session | null;
   showOnboarding: boolean;
   toastMessage: { text: string; type: 'info' | 'success' | 'warning' } | null;
+  /** Grabación en espera de aceptar el aviso de privacidad de la nube. */
+  pendingCloudConsent: PendingCloudConsent | null;
 
   // Storage & Local Audio Availability
   storageUsage: { usedBytes: number; quotaBytes: number };
@@ -392,8 +435,18 @@ interface AppState {
   startRecording: (
     reference?: string,
     consentGiven?: boolean,
-    options?: { isQuickDictation?: boolean; patientId?: string; intakeTarget?: 'consultation' | 'patient' | 'provider' }
+    options?: StartRecordingOptions
   ) => Promise<void>;
+  /** Interno: inicia la grabación sin volver a pedir el consentimiento. */
+  startRecordingNow: (
+    reference?: string,
+    consentGiven?: boolean,
+    options?: StartRecordingOptions
+  ) => Promise<void>;
+  /** Acepta o rechaza el aviso de privacidad y retoma la grabación pendiente. */
+  resolveCloudConsent: (accepted: boolean) => Promise<void>;
+  /** Cancela la grabación pendiente sin iniciar audio. */
+  cancelCloudConsent: () => void;
   startIntakeRecording: (target: 'patient' | 'provider') => Promise<void>;
   applyTranscriptToIntake: (
     target: 'patient' | 'provider',
@@ -402,6 +455,8 @@ interface AppState {
   ) => void;
   clearVoiceIntakeDraft: () => void;
   appendRecordingToSession: (sessionId: string) => Promise<void>;
+  /** Interno: anexa audio sin volver a pedir el consentimiento. */
+  appendRecordingToSessionNow: (sessionId: string) => Promise<void>;
   pauseRecording: () => void;
   resumeRecording: () => void;
   nextPatient: () => Promise<void>;
@@ -433,6 +488,8 @@ interface AppState {
   addGlossaryEntry: (incorrect: string, correct: string) => Promise<void>;
   removeGlossaryEntry: (id: string) => Promise<void>;
   importAudioFile: (file: File, reference?: string) => Promise<void>;
+  /** Interno: importa audio sin volver a pedir el consentimiento. */
+  importAudioFileNow: (file: File, reference?: string) => Promise<void>;
   refreshModelCacheStatuses: () => Promise<void>;
   downloadModelForOffline: (tier: 'balanced' | 'max') => Promise<void>;
   exportGlossaryBackup: () => string;
@@ -652,6 +709,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   unclosedSession: null,
   showOnboarding: false,
   toastMessage: null,
+  pendingCloudConsent: null,
   storageUsage: { usedBytes: 0, quotaBytes: 0 },
   localAudioAvailability: {},
   dirtyDraftKeys: {},
@@ -1278,6 +1336,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   startRecording: async (reference = '', consentGiven = true, options = {}) => {
+    // La nube activada exige el aviso de privacidad. Lo pedimos acá, en el
+    // único punto por el que pasan todas las formas de iniciar una grabación
+    // (Home, dictado rápido, agenda, ficha del paciente, intake por voz).
+    // Solo interrumpimos si el servidor realmente puede transcribir en la nube:
+    // si no está configurado, la grabación local no necesita este aviso.
+    if (requiresCloudConsent()) {
+      set({
+        pendingCloudConsent: {
+          kind: 'start-recording',
+          reference,
+          consentGiven,
+          options,
+        },
+      });
+      return;
+    }
+
+    await get().startRecordingNow(reference, consentGiven, options);
+  },
+
+  startRecordingNow: async (reference = '', consentGiven = true, options = {}) => {
     const ws = get().workspace;
     if (!ws) return;
 
@@ -1402,8 +1481,41 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
+  resolveCloudConsent: async (accepted: boolean) => {
+    const pending = get().pendingCloudConsent;
+    if (!pending) return;
+    // Limpiamos primero para que un doble clic no inicie dos grabaciones.
+    set({ pendingCloudConsent: null });
+
+    if (accepted) {
+      writeGroqConfig({ consentAccepted: true });
+    } else {
+      // Si rechaza la nube, la desactivamos para no interrumpir en cada
+      // grabación. Puede reactivarla y aceptar el aviso desde Configuración.
+      writeGroqConfig({ enabled: false });
+      get().showToast(
+        'La transcripción en la nube quedó desactivada. Podés reactivarla en Configuración.',
+        'info'
+      );
+    }
+
+    if (pending.kind === 'start-recording') {
+      await get().startRecordingNow(pending.reference, pending.consentGiven, pending.options);
+    } else if (pending.kind === 'append-recording') {
+      await get().appendRecordingToSessionNow(pending.sessionId);
+    } else {
+      await get().importAudioFileNow(pending.file, pending.reference);
+    }
+  },
+
+  cancelCloudConsent: () => {
+    set({ pendingCloudConsent: null });
+  },
+
   startIntakeRecording: async (target: 'patient' | 'provider') => {
-    set({ activeIntakeRecordingTarget: target });
+    // startRecordingNow toma el target desde las opciones y recién ahí marca
+    // la grabación como intake; no lo adelantamos para no dejarlo “colgado”
+    // si el profesional cancela el aviso de privacidad.
     await get().startRecording('', true, {
       isQuickDictation: true,
       intakeTarget: target,
@@ -1457,6 +1569,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   appendRecordingToSession: async (sessionId: string) => {
+    if (requiresCloudConsent()) {
+      set({ pendingCloudConsent: { kind: 'append-recording', sessionId } });
+      return;
+    }
+
+    await get().appendRecordingToSessionNow(sessionId);
+  },
+
+  appendRecordingToSessionNow: async (sessionId: string) => {
     const ws = get().workspace;
     if (!ws) return;
 
@@ -2240,6 +2361,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   importAudioFile: async (file: File, reference = '') => {
+    if (requiresCloudConsent()) {
+      set({ pendingCloudConsent: { kind: 'import-audio', file, reference } });
+      return;
+    }
+
+    await get().importAudioFileNow(file, reference);
+  },
+
+  importAudioFileNow: async (file: File, reference = '') => {
     const ws = get().workspace;
     if (!ws) return;
 

@@ -61,4 +61,26 @@ describe('groq consent persistence', () => {
 
     expect(reloadedMod.readGroqConfig().consentAccepted).toBe(false);
   });
+
+  it('con force relee localStorage aunque la caché en memoria esté vieja', async () => {
+    const mod = await loadConfigModule();
+
+    mod.writeGroqConfig({ enabled: true, consentAccepted: false });
+    expect(mod.readGroqConfig().consentAccepted).toBe(false);
+
+    // Otra instancia del módulo (o el arreglo de una versión anterior) escribe
+    // directamente en localStorage: la caché local queda desactualizada.
+    localStorage.setItem(
+      'odontohelper:groq:config:v1',
+      JSON.stringify({
+        enabled: true,
+        consentAccepted: true,
+        model: 'whisper-large-v3-turbo',
+        autoFallbackToLocal: true,
+      })
+    );
+
+    expect(mod.readGroqConfig().consentAccepted).toBe(false);
+    expect(mod.readGroqConfig({ force: true }).consentAccepted).toBe(true);
+  });
 });
