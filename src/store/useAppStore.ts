@@ -40,6 +40,7 @@ import {
 } from '../core/audio/cloudAudioSync';
 import { RecordingController, VuData } from '../core/audio/recordingController';
 import {
+  hasGroqServerStatus,
   isGroqReady,
   isGroqServerAvailable,
   readGroqConfig,
@@ -269,7 +270,13 @@ const EMPTY_PATIENT_INDEXES: ClinicPatientIndexes = {
  */
 function requiresCloudConsent(): boolean {
   const config = readGroqConfig({ force: true });
-  return config.enabled && !config.consentAccepted && isGroqServerAvailable();
+  if (!config.enabled || config.consentAccepted) return false;
+  // Si ya sabemos que el servidor no puede transcribir, la grabación será
+  // local y no hace falta interrumpir. Si el estado todavía es desconocido
+  // (chequeo inicial en curso), mostramos el aviso igual: si no, el
+  // profesional graba sin aceptar y la transcripción termina en local.
+  if (hasGroqServerStatus() && !isGroqServerAvailable()) return false;
+  return true;
 }
 
 export interface VoiceIntakeDraft {
@@ -1918,6 +1925,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
           set({
             transcriptionFallbackNotice: `La nube está activada pero no está lista: ${withPeriod} Se usará el motor local mientras tanto.`,
+          });
+        },
+        onCloudTooShort: (message) => {
+          set({
+            transcriptionFallbackNotice: `${message} No se gastó cupo de la nube.`,
           });
         },
       }

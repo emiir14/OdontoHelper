@@ -133,7 +133,7 @@ export const DetailView: React.FC = () => {
   const openClinicalNote = () => setModuleQuery({ tab: 'ficha' });
   const closeClinicalNote = () => setModuleQuery({ tab: undefined });
 
-  const [groqConfig] = useGroqConfig();
+  const [groqConfig, updateGroqConfig] = useGroqConfig();
   const groqServer = useGroqServerStatus();
   const cloudReady = groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
   const cloudIssue = groqConfig.enabled ? getGroqReadinessIssue(groqConfig) : null;
@@ -1282,13 +1282,28 @@ export const DetailView: React.FC = () => {
                         : activeTranscript.length > 0
                         ? `${activeTranscript.length} fragmentos ya guardados`
                         : cloudReady
-                        ? 'Nube lista: se procesará al finalizar la grabación'
+                        ? 'Nube lista: se transcribe al detener (mínimo 5 s de voz)'
                         : 'Audio listo para convertir a texto'}
                     </p>
                     {!isTranscribingThisSession && groqConfig.enabled && groqServer.checked && !cloudReady && (
-                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                        Nube no disponible: {cloudIssue || 'revisá la configuración en Ajustes.'}
-                      </p>
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          Nube no disponible: {cloudIssue || 'revisá la configuración en Ajustes.'}
+                        </p>
+                        {!groqConfig.consentAccepted && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateGroqConfig({ consentAccepted: true });
+                              void startTranscription(activeSession.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors min-h-[32px]"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Aceptar aviso y transcribir en la nube</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1484,6 +1499,19 @@ export const DetailView: React.FC = () => {
                       <RefreshCw className="w-3.5 h-3.5 text-teal-600" />
                       <span>Volver a transcribir con ajustes actuales</span>
                     </button>
+
+                    {groqConfig.enabled && !groqConfig.consentAccepted && (
+                      <button
+                        onClick={() => {
+                          updateGroqConfig({ consentAccepted: true });
+                          void startTranscription(activeSession.id, { forceRetranscribe: true });
+                        }}
+                        className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                        <span>Aceptar aviso y transcribir en la nube</span>
+                      </button>
+                    )}
 
                     <button
                       onClick={() => {

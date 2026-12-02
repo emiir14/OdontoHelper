@@ -25,6 +25,7 @@ import {
 } from './groq/groqConfig';
 import { GroqApiError } from './groq/groqClient';
 import {
+  CloudAudioTooShortError,
   CloudTranscriptionCancelledError,
   transcribeInCloud,
 } from './groq/groqTranscriber';
@@ -55,6 +56,8 @@ export interface PipelineOptions {
   onCorruptionFallback?: (reason: string) => void;
   onCloudFallback?: (reason: string) => void;
   onCloudUnavailable?: (reason: string) => void;
+  /** El audio no llega al mínimo para la nube: se avisa sin usar el motor local. */
+  onCloudTooShort?: (message: string) => void;
 }
 
 export class TranscriptionPipeline {
@@ -64,6 +67,7 @@ export class TranscriptionPipeline {
   private lastRunInfo: PipelineRunInfo | null = null;
   private readonly onCloudFallback?: (reason: string) => void;
   private readonly onCloudUnavailable?: (reason: string) => void;
+  private readonly onCloudTooShort?: (message: string) => void;
 
   constructor(
     private sessionRepo: ISessionRepository,
@@ -78,6 +82,7 @@ export class TranscriptionPipeline {
     });
     this.onCloudFallback = options.onCloudFallback;
     this.onCloudUnavailable = options.onCloudUnavailable;
+    this.onCloudTooShort = options.onCloudTooShort;
   }
 
   public cancel() {
@@ -178,6 +183,16 @@ export class TranscriptionPipeline {
           if (err instanceof CloudTranscriptionCancelledError || this.isCancelled) {
             await this.sessionRepo.update(sessionId, { status: 'recorded' });
             throw new Error('Transcripción cancelada por el usuario');
+          }
+
+          // Audio demasiado corto: no se gasta cupo ni se carga el modelo local.
+          // El usuario recibe el aviso con el mínimo de segundos.
+          if (err instanceof CloudAudioTooShortError) {
+            console.info('[TranscriptionPipeline] Audio insuficiente para la nube.', {
+              reason: err.message,
+            });
+            this.onCloudTooShort?.(err.message);
+            throw err;
           }
 
           const reason = err instanceof Error ? err.message : 'No se pudo usar la nube.';

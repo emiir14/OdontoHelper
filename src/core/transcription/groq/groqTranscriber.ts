@@ -11,9 +11,12 @@ import { GroqModelId } from './groqConfig';
 import {
   durationSeconds,
   encodeWav16BitMono,
+  GROQ_MIN_AUDIO_SECONDS,
+  GROQ_MIN_BILLED_SECONDS,
   GROQ_PROXY_MAX_CHUNK_SECONDS,
   GROQ_PROXY_MAX_UPLOAD_BYTES,
   GROQ_SAMPLE_RATE,
+  peakAmplitude,
   splitAudioForUpload,
   trimSilence,
 } from './groqAudio';
@@ -54,7 +57,7 @@ export interface CloudTranscriptionParams {
 
 export interface CloudTranscriptionResult {
   segments: CloudSegment[];
-  /** Segundos de audio efectivamente enviados (lo que descuenta Groq). */
+  /** Segundos de audio facturados (incluye el mínimo de 10 s por request). */
   usedSeconds: number;
   originalDurationSec: number;
   sentDurationSec: number;
@@ -67,6 +70,49 @@ export class CloudTranscriptionCancelledError extends Error {
     super('Transcripción cancelada por el usuario');
     this.name = 'CloudTranscriptionCancelledError';
   }
+}
+
+/**
+ * El audio no llega al mínimo para transcribir en la nube. No es un fallo del
+ * servicio: se avisa al usuario y no se gasta cupo ni se carga el motor local.
+ */
+export class CloudAudioTooShortError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'CloudAudioTooShortError';
+  }
+}
+
+/**
+ * Segundos que factura el servicio por un bloque. Groq aplica un mínimo de 10 s
+ * por request, así que un dictado de 4 s descuenta 10 s del cupo.
+ */
+export function billableAudioSeconds(sentSeconds: number): number {
+  if (!Number.isFinite(sentSeconds) || sentSeconds <= 0) return 0;
+  return Math.max(GROQ_MIN_BILLED_SECONDS, sentSeconds);
+}
+
+/**
+ * Devuelve el mensaje de aviso si el audio no sirve para la nube, o null si
+ * cumple el mínimo. Se usa antes de gastar una request.
+ *
+ * `peakAmplitude` permite distinguir un audio realmente mudo de una grabación
+ * con poco volumen: en este último caso se envía igual para no bloquear al
+ * profesional por un umbral conservador.
+ */
+export function describeCloudAudioShortage(
+  sentSeconds: number,
+  speechDetected: boolean,
+  peakAmplitude = 1
+): string | null {
+  if (!speechDetected && peakAmplitude < 0.001) {
+    return `No se detectó voz en el audio. Para transcribir en la nube grabá al menos ${GROQ_MIN_AUDIO_SECONDS} segundos hablando.`;
+  }
+  if (sentSeconds < GROQ_MIN_AUDIO_SECONDS) {
+    const measured = sentSeconds.toFixed(1).replace('.', ',');
+    return `El dictado tiene ${measured} s de voz y la nube necesita al menos ${GROQ_MIN_AUDIO_SECONDS} segundos. Grabá un poco más para transcribirlo.`;
+  }
+  return null;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -104,6 +150,18 @@ export async function transcribeInCloud(
   const maxUploadBytes = GROQ_PROXY_MAX_UPLOAD_BYTES;
 
   const trimmed = trimSilence(samples);
+  const sentDurationSec = durationSeconds(trimmed.samples);
+
+  // No gastar una request (ni el mínimo facturado de 10 s) con audio inservible.
+  const shortage = describeCloudAudioShortage(
+    sentDurationSec,
+    trimmed.speechDetected,
+    peakAmplitude(samples)
+  );
+  if (shortage) {
+    throw new CloudAudioTooShortError(shortage);
+  }
+
   const chunks = splitAudioForUpload(
     trimmed.samples,
     GROQ_SAMPLE_RATE,
@@ -122,6 +180,7 @@ export async function transcribeInCloud(
 
     const chunk = chunks[index];
     const chunkDurationSec = durationSeconds(chunk.samples);
+    const billedSeconds = billableAudioSeconds(chunkDurationSec);
     const baseOffsetSec = trimmed.startSec + chunk.offsetSec;
 
     onProgress?.({
@@ -208,9 +267,14 @@ export async function transcribeInCloud(
       `[Groq] Bloque ${index + 1}/${chunks.length}: ${chunkDurationSec.toFixed(1)} s de audio en ${requestSec.toFixed(2)} s (${(chunkDurationSec / requestSec).toFixed(0)}× tiempo real).`,
       { model, bytes: blob.size }
     );
+    if (billedSeconds > chunkDurationSec + 0.05) {
+      console.info(
+        `[Groq] Se factura el mínimo de ${GROQ_MIN_BILLED_SECONDS} s por request (audio enviado: ${chunkDurationSec.toFixed(1)} s).`
+      );
+    }
     const usageNow = Date.now();
-    usedSeconds += chunkDurationSec;
-    recordGroqUsage(chunkDurationSec, model, usageNow);
+    usedSeconds += billedSeconds;
+    recordGroqUsage(billedSeconds, model, usageNow);
     const { hourlySeconds, hourlyRemainingSeconds, requestsPerDay } = response.limits;
     // Los headers son autoritativos para la ventana móvil de una hora.
     if (hourlySeconds !== undefined && hourlyRemainingSeconds !== undefined) {
@@ -258,7 +322,7 @@ export async function transcribeInCloud(
     segments: segments.sort((a, b) => a.start - b.start),
     usedSeconds,
     originalDurationSec,
-    sentDurationSec: durationSeconds(trimmed.samples),
+    sentDurationSec,
     trimmedStartSec: trimmed.startSec,
     language,
   };

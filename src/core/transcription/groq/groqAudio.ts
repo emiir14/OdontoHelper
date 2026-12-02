@@ -19,12 +19,27 @@ export const GROQ_MAX_CHUNK_SECONDS = 600;
 export const GROQ_PROXY_MAX_CHUNK_SECONDS = 120;
 export const GROQ_PROXY_MAX_UPLOAD_BYTES = 4.5 * 1024 * 1024;
 
+/**
+ * Segundos mínimos de voz para enviar un dictado a la nube.
+ * Por debajo de este piso la calidad cae, la facturación es la misma (mínimo de
+ * 10 s por request) y suelen aparecer alucinaciones, así que se avisa al usuario.
+ */
+export const GROQ_MIN_AUDIO_SECONDS = 5;
+
+/** Groq factura un mínimo de 10 s por request aunque el audio sea más corto. */
+export const GROQ_MIN_BILLED_SECONDS = 10;
+
+/** Los clips cortos usan un recorte más conservador para no comerse el arranque. */
+const SHORT_CLIP_SECONDS = 30;
+
 export interface TrimResult {
   samples: Float32Array;
   /** Desplazamiento del audio recortado respecto del original (segundos). */
   startSec: number;
   endSec: number;
   wasTrimmed: boolean;
+  /** false cuando no se detectó voz por encima del ruido de fondo. */
+  speechDetected: boolean;
 }
 
 export interface AudioChunkSlice {
@@ -78,6 +93,9 @@ export function encodeWav16BitMono(
 /**
  * Recorta silencio al inicio y al final usando RMS por ventanas de 20 ms.
  * No toca el audio del medio: solo evita pagar cupo por la sala en silencio.
+ *
+ * En clips cortos (dictados) el umbral se adapta al ruido de fondo y el margen
+ * es más generoso, para no cortar el arranque o el final de una frase.
  */
 export function trimSilence(
   samples: Float32Array,
@@ -90,20 +108,24 @@ export function trimSilence(
 ): TrimResult {
   const sampleRate = options.sampleRate ?? GROQ_SAMPLE_RATE;
   const frameMs = options.frameMs ?? 20;
-  const rmsThreshold = options.rmsThreshold ?? 0.006;
-  const padSec = options.padSec ?? 0.2;
 
   const totalDuration = samples.length / sampleRate;
+  const isShortClip = totalDuration <= SHORT_CLIP_SECONDS;
+  const padSec = options.padSec ?? (isShortClip ? 0.5 : 0.2);
   const frameSize = Math.max(1, Math.floor((sampleRate * frameMs) / 1000));
   const frameCount = Math.floor(samples.length / frameSize);
 
   if (frameCount === 0) {
-    return { samples, startSec: 0, endSec: totalDuration, wasTrimmed: false };
+    return {
+      samples,
+      startSec: 0,
+      endSec: totalDuration,
+      wasTrimmed: false,
+      speechDetected: false,
+    };
   }
 
-  let firstVoice = -1;
-  let lastVoice = -1;
-
+  const frameRms: number[] = new Array(frameCount);
   for (let frame = 0; frame < frameCount; frame++) {
     const start = frame * frameSize;
     let sumSquares = 0;
@@ -111,16 +133,36 @@ export function trimSilence(
       const value = samples[start + i];
       sumSquares += value * value;
     }
-    const rms = Math.sqrt(sumSquares / frameSize);
-    if (rms >= rmsThreshold) {
+    frameRms[frame] = Math.sqrt(sumSquares / frameSize);
+  }
+
+  // Piso de ruido: percentil 10 de las ventanas. El umbral sube con el ruido de
+  // fondo para no confundir ventilador/ambiente con voz en grabaciones cortas.
+  const sortedRms = [...frameRms].sort((a, b) => a - b);
+  const noiseFloor = sortedRms[Math.floor(sortedRms.length * 0.1)] ?? 0;
+  const baseThreshold = isShortClip ? 0.004 : 0.006;
+  const rmsThreshold =
+    options.rmsThreshold ?? Math.max(baseThreshold, noiseFloor * (isShortClip ? 2.5 : 3));
+
+  let firstVoice = -1;
+  let lastVoice = -1;
+
+  for (let frame = 0; frame < frameCount; frame++) {
+    if (frameRms[frame] >= rmsThreshold) {
       if (firstVoice === -1) firstVoice = frame;
       lastVoice = frame;
     }
   }
 
   if (firstVoice === -1) {
-    // Sin voz detectable: devolvemos el audio tal cual para que el modelo decida.
-    return { samples, startSec: 0, endSec: totalDuration, wasTrimmed: false };
+    // Sin voz detectable: devolvemos el audio tal cual para que el llamador decida.
+    return {
+      samples,
+      startSec: 0,
+      endSec: totalDuration,
+      wasTrimmed: false,
+      speechDetected: false,
+    };
   }
 
   const padFrames = Math.ceil(padSec / (frameMs / 1000));
@@ -131,7 +173,13 @@ export function trimSilence(
   const endSample = Math.min(samples.length, endFrame * frameSize);
 
   if (startSample === 0 && endSample === samples.length) {
-    return { samples, startSec: 0, endSec: totalDuration, wasTrimmed: false };
+    return {
+      samples,
+      startSec: 0,
+      endSec: totalDuration,
+      wasTrimmed: false,
+      speechDetected: true,
+    };
   }
 
   return {
@@ -139,6 +187,7 @@ export function trimSilence(
     startSec: startSample / sampleRate,
     endSec: endSample / sampleRate,
     wasTrimmed: true,
+    speechDetected: true,
   };
 }
 
@@ -175,4 +224,14 @@ export function durationSeconds(
   sampleRate: number = GROQ_SAMPLE_RATE
 ): number {
   return samples.length / sampleRate;
+}
+
+/** Amplitud máxima (0..1). Distingue silencio absoluto de una grabación muy baja. */
+export function peakAmplitude(samples: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const value = Math.abs(samples[i]);
+    if (value > peak) peak = value;
+  }
+  return peak;
 }

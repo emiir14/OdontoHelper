@@ -2,6 +2,8 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import {
   durationSeconds,
   encodeWav16BitMono,
+  GROQ_MIN_AUDIO_SECONDS,
+  GROQ_MIN_BILLED_SECONDS,
   GROQ_PROXY_MAX_CHUNK_SECONDS,
   GROQ_PROXY_MAX_UPLOAD_BYTES,
   GROQ_SAMPLE_RATE,
@@ -24,6 +26,10 @@ import {
 } from '../src/core/transcription/groq/groqQuota';
 import { parseGroqRateLimitMessage } from '../src/core/transcription/groq/groqClient';
 import {
+  billableAudioSeconds,
+  describeCloudAudioShortage,
+} from '../src/core/transcription/groq/groqTranscriber';
+import {
   isGroqReady,
   normalizeGroqConfig,
   setGroqServerAvailable,
@@ -44,6 +50,16 @@ function makeTone(seconds: number, amplitude = 0.3): Float32Array {
 
 function makeSilence(seconds: number): Float32Array {
   return new Float32Array(Math.floor(seconds * GROQ_SAMPLE_RATE));
+}
+
+/** Ruido de fondo constante y suave (RMS ≈ amplitude / √2). */
+function makeBackgroundNoise(seconds: number, amplitude = 0.002): Float32Array {
+  const length = Math.floor(seconds * GROQ_SAMPLE_RATE);
+  const samples = new Float32Array(length);
+  for (let i = 0; i < length; i++) {
+    samples[i] = Math.sin((2 * Math.PI * 100 * i) / GROQ_SAMPLE_RATE) * amplitude;
+  }
+  return samples;
 }
 
 function concat(parts: Float32Array[]): Float32Array {
@@ -99,6 +115,41 @@ describe('groqAudio', () => {
     const result = trimSilence(audio);
     expect(result.wasTrimmed).toBe(false);
     expect(result.samples.length).toBe(audio.length);
+    expect(result.speechDetected).toBe(false);
+  });
+
+  it('usa un margen de 0,5 s en dictados cortos para no cortar el arranque', () => {
+    const audio = concat([makeSilence(3), makeTone(3), makeSilence(3)]); // 9 s
+    const result = trimSilence(audio);
+
+    expect(result.speechDetected).toBe(true);
+    expect(result.wasTrimmed).toBe(true);
+    // La voz empieza a los 3 s: con 0,5 s de margen el recorte arranca en 2,5 s.
+    expect(result.startSec).toBeGreaterThan(2.4);
+    expect(result.startSec).toBeLessThanOrEqual(2.6);
+    expect(result.endSec).toBeGreaterThanOrEqual(6.4);
+    expect(result.endSec).toBeLessThan(6.7);
+  });
+
+  it('ignora el ruido de fondo constante en clips cortos', () => {
+    const audio = concat([makeBackgroundNoise(3), makeTone(2), makeBackgroundNoise(3)]);
+    const result = trimSilence(audio);
+
+    expect(result.speechDetected).toBe(true);
+    // Solo se envía la voz más el margen, no los 6 s de ambiente.
+    expect(durationSeconds(result.samples)).toBeGreaterThan(2.5);
+    expect(durationSeconds(result.samples)).toBeLessThan(3.5);
+  });
+
+  it('en grabaciones largas mantiene el margen corto de 0,2 s', () => {
+    const audio = concat([makeSilence(10), makeTone(5), makeSilence(45)]); // 60 s
+    const result = trimSilence(audio);
+
+    expect(result.speechDetected).toBe(true);
+    expect(result.startSec).toBeGreaterThan(9.6);
+    expect(result.startSec).toBeLessThanOrEqual(9.9);
+    expect(result.endSec).toBeGreaterThanOrEqual(15);
+    expect(result.endSec).toBeLessThanOrEqual(15.3);
   });
 
   it('divide el audio en bloques con desplazamiento correcto', () => {
@@ -130,8 +181,29 @@ describe('groqAudio', () => {
   });
 });
 
-describe('parseGroqRateLimitMessage', () => {
-  it('detecta el límite diario y los segundos usados', () => {
+describe('facturación mínima y audio corto', () => {
+  it('factura el mínimo de 10 s por envío aunque el dictado sea más corto', () => {
+    expect(GROQ_MIN_BILLED_SECONDS).toBe(10);
+    expect(billableAudioSeconds(3.4)).toBe(10);
+    expect(billableAudioSeconds(10)).toBe(10);
+    expect(billableAudioSeconds(14.2)).toBe(14.2);
+    expect(billableAudioSeconds(0)).toBe(0);
+    expect(billableAudioSeconds(Number.NaN)).toBe(0);
+  });
+
+  it('avisa con el mínimo de 5 segundos antes de gastar una request', () => {
+    expect(GROQ_MIN_AUDIO_SECONDS).toBe(5);
+    expect(describeCloudAudioShortage(3.2, true)).toContain('al menos 5 segundos');
+    expect(describeCloudAudioShortage(0, false, 0)).toContain('No se detectó voz');
+    // Grabación con poco volumen: no se bloquea solo por el detector de voz.
+    expect(describeCloudAudioShortage(2, false, 0.02)).toContain('al menos 5 segundos');
+    expect(describeCloudAudioShortage(12, false, 0.02)).toBeNull();
+    expect(describeCloudAudioShortage(5, true)).toBeNull();
+    expect(describeCloudAudioShortage(12, true)).toBeNull();
+  });
+});
+
+describe('parseGroqRateLimitMessage', () => {  it('detecta el límite diario y los segundos usados', () => {
     const message =
       'Rate limit reached for model whisper-large-v3 in organization org_x on seconds of audio per day (ASPD): Limit 28800, Used 4847, Requested 7199. Please try again in 40m22.583s.';
     expect(parseGroqRateLimitMessage(message)).toEqual({

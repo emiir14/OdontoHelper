@@ -5,7 +5,8 @@
  *  1. Headers de Groq (`x-ratelimit-remaining-audio-seconds`): dan los segundos
  *     reales que quedan en la ventana móvil de una hora. Se usan tal cual.
  *  2. Mensaje del 429: informa el total usado del día cuando se agota el cupo.
- *  3. Estimación local: suma de los segundos de audio enviados.
+ *  3. Estimación local: suma de los segundos facturados por envío (con el
+ *     mínimo de 10 s por request que aplica el servicio).
  *
  * Reglas del plan gratuito (verificadas contra la API en noviembre 2026):
  *  - 7.200 segundos de audio por hora (2 h), ventana móvil.
@@ -359,7 +360,7 @@ export function getGroqQuotaSnapshot(
   return buildQuotaSnapshot(state.events, state.limits, now, model, state.hourly[model]);
 }
 
-/** Suma audio realmente enviado a Groq. */
+/** Suma los segundos facturados por el servicio (mínimo de 10 s por envío). */
 export function recordGroqUsage(
   seconds: number,
   model: GroqModelId,

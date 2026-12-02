@@ -331,7 +331,8 @@ export const GroqSettingsCard: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
               <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[280px] leading-relaxed">
                 La clave es compartida por toda la instalación: la barra por hora usa el dato real
-                del servicio en la nube y el total diario es una estimación del audio enviado desde este dispositivo.
+                del servicio en la nube y el total diario es una estimación de este dispositivo,
+                incluyendo el mínimo facturado de 10 s por envío.
               </p>
               <div className="flex items-center gap-1.5">
                 <button
@@ -378,6 +379,11 @@ export const GroqSettingsCard: React.FC = () => {
                 obtener el consentimiento del paciente.
               </span>
             </label>
+            <p className="text-[10px] text-amber-800/80 dark:text-amber-200/70 leading-relaxed">
+              Cada envío necesita al menos 5 segundos de voz. El servicio factura un mínimo de 10
+              segundos por envío, aunque el audio sea más corto, así que conviene agrupar dictados
+              breves en uno solo.
+            </p>
           </div>
 
           {/* Estado */}

@@ -19,6 +19,7 @@ import { Session } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
+import { useGroqConfig, useGroqServerStatus } from './groq/useGroq';
 import { inputClass, labelClass, selectClass } from './ui/uiClasses';
 
 export const HomeView: React.FC = () => {
@@ -38,6 +39,11 @@ export const HomeView: React.FC = () => {
     moduleQuery,
     setModuleQuery,
   } = useAppStore();
+
+  const [groqConfig] = useGroqConfig();
+  const groqServer = useGroqServerStatus();
+  const cloudReady =
+    groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
 
   const [searchQuery, setSearchQuery] = useState('');
   const statusFilter: 'all' | 'recorded' | 'transcribing' | 'completed' =
@@ -128,9 +134,19 @@ export const HomeView: React.FC = () => {
           </h1>
           <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>100% en este dispositivo</span>
-            <span aria-hidden="true">·</span>
-            <span>Cero envío de audio a servidores</span>
+            {cloudReady ? (
+              <>
+                <span>Transcripción en la nube con consentimiento</span>
+                <span aria-hidden="true">·</span>
+                <span>Mínimo 5 s de voz por dictado</span>
+              </>
+            ) : (
+              <>
+                <span>100% en este dispositivo</span>
+                <span aria-hidden="true">·</span>
+                <span>Cero envío de audio a servidores</span>
+              </>
+            )}
           </div>
         </div>
 
@@ -154,7 +170,7 @@ export const HomeView: React.FC = () => {
           <button
             onClick={() => startRecording('', true, { isQuickDictation: true })}
             className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12"
-            title="Graba un dictado breve post-atención sin pasos previos y transcribe al detener"
+            title="Dictado breve post-atención (mínimo 5 segundos de voz): transcribe solo al detener"
           >
             <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>Dictado rápido</span>

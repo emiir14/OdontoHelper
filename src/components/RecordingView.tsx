@@ -9,8 +9,10 @@ import {
   HardDrive,
   ShieldAlert,
   UserPlus,
+  Cloud,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { useGroqConfig, useGroqServerStatus } from './groq/useGroq';
 import { NextPatientNameModal } from './NextPatientNameModal';
 
 export const RecordingView: React.FC = () => {
@@ -37,6 +39,12 @@ export const RecordingView: React.FC = () => {
   } = useAppStore();
 
   const [secondsSinceLastSave, setSecondsSinceLastSave] = useState(0);
+
+  const [groqConfig] = useGroqConfig();
+  const groqServer = useGroqServerStatus();
+  const cloudReady =
+    groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
+  const missingCloudSeconds = Math.max(0, 5 - recordingDurationSec);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -124,6 +132,16 @@ export const RecordingView: React.FC = () => {
           <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 text-xs flex items-center gap-2.5 shadow-xs">
             <HardDrive className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
             <span>Almacenamiento bajo: quedan menos de {freeMb} MB disponibles en el navegador.</span>
+          </div>
+        )}
+
+        {cloudReady && !isPaused && missingCloudSeconds > 0 && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2.5 shadow-xs">
+            <Cloud className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <span className="font-semibold">Dictado en la nube:</span> necesita al menos 5
+              segundos de voz. Llevás {recordingDurationSec} s, faltan {missingCloudSeconds} s.
+            </span>
           </div>
         )}
 
