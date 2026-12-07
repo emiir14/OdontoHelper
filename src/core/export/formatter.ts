@@ -67,7 +67,6 @@ export const ExportFormatter = {
       `- **Fecha:** ${dateStr}`,
       `- **Referencia / Paciente:** ${session.reference || 'N/A'}`,
       `- **Duración:** ${formatTimeDisplay(session.durationSec)}`,
-      `- **Modelo usado:** ${session.modelTierUsed || 'Automático'}`,
       '',
     ];
 
@@ -141,7 +140,6 @@ export const ExportFormatter = {
           createdAt: new Date(session.createdAt).toISOString(),
           durationSec: session.durationSec,
           consentGiven: session.consentGiven,
-          modelTierUsed: session.modelTierUsed,
           clinicalNote: session.clinicalNote || null,
         },
         segments: segments.map((s) => ({

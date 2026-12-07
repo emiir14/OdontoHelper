@@ -1,0 +1,263 @@
+import type {
+  ActivityLogEntry,
+  Appointment,
+  AppSettings,
+  ClinicProfessional,
+  ClinicalEvolutionEntry,
+  FinancialTransaction,
+  FoundingPromoStatus,
+  GlossaryEntry,
+  LabOrder,
+  OdontogramRecord,
+  Patient,
+  PatientFileAttachment,
+  PatientShareLink,
+  PeriodontogramRecord,
+  Profile,
+  Provider,
+  RecordingQuotaStatus,
+  ReferralCommission,
+  Session,
+  SubscriptionTransferRequest,
+  TranscriptSegment,
+  TreatmentCatalogItem,
+  TreatmentPlan,
+  Workspace,
+  WorkspaceSubscription,
+} from '../../core/types';
+
+const AUTH_TOKEN_KEY = 'oh_auth_token_v1';
+
+export class CloudflareApiError extends Error {
+  public readonly status: number;
+
+  constructor(message: string, status = 500) {
+    super(message);
+    this.name = 'CloudflareApiError';
+    this.status = status;
+  }
+}
+
+export function getCloudflareAuthToken(): string | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const token = localStorage.getItem(AUTH_TOKEN_KEY)?.trim();
+    return token || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setCloudflareAuthToken(token: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (token && token.trim()) {
+      localStorage.setItem(AUTH_TOKEN_KEY, token.trim());
+    } else {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const token = getCloudflareAuthToken();
+  const headers = new Headers(options.headers || {});
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json');
+  }
+  if (
+    options.body &&
+    typeof options.body === 'string' &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  const payload = (await response.json().catch(() => null)) as
+    | ({ ok?: boolean; error?: string } & T)
+    | null;
+
+  if (!response.ok) {
+    if (response.status === 401 && path !== '/api/auth/login') {
+      throw new CloudflareApiError(
+        payload?.error || 'AUTH_REQUIRED',
+        401
+      );
+    }
+    throw new CloudflareApiError(
+      payload?.error || `Error de servidor (${response.status}).`,
+      response.status
+    );
+  }
+
+  return (payload || {}) as T;
+}
+
+export interface AuthSessionBundle {
+  token?: string;
+  user: {
+    id: string;
+    email: string;
+    username: string | null;
+    fullName: string;
+  };
+  workspace: Workspace;
+  profile: Profile;
+}
+
+export interface BootstrapResponse extends AuthSessionBundle {
+  settings: AppSettings;
+  glossary: GlossaryEntry[];
+  patients: Patient[];
+  providers: Provider[];
+  appointments: Appointment[];
+  sessions: Session[];
+  transcriptSegments: TranscriptSegment[];
+  activityLog: ActivityLogEntry[];
+  professionals: ClinicProfessional[];
+  clinicalEvolutions: ClinicalEvolutionEntry[];
+  odontograms: OdontogramRecord[];
+  periodontograms: PeriodontogramRecord[];
+  treatmentPlans: TreatmentPlan[];
+  financialTransactions: FinancialTransaction[];
+  labOrders: LabOrder[];
+  patientFiles: PatientFileAttachment[];
+  patientShares: PatientShareLink[];
+  subscription: WorkspaceSubscription | null;
+  transferRequests: SubscriptionTransferRequest[];
+  treatmentCatalog: TreatmentCatalogItem[];
+  referralCommissions: ReferralCommission[];
+  recordingQuota: RecordingQuotaStatus | null;
+}
+
+export async function loginWithCloudflare(input: {
+  identifier: string;
+  password: string;
+}): Promise<AuthSessionBundle> {
+  const res = await apiRequest<AuthSessionBundle>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  if (res.token) setCloudflareAuthToken(res.token);
+  return res;
+}
+
+export async function registerWithCloudflare(input: {
+  fullName: string;
+  clinicName: string;
+  email: string;
+  password: string;
+  intendedPlan?: string;
+  intendedCycle?: string;
+}): Promise<AuthSessionBundle> {
+  const res = await apiRequest<AuthSessionBundle>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  if (res.token) setCloudflareAuthToken(res.token);
+  return res;
+}
+
+export async function loginDemoWithCloudflare(): Promise<AuthSessionBundle> {
+  const res = await apiRequest<AuthSessionBundle>('/api/auth/demo', {
+    method: 'POST',
+  });
+  if (res.token) setCloudflareAuthToken(res.token);
+  return res;
+}
+
+export async function logoutFromCloudflare(): Promise<void> {
+  try {
+    await apiRequest('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // clear local token regardless of network outcome
+  } finally {
+    setCloudflareAuthToken(null);
+  }
+}
+
+export async function changeCloudflarePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  await apiRequest('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchCloudflareBootstrap(): Promise<BootstrapResponse> {
+  return apiRequest<BootstrapResponse>('/api/bootstrap', { method: 'GET' });
+}
+
+export async function fetchFoundingPromoStatus(): Promise<FoundingPromoStatus> {
+  return apiRequest<FoundingPromoStatus>('/api/promo-status', { method: 'GET' });
+}
+
+export async function fetchRecordingQuota(): Promise<RecordingQuotaStatus> {
+  const res = await apiRequest<{ recordingQuota: RecordingQuotaStatus }>('/api/recording-quota', {
+    method: 'GET',
+  });
+  return res.recordingQuota;
+}
+
+export async function consumeRecordingQuotaApi(seconds: number): Promise<{
+  ok: boolean;
+  acceptedSeconds: number;
+  recordingQuota: RecordingQuotaStatus;
+  limitExceeded?: boolean;
+}> {
+  const token = getCloudflareAuthToken();
+  const headers = new Headers({
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  });
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch('/api/recording-quota/consume', {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify({ seconds: Math.max(0, Math.round(seconds)) }),
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    ok?: boolean;
+    code?: string;
+    acceptedSeconds?: number;
+    recordingQuota?: RecordingQuotaStatus;
+    error?: string;
+  } | null;
+
+  if (response.status === 429 && payload?.recordingQuota) {
+    return {
+      ok: false,
+      acceptedSeconds: 0,
+      recordingQuota: payload.recordingQuota,
+      limitExceeded: true,
+    };
+  }
+  if (!response.ok) {
+    throw new CloudflareApiError(
+      payload?.error || `Error de servidor (${response.status}).`,
+      response.status
+    );
+  }
+  return {
+    ok: true,
+    acceptedSeconds: Number(payload?.acceptedSeconds || 0),
+    recordingQuota: payload?.recordingQuota as RecordingQuotaStatus,
+  };
+}

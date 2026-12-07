@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
-  Cpu,
   Mic,
   BookOpen,
   HardDrive,
@@ -14,15 +13,17 @@ import {
   Radio,
   Download,
   Upload,
-  CheckCircle2,
-  CloudDownload,
   LogOut,
   Coins,
   Cloud,
   Landmark,
   Lock,
   User,
+  KeyRound,
+  BookMarked,
+  Clock,
 } from 'lucide-react';
+import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
 import {
   buildWorkspaceTransferCode,
   evaluateSubscriptionStatus,
@@ -33,6 +34,7 @@ import { resolveCloudAudioCapability } from '../core/audio/cloudAudioSync';
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
+  DEFAULT_USD_EXCHANGE_RATE,
   downloadTextFile,
   formatMoney,
   getCurrencyMeta,
@@ -41,11 +43,9 @@ import {
   getOrCreateLocalDeviceInfo,
   setCustomLocalDeviceLabel,
 } from '../core/runtime/deviceIdentity';
-import { getDefaultModelTier, getTauriBridge, isTauriDesktop } from '../core/runtime/platform';
-import { NativeCapabilitiesResponse } from '../core/transcription/tauriEngine';
-import { detectHardwareCapabilities, HardwareCapabilities } from '../core/transcription/tierDetector';
-import { CurrencyCode, ModelTier } from '../core/types';
+import { CurrencyCode } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
+import { TreatmentCatalogModal } from './TreatmentCatalogModal';
 import { GroqSettingsCard } from './groq/GroqSettingsCard';
 import { Button } from './ui/Button';
 import {
@@ -72,30 +72,36 @@ export const SettingsView: React.FC = () => {
     clearAllLocalAudio,
     openConfirm,
     showToast,
-    modelCacheStatuses,
-    downloadingModelTier,
-    modelDownloadProgress,
-    downloadModelForOffline,
     exportGlossaryBackup,
     importGlossaryBackup,
     authEmail,
-    signOutSupabase,
+    signOutCloudflare,
     professionals,
     activeProfessionalId,
     profile,
     updatePersonalPractitioner,
     workspace,
     workspaceSubscription,
+    recordingQuota,
+    treatmentCatalog,
     transferRequests,
     openTransferModal,
   } = useAppStore();
 
-  const runningDesktop = isTauriDesktop();
-  const [hardware, setHardware] = useState<HardwareCapabilities | null>(null);
-  const [nativeCaps, setNativeCaps] = useState<NativeCapabilitiesResponse | null>(null);
+  const [showCatalogModal, setShowCatalogModal] = useState(false);
+  const [usdRateDraft, setUsdRateDraft] = useState(
+    String(settings?.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE)
+  );
+
   const [newIncorrect, setNewIncorrect] = useState('');
   const [newCorrect, setNewCorrect] = useState('');
   const [isAddingGlossary, setIsAddingGlossary] = useState(false);
+
+  const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const activePractitioner =
     professionals.find((p) => p.id === activeProfessionalId) || professionals[0];
@@ -134,14 +140,6 @@ export const SettingsView: React.FC = () => {
   };
 
   useEffect(() => {
-    detectHardwareCapabilities().then(setHardware);
-    if (runningDesktop) {
-      const bridge = getTauriBridge();
-      bridge?.core
-        .invoke<NativeCapabilitiesResponse>('get_native_capabilities')
-        .then(setNativeCaps)
-        .catch(() => {});
-    }
     loadAudioDevices();
 
     const handleDeviceChange = () => {
@@ -166,6 +164,12 @@ export const SettingsView: React.FC = () => {
     activePractitioner?.licenseNumber,
     profile?.fullName,
   ]);
+
+  useEffect(() => {
+    if (settings?.usdExchangeRate) {
+      setUsdRateDraft(String(settings.usdExchangeRate));
+    }
+  }, [settings?.usdExchangeRate]);
 
   const handleSavePractitioner = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -288,8 +292,30 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleTierChange = async (tier: ModelTier) => {
-    await updateSettings({ modelTier: tier });
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentPassword || newPassword.length < 6) {
+      showToast('Ingresá tu contraseña actual y una nueva de al menos 6 caracteres.', 'warning');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showToast('La nueva contraseña y su confirmación no coinciden.', 'warning');
+      return;
+    }
+    setChangingPassword(true);
+    try {
+      await changeCloudflarePassword({ currentPassword, newPassword });
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setShowPasswordForm(false);
+      showToast('Contraseña actualizada correctamente', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo cambiar la contraseña';
+      showToast(msg, 'warning');
+    } finally {
+      setChangingPassword(false);
+    }
   };
 
   const handleAddGlossarySubmit = async (e: React.FormEvent) => {
@@ -353,31 +379,92 @@ export const SettingsView: React.FC = () => {
           Configuración
         </h1>
         <p className={pageSubtitleClass}>
-          Moneda del consultorio, apariencia visual, ajustes del dictado por voz y almacenamiento local de audios.
+          Moneda del consultorio, apariencia visual, ajustes de dictado por voz con Groq y gestión del audio en sesión.
         </p>
       </div>
 
       {authEmail && (
-        <section className={`${cardClass} p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4`}>
-          <div className="space-y-0.5 min-w-0">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 break-words">
-              Cuenta conectada: {authEmail}
+        <section className={`${cardClass} p-4 sm:p-5 space-y-4`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 break-words">
+                Cuenta conectada: {authEmail}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {authEmail === 'drtest' || authEmail === 'drtest@odontohelper.local'
+                  ? 'Sesión de demostración activa (drtest). Tus datos de prueba se almacenan aislados en Cloudflare D1 y el audio capturado permanece únicamente en la memoria de esta pestaña.'
+                  : 'Tus fichas clínicas, pacientes, radiografías y agenda se sincronizan de forma segura en Cloudflare D1 por consultorio. El dictado por voz se procesa vía Groq.'}
+              </p>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              {authEmail === 'drtest'
-                ? 'Sesión de prueba local activa (drtest). Los datos de demostración y el audio se guardan en este navegador; la transcripción puede usar la nube si el proyecto Supabase permite accesos anónimos, o Whisper local si no.'
-                : 'Tus fichas clínicas, pacientes, radiografías y agenda se guardan en Supabase. El audio y Whisper corren solo en tu navegador.'}
-            </p>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <Button
+                variant="subtle"
+                size="sm"
+                icon={<KeyRound className="w-3.5 h-3.5" />}
+                className="justify-center"
+                onClick={() => setShowPasswordForm((prev) => !prev)}
+              >
+                {showPasswordForm ? 'Cancelar cambio' : 'Cambiar contraseña'}
+              </Button>
+              <Button
+                variant="subtle"
+                size="sm"
+                icon={<LogOut className="w-3.5 h-3.5" />}
+                className="justify-center"
+                onClick={() => signOutCloudflare()}
+              >
+                Cerrar sesión
+              </Button>
+            </div>
           </div>
-          <Button
-            variant="subtle"
-            size="sm"
-            icon={<LogOut className="w-3.5 h-3.5" />}
-            className="w-full sm:w-auto justify-center"
-            onClick={() => signOutSupabase()}
-          >
-            Cerrar sesión
-          </Button>
+
+          {showPasswordForm && (
+            <form
+              onSubmit={handleChangePassword}
+              className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
+            >
+              <div>
+                <label className={labelCompactClass}>Contraseña actual</label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className={`${inputClass} bg-white dark:bg-slate-900`}
+                  placeholder="••••••••"
+                />
+              </div>
+              <div>
+                <label className={labelCompactClass}>Nueva contraseña (mín. 6)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className={`${inputClass} bg-white dark:bg-slate-900`}
+                  placeholder="••••••••"
+                />
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
+                <div className="flex-1">
+                  <label className={labelCompactClass}>Confirmar nueva</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className={`${inputClass} bg-white dark:bg-slate-900`}
+                    placeholder="••••••••"
+                  />
+                </div>
+                <Button type="submit" variant="primary" size="sm" loading={changingPassword}>
+                  Actualizar
+                </Button>
+              </div>
+            </form>
+          )}
         </section>
       )}
 
@@ -434,6 +521,39 @@ export const SettingsView: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] opacity-85 leading-relaxed">{subEval.description}</p>
+
+              {recordingQuota?.dailyLimitSec && (
+                <div className="pt-2 mt-2 border-t border-current/15 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>
+                        Cuota diaria de grabación (Promo Fundadores{' '}
+                        {recordingQuota.foundingSlot ? `#${recordingQuota.foundingSlot}` : ''})
+                      </span>
+                    </span>
+                    <span className="font-mono tabular-nums font-bold">
+                      {Math.floor(recordingQuota.usedSecondsToday / 60)} min /{' '}
+                      {Math.round(recordingQuota.dailyLimitSec / 60)} min hoy
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        recordingQuota.blocked ? 'bg-rose-600' : 'bg-teal-600'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (recordingQuota.usedSecondsToday / recordingQuota.dailyLimitSec) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {transferRequests.length > 0 && (
@@ -612,199 +732,126 @@ export const SettingsView: React.FC = () => {
                   />
                 </button>
               </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Tipo de cambio USD de referencia ({activeCurrency} → USD)
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-lg leading-relaxed">
+                    Equivalencia para expresar en dólares importes cargados en moneda local ({activeCurrency}). La retribución por derivación es fija (10% con tope de USD 100 por paciente derivado).
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={usdRateDraft}
+                    onChange={(e) => setUsdRateDraft(e.target.value)}
+                    aria-label="Cotización USD de referencia"
+                    className={`${inputClass} w-24 font-mono tabular-nums bg-white dark:bg-slate-900`}
+                  />
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    size="sm"
+                    onClick={() => {
+                      const parsed = Number(usdRateDraft);
+                      if (!Number.isFinite(parsed) || parsed <= 0) {
+                        showToast('Ingresá una cotización USD válida mayor a 0.', 'warning');
+                        return;
+                      }
+                      void updateSettings({ usdExchangeRate: parsed });
+                    }}
+                  >
+                    Guardar
+                  </Button>
+                </div>
+              </div>
             </div>
           );
         })()}
       </section>
 
-      {/* Section 1: Transcription Model Tier & Offline Readiness */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <Cpu className="w-5 h-5" />
+      {/* Section 0c: Arancel de tratamientos y precios */}
+      <section className={`${cardClass} p-4 sm:p-6 space-y-3`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+              <BookMarked className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Arancel de tratamientos y precios
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Administrá tus prestaciones precargadas y precios para elegirlas rápido en Cuentas y Presupuestos ({treatmentCatalog.length} activas).
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Nivel del modelo de transcripción (Whisper)
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Selecciona el modelo y verifica si sus pesos ya están descargados para trabajar sin internet.
-            </p>
-          </div>
+
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
+            icon={<BookMarked className="w-3.5 h-3.5" />}
+            onClick={() => setShowCatalogModal(true)}
+            className="w-full sm:w-auto justify-center"
+          >
+            Administrar arancel
+          </Button>
         </div>
+      </section>
 
-        {runningDesktop && nativeCaps ? (
-          <div className="p-3.5 rounded-2xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/60 text-xs text-slate-700 dark:text-slate-200 space-y-1">
-            <div className="font-semibold text-teal-900 dark:text-teal-200">
-              Motor nativo detectado en Windows (.exe):
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-teal-800 dark:text-teal-300">
-              <span>Aceleración: {nativeCaps.backendLabel}</span>
-              <span>Hilos de CPU: {nativeCaps.cpuThreads}</span>
-            </div>
-          </div>
-        ) : hardware ? (
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-600 dark:text-slate-300 space-y-1">
-            <div className="font-semibold text-slate-800 dark:text-slate-200">
-              Hardware detectado en tu navegador:
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
-              <span>
-                Aceleración:{' '}
-                {hardware.isMobile
-                  ? 'WASM CPU Multihilo (Optimizado para móviles)'
-                  : hardware.hasWebGpu
-                  ? 'WebGPU Acelerado'
-                  : 'WASM CPU Multihilo'}
-              </span>
-              {hardware.adapterInfo && <span>Adaptador: {hardware.adapterInfo}</span>}
-              {hardware.deviceMemoryGb && <span>Memoria RAM: ~{hardware.deviceMemoryGb} GB</span>}
-              <span>Hilos de CPU: {hardware.hardwareConcurrency}</span>
-            </div>
-          </div>
-        ) : null}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+      {/* Section 1: Vocabulary Context for Groq Dictation */}
+      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
+        <div>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Contexto del vocabulario (Dictado con Groq)
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Elegí si querés priorizar terminología odontológica o español general sin sesgo médico (reuniones, charlas, notas libres).
+          </p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           {[
             {
-              id: 'balanced' as const,
-              label: runningDesktop
-                ? 'Estándar clínico (whisper-small)'
-                : 'Estándar clínico (whisper-small) — Recomendado',
-              desc: runningDesktop
-                ? 'Modelo GGML q8_0 (~190 MB). Ultra rápido para equipos sin GPU dedicada o consultas breves.'
-                : 'Modelo de 244M parámetros (~240 MB, q8). Mejor ortografía y precisión en español para móviles y PCs.',
+              id: 'dental' as const,
+              title: 'Odontología (Clínico)',
+              desc: 'Aplica vocabulario dental, piezas FDI y corrección automática del glosario.',
             },
             {
-              id: 'max' as const,
-              label: runningDesktop
-                ? 'Máxima resolución (whisper-large-v3-turbo) — Recomendado'
-                : 'Máxima resolución (whisper-large-v3-turbo)',
-              desc: runningDesktop
-                ? 'Modelo GGML q5_0 (~574 MB). Máxima fidelidad clínica para Windows con GPU Vulkan o CPU multinúcleo.'
-                : 'Modelo de 800M parámetros (~480 MB, decodificador q8). Máxima fidelidad acústica para consultas extensas o hardware potente.',
+              id: 'general' as const,
+              title: 'General / Conversación libre',
+              desc: 'Español rioplatense neutro sin glosario dental para evitar palabras forzadas.',
             },
-          ].map((tier) => {
-            const currentTier = settings?.modelTier || getDefaultModelTier();
-            const isSelected =
-              tier.id === 'balanced'
-                ? currentTier === 'balanced' ||
-                  currentTier === 'fast' ||
-                  (currentTier === 'auto' && !runningDesktop)
-                : currentTier === 'max' || (currentTier === 'auto' && runningDesktop);
-            const cacheInfo = modelCacheStatuses[tier.id];
-            const isDownloadingThis = downloadingModelTier === tier.id;
-
+          ].map((modeOption) => {
+            const activeMode = settings?.transcriptionMode || 'dental';
+            const isSelected = activeMode === modeOption.id;
             return (
-              <div
-                key={tier.id}
-                className={`p-4 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${
+              <button
+                key={modeOption.id}
+                type="button"
+                onClick={() => updateSettings({ transcriptionMode: modeOption.id })}
+                className={`p-3.5 rounded-2xl border text-left transition-all min-h-[44px] ${
                   isSelected
                     ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 ring-1 ring-teal-600'
-                    : 'border-slate-200 dark:border-slate-800'
+                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => handleTierChange(tier.id)}
-                  className="text-left space-y-1 w-full"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {tier.label}
-                    </span>
-                    {isSelected && <Check className="w-4 h-4 text-teal-600 shrink-0" />}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                    {tier.desc}
-                  </p>
-                </button>
-
-                <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
-                  {cacheInfo?.isCached ? (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-teal-700 dark:text-teal-400">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                      <span>Listo sin internet</span>
-                    </span>
-                  ) : (
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Descarga inicial pendiente
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => downloadModelForOffline(tier.id)}
-                    disabled={Boolean(downloadingModelTier)}
-                    className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap min-h-[36px]"
-                  >
-                    {isDownloadingThis ? (
-                      <>
-                        <RotateCw className="w-3.5 h-3.5 animate-spin text-teal-600" />
-                        <span>{modelDownloadProgress}%</span>
-                      </>
-                    ) : (
-                      <>
-                        <CloudDownload className="w-3.5 h-3.5 text-teal-600" />
-                        <span>{cacheInfo?.isCached ? 'Verificar caché' : 'Descargar offline'}</span>
-                      </>
-                    )}
-                  </button>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    {modeOption.title}
+                  </span>
+                  {isSelected && <Check className="w-4 h-4 text-teal-600 shrink-0" />}
                 </div>
-              </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  {modeOption.desc}
+                </p>
+              </button>
             );
           })}
-        </div>
-
-        {/* Transcription Context Mode Switch */}
-        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
-          <div>
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Contexto del vocabulario (Prompt de Whisper)
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Elegí si querés priorizar terminología odontológica o español general sin sesgo médico (reuniones, charlas, gaming).
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {[
-              {
-                id: 'dental' as const,
-                title: 'Odontología (Clínico)',
-                desc: 'Aplica vocabulario dental, piezas FDI y corrección automática del glosario.',
-              },
-              {
-                id: 'general' as const,
-                title: 'General / Conversación libre',
-                desc: 'Español rioplatense neutro sin glosario dental para evitar palabras forzadas.',
-              },
-            ].map((modeOption) => {
-              const activeMode = settings?.transcriptionMode || 'dental';
-              const isSelected = activeMode === modeOption.id;
-              return (
-                <button
-                  key={modeOption.id}
-                  type="button"
-                  onClick={() => updateSettings({ transcriptionMode: modeOption.id })}
-                  className={`p-3.5 rounded-2xl border text-left transition-all min-h-[44px] ${
-                    isSelected
-                      ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 ring-1 ring-teal-600'
-                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      {modeOption.title}
-                    </span>
-                    {isSelected && <Check className="w-4 h-4 text-teal-600 shrink-0" />}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    {modeOption.desc}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
         </div>
       </section>
 
@@ -941,39 +988,14 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
 
-          {/* Automatic pending-transcription resume (always on) */}
+          {/* Cloud Transcription Auto-Start Note */}
           <div className="pt-4">
             <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Reanudación automática de transcripciones
+              Transcripción en bloques de 2 minutos con Groq
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-lg leading-relaxed">
-              Si queda una transcripción pendiente, se reanuda sola cuando no estás grabando.
+              Al finalizar la grabación o importar un audio, Groq procesa la consulta en bloques de hasta 2 minutos y guarda el texto directo en Cloudflare D1.
             </p>
-          </div>
-
-          {/* Progressive Background Transcription Toggle */}
-          <div className="flex items-center justify-between gap-4 pt-4">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Transcripción progresiva en segundo plano · Recomendado
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-lg leading-relaxed">
-                Transcribe bloques cada 30 segundos mientras la consulta continúa. Al finalizar, casi todo el texto ya está listo de inmediato.
-              </p>
-            </div>
-            <button
-              onClick={() => updateSettings({ progressiveTranscription: !(settings?.progressiveTranscription ?? true) })}
-              className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors shrink-0 ${
-                (settings?.progressiveTranscription ?? true) ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
-              }`}
-              aria-label="Alternar transcripción progresiva"
-            >
-              <div
-                className={`bg-white w-4 h-4 rounded-full shadow-md transform transition-transform ${
-                  (settings?.progressiveTranscription ?? true) ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
           </div>
 
           {/* Consent Requirement Toggle */}
@@ -1152,7 +1174,7 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Section 5: Local Audio Storage & Cleanup */}
+      {/* Section 5: Session In-Memory Audio & Cleanup */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
@@ -1160,23 +1182,23 @@ export const SettingsView: React.FC = () => {
           </div>
           <div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Almacenamiento local de audios
+              Audio en memoria de la sesión
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Liberá espacio en este dispositivo eliminando grabaciones ya procesadas. Tus pacientes, historias clínicas, turnos y transcripciones permanecen intactos.
+              El audio grabado se mantiene en memoria RAM únicamente durante la sesión activa para reproducirlo o exportarlo en WAV. Tus pacientes, historias clínicas, turnos y transcripciones viven en Cloudflare D1.
             </p>
           </div>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-            <span className="text-slate-600 dark:text-slate-300">Espacio local en uso:</span>
+            <span className="text-slate-600 dark:text-slate-300">Memoria RAM de audio en uso:</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-              ~{usedMb} MB de {totalMb > 0 ? `${totalMb} MB disponibles` : 'cuota permitida'}
+              ~{usedMb} MB de {totalMb > 0 ? `${totalMb} MB disponibles` : 'cuota de sesión'}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-            <span className="text-slate-600 dark:text-slate-300">Grabaciones guardadas en este navegador:</span>
+            <span className="text-slate-600 dark:text-slate-300">Grabaciones disponibles en esta sesión:</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
               {localAudioCount} {localAudioCount === 1 ? 'consulta' : 'consultas'}
             </span>
@@ -1193,7 +1215,7 @@ export const SettingsView: React.FC = () => {
             onClick={() => {
               openConfirm({
                 title: '¿Liberar audio de consultas ya transcritas?',
-                description: `Se borrarán los archivos de audio locales de ${transcribedLocalAudioCount} ${transcribedLocalAudioCount === 1 ? 'consulta ya transcrita' : 'consultas ya transcritas'} para liberar espacio en disco. Las transcripciones, notas y fichas clínicas permanecerán intactas.`,
+                description: `Se liberarán de la memoria los audios de ${transcribedLocalAudioCount} ${transcribedLocalAudioCount === 1 ? 'consulta ya transcrita' : 'consultas ya transcritas'}. Las transcripciones, notas y fichas clínicas guardadas en Cloudflare D1 permanecerán intactas.`,
                 confirmText: 'Liberar audio',
                 cancelText: 'Cancelar',
                 isDestructive: false,
@@ -1211,21 +1233,21 @@ export const SettingsView: React.FC = () => {
             disabled={localAudioCount === 0}
             onClick={() => {
               openConfirm({
-                title: '¿Borrar todos los audios locales?',
-                description: 'Se eliminarán todas las grabaciones de audio almacenadas en este navegador (incluidas consultas aún no transcritas). Tus pacientes, evoluciones, turnos y transcripciones ya guardadas no se perderán.',
-                confirmText: 'Borrar audios',
+                title: '¿Vaciar audios de esta sesión?',
+                description: 'Se eliminarán los buffers de audio temporales en memoria de esta pestaña. Tus pacientes, evoluciones, turnos y transcripciones ya guardadas en Cloudflare D1 no se perderán.',
+                confirmText: 'Vaciar memoria',
                 cancelText: 'Cancelar',
                 isDestructive: true,
                 onConfirm: () => clearAllLocalAudio(),
               });
             }}
           >
-            Borrar todos los audios locales
+            Vaciar audios en memoria
           </Button>
         </div>
       </section>
 
-      {/* Section 5b: Local Device Identity & Upcoming Premium Cloud Audio Tier */}
+      {/* Section 5b: Device Identity & Optional R2 Audio Archive */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1234,10 +1256,10 @@ export const SettingsView: React.FC = () => {
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Dispositivo local y Respaldo de audios (Paquete Premium)
+                Identificación de terminal y Respaldo de audios (Plan Extra)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Las transcripciones, radiografías y archivos se sincronizan en Supabase; los audios viven solo en el dispositivo que los grabó.
+                Las transcripciones, radiografías y fichas clínicas se sincronizan en Cloudflare D1; el audio solo se almacena si se habilita Cloudflare R2 en el Plan Extra.
               </p>
             </div>
           </div>
@@ -1245,8 +1267,8 @@ export const SettingsView: React.FC = () => {
             <Lock className="w-3.5 h-3.5 text-amber-600" />
             <span>
               {cloudAudioCap.tier === 'premium_audio'
-                ? 'Premium · Nube pendiente'
-                : 'Plan gratuito · Audio 100% local'}
+                ? 'Plan Extra · R2 pendiente'
+                : 'Plan base · Sin archivo de audio'}
             </span>
           </span>
         </div>
@@ -1260,10 +1282,10 @@ export const SettingsView: React.FC = () => {
             <div>
               <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
                 <Laptop className="w-3.5 h-3.5 text-teal-600" />
-                <span>Nombre identificador de este dispositivo</span>
+                <span>Nombre identificador de este equipo</span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Se guarda junto a tus grabaciones para que desde otro equipo puedas ver en qué PC, tablet o consultorio quedó el archivo de audio.
+                Se registra en la metadata de tus sesiones en Cloudflare D1 para identificar desde qué consultorio o equipo se grabó la consulta.
               </p>
             </div>
             <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
@@ -1297,15 +1319,15 @@ export const SettingsView: React.FC = () => {
           <div className="space-y-1">
             <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>Subida de audios a la nube bloqueada en el plan actual</span>
+              <span>Archivo persistente de audios en R2 inactivo en el plan actual</span>
             </div>
             <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 leading-relaxed">
-              {cloudAudioCap.blockedReason} El sistema ya está preparado para habilitar el almacenamiento externo encriptado cuando se defina la nube del paquete Premium. Mientras tanto, podés exportar cualquier audio directo en formato <span className="font-mono font-semibold">.wav</span> desde el detalle de la consulta.
+              {cloudAudioCap.blockedReason} El dictado con Groq ya transcribe al instante sin archivar el audio. Mientras tanto, podés descargar cualquier grabación en <span className="font-mono font-semibold">.wav</span> desde el detalle de la consulta antes de cerrar la sesión.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0 opacity-60 cursor-not-allowed" title="Disponible próximamente con el paquete Premium">
+          <div className="flex items-center gap-2 shrink-0 opacity-60 cursor-not-allowed" title="Disponible con el Plan Extra">
             <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">
-              Auto-sync nube
+              Auto-sync R2
             </span>
             <div className="w-11 h-6 flex items-center rounded-full p-1 bg-slate-300 dark:bg-slate-700">
               <div className="bg-white w-4 h-4 rounded-full shadow-md" />
@@ -1313,6 +1335,10 @@ export const SettingsView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {showCatalogModal && (
+        <TreatmentCatalogModal onClose={() => setShowCatalogModal(false)} />
+      )}
     </div>
   );
 };

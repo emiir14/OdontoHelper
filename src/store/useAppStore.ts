@@ -1,9 +1,16 @@
 import { create } from 'zustand';
 import {
+  CloudflareApiError,
+  consumeRecordingQuotaApi,
+  fetchCloudflareBootstrap,
+  fetchRecordingQuota,
+  logoutFromCloudflare,
+} from '../adapters/cloudflare/CloudflareClient';
+import {
   sharedActivityRepo,
   sharedAppointmentRepo,
   sharedAudioStore,
-  sharedAuthProvider,
+  sharedCommissionRepo,
   sharedEvolutionRepo,
   sharedFinancialTxRepo,
   sharedGlossaryRepo,
@@ -19,58 +26,14 @@ import {
   sharedSettingsRepo,
   sharedSubscriptionRepo,
   sharedTranscriptRepo,
+  sharedTreatmentCatalogRepo,
   sharedTreatmentPlanRepo,
 } from '../adapters/repositoryRegistry';
-import {
-  clearTestAuthSession,
-  getLocalTrialSession,
-  getTestAuthSession,
-  isTestAuthActive,
-} from '../core/auth/testAuth';
-import { ensureGuestCloudSession, clearGuestCloudSession, isAnonymousSupabaseUser } from '../core/auth/guestCloudSession';
-import { getSupabaseClient, isSupabaseConfigured } from '../adapters/supabase/supabaseClient';
-import {
-  extractAppointmentFromTranscript,
-  extractPatientFromTranscript,
-  extractProviderFromTranscript,
-} from '../core/clinical/entityExtractor';
 import {
   CloudAudioUploadBlockedError,
   resolveCloudAudioCapability,
 } from '../core/audio/cloudAudioSync';
 import { RecordingController, VuData } from '../core/audio/recordingController';
-import {
-  hasGroqServerStatus,
-  isGroqReady,
-  isGroqServerAvailable,
-  readGroqConfig,
-  refreshGroqServerStatus,
-  writeGroqConfig,
-} from '../core/transcription/groq/groqConfig';
-import {
-  formatQuotaDuration,
-  getGroqQuotaSnapshot,
-} from '../core/transcription/groq/groqQuota';
-import {
-  exportGlossaryJson,
-  importGlossaryJson,
-} from '../core/export/backup';
-import {
-  ClinicPatientIndexes,
-  DEFAULT_CURRENCY,
-  buildClinicPatientIndexes,
-  calculateTreatmentItemSubtotal,
-  downloadBlob,
-  resolvePractitionerDisplay,
-  toLocalIsoDate,
-} from '../core/clinic/clinicHelpers';
-import { generateCalendarFeedToken } from '../core/clinic/calendarFeed';
-import {
-  buildPatientFieldsFromClinicalNote,
-  clinicalNotePatientName,
-  findPatientForClinicalNote,
-} from '../core/clinical/clinicalRecord';
-import { CLINICAL_TEMPLATES } from '../core/clinical/clinicalTemplates';
 import {
   GoogleCalendarEventItem,
   deleteGoogleCalendarEvent,
@@ -81,11 +44,34 @@ import {
   subscribeGoogleCalendarAuthState,
   upsertAppointmentToGoogleCalendar,
 } from '../core/calendar/googleCalendarClient';
+import { generateCalendarFeedToken } from '../core/clinic/calendarFeed';
+import {
+  ClinicPatientIndexes,
+  DEFAULT_CURRENCY,
+  buildClinicPatientIndexes,
+  calculateTreatmentItemSubtotal,
+  resolvePractitionerDisplay,
+  toLocalIsoDate,
+  downloadBlob,
+} from '../core/clinic/clinicHelpers';
 import {
   canMutateClinicalRecord,
   generateShareInviteToken,
 } from '../core/clinic/referralExport';
 import { ReportTypeId } from '../core/clinic/reportEngine';
+import { calculatePlanPricing } from '../core/clinic/subscriptionPlans';
+import {
+  buildPatientFieldsFromClinicalNote,
+  clinicalNotePatientName,
+  findPatientForClinicalNote,
+} from '../core/clinical/clinicalRecord';
+import { CLINICAL_TEMPLATES } from '../core/clinical/clinicalTemplates';
+import {
+  extractAppointmentFromTranscript,
+  extractPatientFromTranscript,
+  extractProviderFromTranscript,
+} from '../core/clinical/entityExtractor';
+import { exportGlossaryJson, importGlossaryJson } from '../core/export/backup';
 import {
   ModuleUrlQueryState,
   ParsedRouteState,
@@ -99,15 +85,14 @@ import {
   getOrCreateLocalDeviceInfo,
 } from '../core/runtime/deviceIdentity';
 import {
-  getSharedWhisperEngine,
-  ProgressCallbackData,
-  WhisperTranscriptionEngine,
-} from '../core/transcription/engine';
-import { BackgroundChunkTranscriber } from '../core/transcription/backgroundQueue';
-import { pickPendingTranscriptionSession } from '../core/transcription/pendingResume';
-import { checkModelCacheStatus, ModelCacheStatus } from '../core/transcription/modelCache';
+  hasGroqServerStatus,
+  isGroqServerAvailable,
+  readGroqConfig,
+  refreshGroqServerStatus,
+  writeGroqConfig,
+} from '../core/transcription/groq/groqConfig';
+import { formatQuotaDuration, getGroqQuotaSnapshot } from '../core/transcription/groq/groqQuota';
 import { PipelineProgress, TranscriptionPipeline } from '../core/transcription/pipeline';
-import { getDefaultModelTier, shouldShowDownloadsTab } from '../core/runtime/platform';
 import {
   ActivityActionType,
   ActivityEntityType,
@@ -139,27 +124,29 @@ import {
   Profile,
   Provider,
   ProviderDraftInput,
+  RecordingQuotaStatus,
+  ReferralCommission,
   Session,
   SubscriptionBillingCycle,
   SubscriptionTransferRequest,
   TranscriptSegment,
   TranscriptionMode,
+  TreatmentCatalogDraftInput,
+  TreatmentCatalogItem,
   TreatmentPlan,
   TreatmentPlanDraftInput,
   Workspace,
   WorkspaceSubscription,
 } from '../core/types';
-import { calculatePlanPricing } from '../core/clinic/subscriptionPlans';
 import { wakeLockManager } from '../core/utils/wakeLockManager';
 
-// Global singletons for repositories (structured EMR data -> Supabase when configured; audio & local imaging -> IndexedDB)
+// Global singletons for repositories (Cloudflare Workers + D1 multi-tenant backend; MemoryAudioStore for live 16kHz PCM capture)
 export const sessionRepo = sharedSessionRepo;
 export const transcriptRepo = sharedTranscriptRepo;
 export const audioStore = sharedAudioStore;
 export const patientFileStore = sharedPatientFileStore;
 export const glossaryRepo = sharedGlossaryRepo;
 export const settingsRepo = sharedSettingsRepo;
-const authProvider = sharedAuthProvider;
 export const patientRepo = sharedPatientRepo;
 export const providerRepo = sharedProviderRepo;
 export const appointmentRepo = sharedAppointmentRepo;
@@ -169,85 +156,11 @@ export const evolutionRepo = sharedEvolutionRepo;
 export const odontogramRepo = sharedOdontogramRepo;
 export const periodontogramRepo = sharedPeriodontogramRepo;
 export const treatmentPlanRepo = sharedTreatmentPlanRepo;
+export const treatmentCatalogRepo = sharedTreatmentCatalogRepo;
 export const financialTxRepo = sharedFinancialTxRepo;
 export const labOrderRepo = sharedLabOrderRepo;
+export const commissionRepo = sharedCommissionRepo;
 const patientShareRepo = sharedPatientShareRepo;
-
-let sharedRealtimeChannel:
-  | ReturnType<NonNullable<ReturnType<typeof getSupabaseClient>>['channel']>
-  | null = null;
-let realtimeRefreshTimer: ReturnType<typeof setTimeout> | null = null;
-
-function teardownSharedRealtime() {
-  if (realtimeRefreshTimer) {
-    clearTimeout(realtimeRefreshTimer);
-    realtimeRefreshTimer = null;
-  }
-  const client = getSupabaseClient();
-  if (sharedRealtimeChannel && client) {
-    void client.removeChannel(sharedRealtimeChannel);
-  }
-  sharedRealtimeChannel = null;
-}
-
-function setupSharedRealtime(onRefresh: () => void) {
-  const client = getSupabaseClient();
-  if (!client || !isSupabaseConfigured() || isTestAuthActive()) return;
-  teardownSharedRealtime();
-  const scheduleRefresh = () => {
-    if (realtimeRefreshTimer) clearTimeout(realtimeRefreshTimer);
-    realtimeRefreshTimer = setTimeout(() => {
-      onRefresh();
-    }, 350);
-  };
-  sharedRealtimeChannel = client
-    .channel('odontohelper-shared-clinical-sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'patients' }, scheduleRefresh)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'clinical_evolutions' },
-      scheduleRefresh
-    )
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'odontograms' }, scheduleRefresh)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'periodontograms' },
-      scheduleRefresh
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'patient_files' },
-      scheduleRefresh
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'patient_shares' },
-      scheduleRefresh
-    )
-    .subscribe();
-}
-
-export const backgroundChunkTranscriber = new BackgroundChunkTranscriber({
-  getEngine: () => getSharedWhisperEngine(),
-  getSettings: () => useAppStore.getState().settings,
-  getCurrentSessionId: () => useAppStore.getState().currentSessionId,
-  transcriptRepo,
-  glossaryRepo,
-  isModelCached: async (tier) => {
-    const resolvedKey = tier === 'max' ? 'max' : 'balanced';
-    const cachedInStore = useAppStore.getState().modelCacheStatuses[resolvedKey];
-    if (cachedInStore) return cachedInStore.isCached;
-    const status = await checkModelCacheStatus(resolvedKey);
-    return status.isCached;
-  },
-  onSegmentAdded: (sessionId, segment) => {
-    if (useAppStore.getState().currentSessionId === sessionId) {
-      useAppStore.setState((state) => ({
-        activeTranscript: [...state.activeTranscript, segment].sort((a, b) => a.start - b.start),
-      }));
-    }
-  },
-});
 
 export type AppView = RoutableAppView;
 
@@ -262,19 +175,138 @@ const EMPTY_PATIENT_INDEXES: ClinicPatientIndexes = {
   appointmentsByPatientName: new Map(),
 };
 
+function withPatientIndexes(
+  s: AppState,
+  patch: Partial<AppState>
+): Partial<AppState> {
+  return {
+    ...patch,
+    patientIndexes: buildClinicPatientIndexes({
+      patients: patch.patients ?? s.patients,
+      transactions: patch.financialTransactions ?? s.financialTransactions,
+      labOrders: patch.labOrders ?? s.labOrders,
+      treatmentPlans: patch.treatmentPlans ?? s.treatmentPlans,
+      appointments: patch.appointments ?? s.appointments,
+    }),
+  };
+}
+
+let lastReportedRecordingSec = 0;
+let quotaAutoStopInProgress = false;
+
+async function flushPendingRecordingQuota(
+  currentSec: number,
+  get: () => AppState,
+  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
+): Promise<void> {
+  const quota = get().recordingQuota;
+  if (!quota?.dailyLimitSec) return;
+  const delta = Math.max(0, Math.round(currentSec) - lastReportedRecordingSec);
+  if (delta <= 0) return;
+  lastReportedRecordingSec = Math.round(currentSec);
+  try {
+    const res = await consumeRecordingQuotaApi(delta);
+    if (res?.recordingQuota) {
+      set({ recordingQuota: res.recordingQuota });
+    }
+  } catch {
+    // Ignore transient network errors; next sync reconciles.
+  }
+}
+
+function attachRecordingCallbacks(
+  controller: RecordingController,
+  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
+  get: () => AppState,
+  initialReportedSec = 0
+): void {
+  lastReportedRecordingSec = Math.max(0, Math.round(initialReportedSec));
+  quotaAutoStopInProgress = false;
+
+  controller.setCallbacks({
+    onTimeUpdate: (sec) => {
+      set({ recordingDurationSec: sec });
+      const quota = get().recordingQuota;
+      if (!quota?.dailyLimitSec) return;
+
+      const unreported = Math.max(0, sec - lastReportedRecordingSec);
+      const projectedUsed = quota.usedSecondsToday + unreported;
+      if (projectedUsed >= quota.dailyLimitSec && !quotaAutoStopInProgress) {
+        quotaAutoStopInProgress = true;
+        if (unreported > 0) {
+          lastReportedRecordingSec = sec;
+          void consumeRecordingQuotaApi(unreported)
+            .then((res) => {
+              if (res?.recordingQuota) set({ recordingQuota: res.recordingQuota });
+            })
+            .catch(() => {});
+        }
+        set({
+          recordingQuota: {
+            ...quota,
+            usedSecondsToday: quota.dailyLimitSec,
+            remainingSecondsToday: 0,
+            blocked: true,
+          },
+        });
+        get().showToast(
+          'Alcanzaste tu límite diario de 1 hora (60 min) de grabación del mes gratis promocional.',
+          'warning'
+        );
+        void get().stopRecording();
+        return;
+      }
+
+      if (unreported >= 10) {
+        lastReportedRecordingSec = sec;
+        void consumeRecordingQuotaApi(unreported)
+          .then((res) => {
+            if (!res?.recordingQuota) return;
+            set({ recordingQuota: res.recordingQuota });
+            if ((res.limitExceeded || res.recordingQuota.blocked) && !quotaAutoStopInProgress) {
+              quotaAutoStopInProgress = true;
+              get().showToast(
+                'Alcanzaste tu límite diario de 1 hora (60 min) de grabación del mes gratis promocional.',
+                'warning'
+              );
+              void get().stopRecording();
+            }
+          })
+          .catch(() => {});
+      }
+    },
+    onVuUpdate: (vu) => set({ vu }),
+    onChunkSaved: (lastSavedAt) => set({ lastSavedAt }),
+    onSilenceWarning: (silent) => set({ silenceWarning: silent }),
+    onTrackEnded: (reason) => {
+      set({ trackDisconnectedWarning: reason });
+      get().showToast(reason, 'warning');
+    },
+    onWakeLockChange: (active) => set({ wakeLockActive: active }),
+    onError: (err) => {
+      get().showToast(err.message || 'Error en la grabación', 'warning');
+    },
+  });
+}
+
+function resolveDefaultActiveProfessionalId(
+  professionals: ClinicProfessional[]
+): string | null {
+  return (
+    professionals.find((p) => p.role === 'owner' && p.active)?.id ||
+    professionals.find((p) => p.active)?.id ||
+    professionals[0]?.id ||
+    null
+  );
+}
+
 /**
- * ¿Hay que pedir el aviso de privacidad antes de usar la nube?
- * Solo si la nube está activa, el servidor puede transcribir y todavía no se
- * aceptó el aviso. Con la nube sin configurar la app graba en local y no hace
- * falta interrumpir al profesional.
+ * Solicita el aviso de privacidad de Groq antes de grabar/importar si la nube está activa
+ * y el profesional aún no aceptó el consentimiento.
  */
 function requiresCloudConsent(): boolean {
   const config = readGroqConfig({ force: true });
   if (!config.enabled || config.consentAccepted) return false;
-  // Si ya sabemos que el servidor no puede transcribir, la grabación será
-  // local y no hace falta interrumpir. Si el estado todavía es desconocido
-  // (chequeo inicial en curso), mostramos el aviso igual: si no, el
-  // profesional graba sin aceptar y la transcripción termina en local.
   if (hasGroqServerStatus() && !isGroqServerAvailable()) return false;
   return true;
 }
@@ -294,10 +326,6 @@ export interface StartRecordingOptions {
   intakeTarget?: 'consultation' | 'patient' | 'provider';
 }
 
-/**
- * Grabación que quedó esperando que el profesional acepte (o rechace) el
- * aviso de privacidad de la nube. Mientras esté pendiente no se toca el audio.
- */
 export type PendingCloudConsent =
   | {
       kind: 'start-recording';
@@ -314,6 +342,15 @@ export type PendingCloudConsent =
       file: File;
       reference: string;
     };
+
+export interface ConfirmDialogConfig {
+  title: string;
+  description: string;
+  confirmText?: string;
+  cancelText?: string;
+  isDestructive?: boolean;
+  onConfirm: () => void;
+}
 
 interface AppState {
   currentView: AppView;
@@ -337,7 +374,9 @@ interface AppState {
   odontograms: OdontogramRecord[];
   periodontograms: PeriodontogramRecord[];
   treatmentPlans: TreatmentPlan[];
+  treatmentCatalog: TreatmentCatalogItem[];
   financialTransactions: FinancialTransaction[];
+  referralCommissions: ReferralCommission[];
   labOrders: LabOrder[];
   patientFiles: PatientFileAttachment[];
   patientFilesLoading: boolean;
@@ -364,15 +403,12 @@ interface AppState {
   trackDisconnectedWarning: string | null;
   wakeLockActive: boolean;
 
-  // Transcription & Model Cache State
+  // Groq Cloud Transcription State
   transcriptionPipeline: TranscriptionPipeline | null;
   transcribingSessionId: string | null;
   transcriptionProgress: PipelineProgress | null;
   transcriptionFallbackNotice: string | null;
   autoResumeSuppressed: boolean;
-  modelCacheStatuses: Record<'balanced' | 'max', ModelCacheStatus | null>;
-  downloadingModelTier: 'balanced' | 'max' | null;
-  modelDownloadProgress: number;
 
   // Auth & Agenda Navigation State
   authRequired: boolean;
@@ -390,8 +426,9 @@ interface AppState {
   googleCalendarLoading: boolean;
   googleCalendarSyncing: boolean;
 
-  // Subscription, 7-Day Trial & Bank Transfers
+  // Subscription, Founding Promo Quota & Bank Transfers
   workspaceSubscription: WorkspaceSubscription | null;
+  recordingQuota: RecordingQuotaStatus | null;
   transferRequests: SubscriptionTransferRequest[];
   isTransferModalOpen: boolean;
   transferModalTier: PaidSubscriptionPlanTier;
@@ -408,10 +445,9 @@ interface AppState {
   unclosedSession: Session | null;
   showOnboarding: boolean;
   toastMessage: { text: string; type: 'info' | 'success' | 'warning' } | null;
-  /** Grabación en espera de aceptar el aviso de privacidad de la nube. */
   pendingCloudConsent: PendingCloudConsent | null;
 
-  // Storage & Local Audio Availability
+  // Memory Audio Availability
   storageUsage: { usedBytes: number; quotaBytes: number };
   localAudioAvailability: Record<string, boolean>;
 
@@ -421,7 +457,7 @@ interface AppState {
 
   // Actions
   init: () => Promise<void>;
-  signOutSupabase: () => Promise<void>;
+  signOutCloudflare: () => Promise<void>;
   requestMicrophonePermission: () => Promise<boolean>;
   setAgendaDate: (date: string | null) => void;
   setReportType: (reportType: ReportTypeId) => void;
@@ -445,15 +481,12 @@ interface AppState {
     consentGiven?: boolean,
     options?: StartRecordingOptions
   ) => Promise<void>;
-  /** Interno: inicia la grabación sin volver a pedir el consentimiento. */
   startRecordingNow: (
     reference?: string,
     consentGiven?: boolean,
     options?: StartRecordingOptions
   ) => Promise<void>;
-  /** Acepta o rechaza el aviso de privacidad y retoma la grabación pendiente. */
   resolveCloudConsent: (accepted: boolean) => Promise<void>;
-  /** Cancela la grabación pendiente sin iniciar audio. */
   cancelCloudConsent: () => void;
   startIntakeRecording: (target: 'patient' | 'provider') => Promise<void>;
   applyTranscriptToIntake: (
@@ -463,7 +496,6 @@ interface AppState {
   ) => void;
   clearVoiceIntakeDraft: () => void;
   appendRecordingToSession: (sessionId: string) => Promise<void>;
-  /** Interno: anexa audio sin volver a pedir el consentimiento. */
   appendRecordingToSessionNow: (sessionId: string) => Promise<void>;
   pauseRecording: () => void;
   resumeRecording: () => void;
@@ -496,10 +528,7 @@ interface AppState {
   addGlossaryEntry: (incorrect: string, correct: string) => Promise<void>;
   removeGlossaryEntry: (id: string) => Promise<void>;
   importAudioFile: (file: File, reference?: string) => Promise<void>;
-  /** Interno: importa audio sin volver a pedir el consentimiento. */
   importAudioFileNow: (file: File, reference?: string) => Promise<void>;
-  refreshModelCacheStatuses: () => Promise<void>;
-  downloadModelForOffline: (tier: 'balanced' | 'max') => Promise<void>;
   exportGlossaryBackup: () => string;
   importGlossaryBackup: (jsonText: string) => Promise<void>;
   showToast: (text: string, type?: 'info' | 'success' | 'warning') => void;
@@ -585,6 +614,18 @@ interface AppState {
   deleteTreatmentPlan: (id: string) => Promise<void>;
   toggleTreatmentItemCompleted: (planId: string, itemId: string) => Promise<void>;
 
+  createTreatmentCatalogItem: (
+    input: TreatmentCatalogDraftInput
+  ) => Promise<TreatmentCatalogItem | null>;
+  updateTreatmentCatalogItem: (
+    id: string,
+    patch: Partial<TreatmentCatalogDraftInput>
+  ) => Promise<void>;
+  deleteTreatmentCatalogItem: (id: string) => Promise<void>;
+
+  syncRecordingQuota: () => Promise<RecordingQuotaStatus | null>;
+  isRecordingQuotaBlocked: () => boolean;
+
   createFinancialTransaction: (
     input: FinancialTransactionDraftInput
   ) => Promise<FinancialTransaction | null>;
@@ -623,15 +664,6 @@ interface AppState {
   closeConfirm: () => void;
 }
 
-export interface ConfirmDialogConfig {
-  title: string;
-  description: string;
-  confirmText?: string;
-  cancelText?: string;
-  isDestructive?: boolean;
-  onConfirm: () => void;
-}
-
 export const useAppStore = create<AppState>((set, get) => ({
   currentView: 'home',
   currentSessionId: null,
@@ -653,7 +685,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   odontograms: [],
   periodontograms: [],
   treatmentPlans: [],
+  treatmentCatalog: [],
   financialTransactions: [],
+  referralCommissions: [],
   labOrders: [],
   patientFiles: [],
   patientFilesLoading: false,
@@ -684,9 +718,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   transcriptionProgress: null,
   transcriptionFallbackNotice: null,
   autoResumeSuppressed: false,
-  modelCacheStatuses: { balanced: null, max: null },
-  downloadingModelTier: null,
-  modelDownloadProgress: 0,
 
   authRequired: false,
   authEmail: null,
@@ -703,6 +734,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   googleCalendarSyncing: false,
 
   workspaceSubscription: null,
+  recordingQuota: null,
   transferRequests: [],
   isTransferModalOpen: false,
   transferModalTier: 'base',
@@ -728,13 +760,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   init: async () => {
     try {
       applyThemeClass('light');
-      // Consulta en segundo plano si el despliegue tiene GROQ_API_KEY. No
-      // bloquea el arranque: si tarda, el motor local sigue disponible.
       void refreshGroqServerStatus();
-      let visitedLoginRoute = false;
+
       if (typeof window !== 'undefined') {
         const parsed = parseAppLocation(window.location.pathname, window.location.search);
-        visitedLoginRoute = parsed.isLoginRoute;
         if (parsed.isLoginRoute) {
           if (parsed.nextPath) {
             set({ postLoginRedirect: parsed.nextPath });
@@ -744,123 +773,97 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
       }
 
-      let resolvedAuthUserId: string | null = 'local_practitioner';
-      const testSession = getTestAuthSession();
-      const trialSession = getLocalTrialSession();
-      if (testSession) {
-        resolvedAuthUserId = `test_user_${testSession.username}`;
-        set({ authRequired: false, authEmail: testSession.username, authUserId: resolvedAuthUserId });
-        // Sesión invitado de Supabase para poder usar Groq con drtest.
-        void ensureGuestCloudSession();
-      } else if (trialSession) {
-        resolvedAuthUserId = `trial_user_${trialSession.email}`;
-        set({ authRequired: false, authEmail: trialSession.email, authUserId: resolvedAuthUserId });
-        // La prueba local tampoco tiene JWT: misma sesión invitado para la nube.
-        void ensureGuestCloudSession();
-      } else if (isSupabaseConfigured()) {
-        const supabase = getSupabaseClient();
-        if (supabase) {
-          const {
-            data: { session },
-          } = await supabase.auth.getSession();
-          // Las sesiones invitado (signInAnonymously) solo existen para
-          // autenticar el proxy de Groq con la cuenta de prueba local. Nunca
-          // deben abrir un consultorio real de Supabase.
-          if (session && isAnonymousSupabaseUser(session.user)) {
-            await supabase.auth.signOut().catch(() => {});
-          }
-          const realSession =
-            session && !isAnonymousSupabaseUser(session.user) ? session : null;
-          if (!realSession) {
-            const currentPath =
-              typeof window !== 'undefined'
-                ? sanitizeInternalNextPath(`${window.location.pathname}${window.location.search}`)
-                : null;
-            set((s) => ({
-              authRequired: true,
-              authEmail: null,
-              authUserId: null,
-              postLoginRedirect: s.postLoginRedirect || currentPath,
-            }));
-            return;
-          }
-          resolvedAuthUserId = realSession.user.id;
-          set({
-            authRequired: false,
-            authEmail: realSession.user.email || null,
-            authUserId: resolvedAuthUserId,
-          });
-        }
-      } else if (visitedLoginRoute) {
-        // Explicit visit to /login in local mode opens the login screen for testing (drtest / test)
-        set({ authRequired: true, authEmail: null, authUserId: null });
-        return;
-      } else {
-        set({ authUserId: resolvedAuthUserId });
-      }
+      const boot = await fetchCloudflareBootstrap();
+      const ws = boot.workspace;
+      const prof = boot.profile;
+      const sets = boot.settings;
+      const gloss = boot.glossary || [];
 
-      const ws = await authProvider.getCurrentWorkspace();
-      const prof = await authProvider.getCurrentProfile();
-      await glossaryRepo.seedDefaultsIfEmpty(ws.id);
-      const sets = await settingsRepo.get(ws.id);
-      const gloss = await glossaryRepo.getAll(ws.id);
-      const unclosed = await sessionRepo.findUnclosedRecording(ws.id);
-      const storageEst = await audioStore.getStorageEstimate();
+      applyThemeClass(sets?.theme || 'light');
 
-      const seenOnboarding = localStorage.getItem('escriba_onboarding_done');
-      const showOnboarding = !seenOnboarding;
-
-      applyThemeClass(sets.theme || 'light');
-
-      const allUserSessions = await sessionRepo.getAll(ws.id);
+      const allUserSessions = boot.sessions || [];
       const interruptedSession = allUserSessions.find((s) => s.status === 'transcribing');
       if (interruptedSession) {
-        await sessionRepo.update(interruptedSession.id, { status: 'recorded' });
+        await sessionRepo.update(interruptedSession.id, { status: 'recorded' }).catch(() => {});
+        interruptedSession.status = 'recorded';
       }
+      const unclosed = allUserSessions.find((s) => s.status === 'recording' && !s.deletedAt) || null;
 
-      const [workspaceSub, transferReqs] = await Promise.all([
-        sharedSubscriptionRepo.getForWorkspace(ws.id).catch(() => null),
-        sharedSubscriptionRepo.listTransferRequests(ws.id).catch(() => []),
+      const [storageEst, availability] = await Promise.all([
+        audioStore.getStorageEstimate(),
+        audioStore.getAudioAvailabilityMap(allUserSessions.map((s) => s.id)),
       ]);
 
+      const seenOnboarding =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('escriba_onboarding_done') : '1';
+      const showOnboarding = !seenOnboarding;
+
+      const patients = boot.patients || [];
+      const providers = boot.providers || [];
+      const appointments = boot.appointments || [];
+      const activityLogs = boot.activityLog || [];
+      const professionals = boot.professionals || [];
+      const clinicalEvolutions = boot.clinicalEvolutions || [];
+      const odontograms = boot.odontograms || [];
+      const periodontograms = boot.periodontograms || [];
+      const treatmentPlans = boot.treatmentPlans || [];
+      const treatmentCatalog = boot.treatmentCatalog || [];
+      const financialTransactions = boot.financialTransactions || [];
+      const referralCommissions = boot.referralCommissions || [];
+      const labOrders = boot.labOrders || [];
+      const patientShares = boot.patientShares || [];
+
+      const patientIndexes = buildClinicPatientIndexes({
+        patients,
+        transactions: financialTransactions,
+        labOrders,
+        treatmentPlans,
+        appointments,
+      });
+
+      const resolvedActiveId = resolveDefaultActiveProfessionalId(professionals);
+      const selectedPatId = get().selectedPatientId;
+
       set({
+        authRequired: false,
+        authEmail: boot.user.email || boot.user.username || null,
+        authUserId: boot.user.id,
         workspace: ws,
         profile: prof,
         settings: sets,
         glossary: gloss,
-        workspaceSubscription: workspaceSub,
-        transferRequests: transferReqs,
-        unclosedSession: unclosed || null,
+        sessions: allUserSessions,
+        patients,
+        providers,
+        appointments,
+        activityLogs,
+        professionals,
+        activeProfessionalId: resolvedActiveId,
+        clinicalEvolutions,
+        odontograms,
+        periodontograms,
+        treatmentPlans,
+        treatmentCatalog,
+        financialTransactions,
+        referralCommissions,
+        labOrders,
+        patientShares,
+        patientIndexes,
+        workspaceSubscription: boot.subscription,
+        recordingQuota: boot.recordingQuota ?? null,
+        transferRequests: boot.transferRequests || [],
+        unclosedSession: unclosed,
         showOnboarding,
         storageUsage: storageEst,
-        authRequired: false,
+        localAudioAvailability: availability,
+        ...(selectedPatId
+          ? {}
+          : { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }),
       });
 
-      if (typeof window !== 'undefined') {
-        const seedFlagKey = `odontohelper_demo_seeded_${ws.id}`;
-        const seedDateKey = `odontohelper_demo_seed_date_${ws.id}`;
-        const todayStr = toLocalIsoDate();
-        const needsSeedOrRefresh =
-          localStorage.getItem(seedFlagKey) !== '1' ||
-          localStorage.getItem(seedDateKey) !== todayStr;
-        if (needsSeedOrRefresh) {
-          const { seedDemoClinicData } = await import('../core/clinic/mockDataSeeder');
-          await seedDemoClinicData(ws.id, {
-            currency: sets.currency || DEFAULT_CURRENCY,
-            ownerName: prof?.fullName,
-          }).catch(() => false);
-        }
+      if (selectedPatId) {
+        await get().loadPatientFiles(selectedPatId);
       }
-
-      await get().loadSessions();
-      await get().loadEmrData();
-      await get().refreshModelCacheStatuses();
-
-      setupSharedRealtime(() => {
-        if (get().workspace && !get().authRequired) {
-          void get().loadEmrData();
-        }
-      });
 
       const pendingRedirect = get().postLoginRedirect;
       if (pendingRedirect) {
@@ -879,45 +882,32 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({ wakeLockActive: active });
       });
 
-      if (typeof window !== 'undefined') {
-        setTimeout(() => {
-          const activeTier = sets.modelTier || getDefaultModelTier();
-          const resolvedKey = activeTier === 'max' ? 'max' : 'balanced';
-          const isAlreadyCached = get().modelCacheStatuses[resolvedKey]?.isCached;
-          // Only warm up cached models silently on startup so uncached 240-480 MB downloads
-          // never lock the engine queue without visible progress.
-          if (isAlreadyCached) {
-            getSharedWhisperEngine().load(activeTier).catch(() => {});
-          }
-        }, 1500);
-      }
-
-      // Resume any transcription that was pending before a reload or that was
-      // interrupted when the app closed.
       void get().autoResumePendingTranscription();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg === 'AUTH_REQUIRED') {
-        clearTestAuthSession();
-        await clearGuestCloudSession();
-        set({ authRequired: true, authEmail: null });
+      const isAuthError =
+        (err instanceof CloudflareApiError && err.status === 401) ||
+        (err instanceof Error && err.message === 'AUTH_REQUIRED');
+      if (isAuthError) {
+        const currentPath =
+          typeof window !== 'undefined'
+            ? sanitizeInternalNextPath(`${window.location.pathname}${window.location.search}`)
+            : null;
+        set((s) => ({
+          authRequired: true,
+          authEmail: null,
+          authUserId: null,
+          postLoginRedirect: s.postLoginRedirect || currentPath,
+        }));
         return;
       }
+      const msg = err instanceof Error ? err.message : '';
       console.error('Initialization error:', err);
-      get().showToast(
-        msg || 'No se pudo inicializar el espacio de trabajo.',
-        'warning'
-      );
+      get().showToast(msg || 'No se pudo inicializar el espacio de trabajo.', 'warning');
     }
   },
 
-  signOutSupabase: async () => {
-    teardownSharedRealtime();
-    const supabase = getSupabaseClient();
-    if (supabase) {
-      await supabase.auth.signOut();
-    }
-    clearTestAuthSession();
+  signOutCloudflare: async () => {
+    await logoutFromCloudflare();
     set({
       authRequired: true,
       authEmail: null,
@@ -935,7 +925,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       odontograms: [],
       periodontograms: [],
       treatmentPlans: [],
+      treatmentCatalog: [],
       financialTransactions: [],
+      referralCommissions: [],
       labOrders: [],
       patientShares: [],
       shareInvitePreview: null,
@@ -951,6 +943,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeSession: null,
       activeTranscript: [],
       workspaceSubscription: null,
+      recordingQuota: null,
       transferRequests: [],
       isTransferModalOpen: false,
     });
@@ -1070,7 +1063,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : `Tenés cambios sin confirmar en: ${labels.join(', ')}.`;
     get().openConfirm({
       title: 'Tenés cambios sin guardar',
-      description: `${detailText} Tus borradores quedan guardados localmente en este equipo, pero aún no se guardaron en la historia clínica. ¿Querés salir de esta pantalla igual?`,
+      description: `${detailText} Tus borradores quedan guardados en este navegador, pero aún no se guardaron en Cloudflare D1. ¿Querés salir de esta pantalla igual?`,
       confirmText: 'Salir igual',
       cancelText: 'Seguir editando',
       isDestructive: false,
@@ -1091,7 +1084,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? ` (grabado en ${session.recordedDeviceLabel})`
           : '';
         get().showToast(
-          `El audio de esta consulta no está disponible localmente en este dispositivo${origin}.`,
+          `El audio de esta consulta ya no está disponible en memoria en este dispositivo${origin}.`,
           'warning'
         );
         return;
@@ -1102,12 +1095,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         buildRecordingAudioFileName(session?.reference || session?.title, session?.createdAt);
       const fileName = rawName.toLowerCase().endsWith('.wav') ? rawName : `${rawName}.wav`;
       downloadBlob(fileName, blob);
-      await get().logActivity(
-        'exported',
-        'session',
-        `Audio WAV exportado: ${fileName}`,
-        sessionId
-      );
+      await get().logActivity('exported', 'session', `Audio WAV exportado: ${fileName}`, sessionId);
       get().showToast(`Audio exportado (${fileName})`, 'success');
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'No se pudo exportar el audio.';
@@ -1127,7 +1115,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     const session = await sessionRepo.getById(sessionId);
     if (!session) return;
-    get().showToast('La nube del paquete Premium aún no está configurada.', 'info');
+    get().showToast('El almacenamiento R2 para audios del Plan Extra aún no está habilitado.', 'info');
   },
 
   applyParsedRoute: (parsed: ParsedRouteState) => {
@@ -1137,10 +1125,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       return;
     }
-    const safeView: AppView =
-      parsed.currentView === 'downloads' && !shouldShowDownloadsTab()
-        ? 'home'
-        : parsed.currentView;
+    const safeView: AppView = parsed.currentView;
     set({
       currentView: safeView,
       activeReportType: parsed.activeReportType,
@@ -1157,24 +1142,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().loadShareInvitePreview(parsed.shareInviteToken);
     }
     if (safeView === 'detail' && parsed.currentSessionId && get().workspace) {
-      get().loadSessionDetail(parsed.currentSessionId);
+      void get().loadSessionDetail(parsed.currentSessionId);
     }
     if (safeView === 'patients-search' && parsed.selectedPatientId && get().workspace) {
       void get().loadPatientFiles(parsed.selectedPatientId);
     }
     if (safeView === 'home' && get().workspace) {
-      get().loadSessions();
-    }
-    if (safeView === 'settings' && get().workspace) {
-      get().refreshModelCacheStatuses();
+      void get().loadSessions();
     }
   },
 
   setView: (view: AppView, sessionId?: string) => {
-    const safeView: AppView =
-      view === 'downloads' && !shouldShowDownloadsTab() ? 'home' : view;
     set((s) => ({
-      currentView: safeView,
+      currentView: view,
       currentSessionId: sessionId || null,
       editingPatientId: null,
       editingProviderId: null,
@@ -1182,18 +1162,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       shareInvitePreview: null,
       shareInviteError: null,
       moduleQuery: {},
-      ...(safeView !== 'patients-search' && s.selectedPatientSubView !== 'overview'
+      ...(view !== 'patients-search' && s.selectedPatientSubView !== 'overview'
         ? { selectedPatientSubView: 'overview' as PatientSubViewSlug }
         : {}),
     }));
-    if (safeView === 'detail' && sessionId) {
-      get().loadSessionDetail(sessionId);
+    if (view === 'detail' && sessionId) {
+      void get().loadSessionDetail(sessionId);
     }
-    if (safeView === 'home') {
-      get().loadSessions();
-    }
-    if (safeView === 'settings') {
-      get().refreshModelCacheStatuses();
+    if (view === 'home') {
+      void get().loadSessions();
     }
   },
 
@@ -1211,71 +1188,21 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadEmrData: async () => {
     const ws = get().workspace;
     if (!ws) return;
-    const [
-      patients,
-      providers,
-      appointments,
-      activityLogs,
-      professionalsRaw,
-      clinicalEvolutions,
-      odontograms,
-      periodontograms,
-      treatmentPlans,
-      financialTransactions,
-      labOrders,
-      patientShares,
-    ] = await Promise.all([
-      patientRepo.getAll(ws.id),
-      providerRepo.getAll(ws.id),
-      appointmentRepo.getAll(ws.id),
-      activityRepo.getAll(ws.id),
-      professionalRepo.getAll(ws.id),
-      evolutionRepo.getAll(ws.id),
-      odontogramRepo.getAll(ws.id),
-      periodontogramRepo.getAll(ws.id),
-      treatmentPlanRepo.getAll(ws.id),
-      financialTxRepo.getAll(ws.id),
-      labOrderRepo.getAll(ws.id),
-      patientShareRepo.getAllForWorkspace(ws.id).catch(() => [] as PatientShareLink[]),
-    ]);
-
-    let professionals = professionalsRaw;
-    const prof = get().profile;
-    if (professionals.length === 0) {
-      const now = Date.now();
-      const starter: ClinicProfessional = {
-        id: `cprof_owner_${ws.id.slice(0, 12)}`,
-        workspaceId: ws.id,
-        fullName: prof?.fullName || 'Odontólogo Titular',
-        specialty: 'Odontología General',
-        role: 'owner',
-        agendaColor: '#0d9488',
-        canViewFinance: true,
-        active: true,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await professionalRepo.create(starter);
-      professionals = [starter];
-    } else if (prof?.fullName && prof.fullName !== 'Dra. Titular') {
-      const ownerPlaceholder = professionals.find(
-        (p) =>
-          p.role === 'owner' &&
-          (p.fullName === 'Odontólogo Titular' || p.fullName === 'Dra. Titular')
-      );
-      if (ownerPlaceholder) {
-        await professionalRepo.update(ownerPlaceholder.id, { fullName: prof.fullName });
-        professionals = professionals.map((p) =>
-          p.id === ownerPlaceholder.id ? { ...p, fullName: prof.fullName } : p
-        );
-      }
-    }
-
-    const resolvedActiveId =
-      professionals.find((p) => p.role === 'owner' && p.active)?.id ||
-      professionals.find((p) => p.active)?.id ||
-      professionals[0]?.id ||
-      null;
+    const boot = await fetchCloudflareBootstrap();
+    const patients = boot.patients || [];
+    const providers = boot.providers || [];
+    const appointments = boot.appointments || [];
+    const activityLogs = boot.activityLog || [];
+    const professionals = boot.professionals || [];
+    const clinicalEvolutions = boot.clinicalEvolutions || [];
+    const odontograms = boot.odontograms || [];
+    const periodontograms = boot.periodontograms || [];
+    const treatmentPlans = boot.treatmentPlans || [];
+    const treatmentCatalog = boot.treatmentCatalog || [];
+    const financialTransactions = boot.financialTransactions || [];
+    const referralCommissions = boot.referralCommissions || [];
+    const labOrders = boot.labOrders || [];
+    const patientShares = boot.patientShares || [];
 
     const patientIndexes = buildClinicPatientIndexes({
       patients,
@@ -1293,16 +1220,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       appointments,
       activityLogs,
       professionals,
-      activeProfessionalId: resolvedActiveId,
+      activeProfessionalId: resolveDefaultActiveProfessionalId(professionals),
       clinicalEvolutions,
       odontograms,
       periodontograms,
       treatmentPlans,
+      treatmentCatalog,
       financialTransactions,
+      referralCommissions,
       labOrders,
       patientShares,
       patientIndexes,
-      ...(selectedPatId ? {} : { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }),
+      workspaceSubscription: boot.subscription,
+      recordingQuota: boot.recordingQuota ?? get().recordingQuota,
+      transferRequests: boot.transferRequests || [],
+      ...(selectedPatId
+        ? {}
+        : { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }),
     });
 
     if (selectedPatId) {
@@ -1329,7 +1263,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const msg =
         err instanceof Error
           ? err.message
-          : 'Los archivos clínicos y radiografías requieren almacenamiento en la nube.';
+          : 'No se pudieron cargar los archivos clínicos desde Cloudflare.';
       set({
         patientFiles: [],
         patientFilesCloudError: msg,
@@ -1357,11 +1291,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   startRecording: async (reference = '', consentGiven = true, options = {}) => {
-    // La nube activada exige el aviso de privacidad. Lo pedimos acá, en el
-    // único punto por el que pasan todas las formas de iniciar una grabación
-    // (Home, dictado rápido, agenda, ficha del paciente, intake por voz).
-    // Solo interrumpimos si el servidor realmente puede transcribir en la nube:
-    // si no está configurado, la grabación local no necesita este aviso.
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
+        'warning'
+      );
+      return;
+    }
+
     if (requiresCloudConsent()) {
       set({
         pendingCloudConsent: {
@@ -1381,9 +1318,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     const ws = get().workspace;
     if (!ws) return;
 
-    // A new recording re-enables automatic resumption for future pending sessions.
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
+        'warning'
+      );
+      return;
+    }
+
     set({ autoResumeSuppressed: false });
-    backgroundChunkTranscriber.resetSessionContext();
     const isQuick = Boolean(options.isQuickDictation);
     const intakeTarget = options.intakeTarget || 'consultation';
     const now = new Date();
@@ -1433,29 +1376,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
 
     const controller = new RecordingController(sessionRepo, audioStore);
-
-    controller.setCallbacks({
-      onTimeUpdate: (sec) => set({ recordingDurationSec: sec }),
-      onVuUpdate: (vu) => set({ vu }),
-      onChunkSaved: (lastSavedAt, _totalChunks, chunk) => {
-        set({ lastSavedAt });
-        const settings = get().settings;
-        // Con Groq activo no conviene pre-transcribir localmente: gastaría CPU y
-        // luego la nube reemplazaría esos fragmentos igual.
-        if ((settings?.progressiveTranscription ?? true) && chunk && !isGroqReady()) {
-          backgroundChunkTranscriber.enqueue(chunk, chunk.sessionId, ws.id);
-        }
-      },
-      onSilenceWarning: (silent) => set({ silenceWarning: silent }),
-      onTrackEnded: (reason) => {
-        set({ trackDisconnectedWarning: reason });
-        get().showToast(reason, 'warning');
-      },
-      onWakeLockChange: (active) => set({ wakeLockActive: active }),
-      onError: (err) => {
-        get().showToast(err.message || 'Error en la grabación', 'warning');
-      },
-    });
+    attachRecordingCallbacks(controller, set, get, 0);
 
     const settings = get().settings;
     try {
@@ -1496,7 +1417,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const msg = err instanceof Error ? err.message : '';
       console.error('Failed to start recording:', err);
       get().showToast(
-        msg || 'No se pudo acceder al micrófono. Por favor verifica los permisos en tu navegador.',
+        msg || 'No se pudo acceder al micrófono. Por favor verificá los permisos en tu navegador.',
         'warning'
       );
     }
@@ -1505,17 +1426,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   resolveCloudConsent: async (accepted: boolean) => {
     const pending = get().pendingCloudConsent;
     if (!pending) return;
-    // Limpiamos primero para que un doble clic no inicie dos grabaciones.
     set({ pendingCloudConsent: null });
 
     if (accepted) {
-      writeGroqConfig({ consentAccepted: true });
+      writeGroqConfig({ consentAccepted: true, enabled: true });
     } else {
-      // Si rechaza la nube, la desactivamos para no interrumpir en cada
-      // grabación. Puede reactivarla y aceptar el aviso desde Configuración.
       writeGroqConfig({ enabled: false });
       get().showToast(
-        'La transcripción en la nube quedó desactivada. Podés reactivarla en Configuración.',
+        'Groq quedó desactivado. El audio se grabará en memoria para exportar en .wav; podés activar Groq desde Configuración.',
         'info'
       );
     }
@@ -1534,9 +1452,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   startIntakeRecording: async (target: 'patient' | 'provider') => {
-    // startRecordingNow toma el target desde las opciones y recién ahí marca
-    // la grabación como intake; no lo adelantamos para no dejarlo “colgado”
-    // si el profesional cancela el aviso de privacidad.
     await get().startRecording('', true, {
       isQuickDictation: true,
       intakeTarget: target,
@@ -1590,6 +1505,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   appendRecordingToSession: async (sessionId: string) => {
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
+        'warning'
+      );
+      return;
+    }
+
     if (requiresCloudConsent()) {
       set({ pendingCloudConsent: { kind: 'append-recording', sessionId } });
       return;
@@ -1601,6 +1524,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   appendRecordingToSessionNow: async (sessionId: string) => {
     const ws = get().workspace;
     if (!ws) return;
+
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
+        'warning'
+      );
+      return;
+    }
 
     const existingSession = await sessionRepo.getById(sessionId);
     if (!existingSession || existingSession.audioDeleted) {
@@ -1618,31 +1549,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       0
     );
 
-    backgroundChunkTranscriber.resetSessionContext();
     const controller = new RecordingController(sessionRepo, audioStore);
-
-    controller.setCallbacks({
-      onTimeUpdate: (sec) => set({ recordingDurationSec: sec }),
-      onVuUpdate: (vu) => set({ vu }),
-      onChunkSaved: (lastSavedAt, _totalChunks, chunk) => {
-        set({ lastSavedAt });
-        const settings = get().settings;
-        // Con Groq activo no conviene pre-transcribir localmente: gastaría CPU y
-        // luego la nube reemplazaría esos fragmentos igual.
-        if ((settings?.progressiveTranscription ?? true) && chunk && !isGroqReady()) {
-          backgroundChunkTranscriber.enqueue(chunk, chunk.sessionId, ws.id);
-        }
-      },
-      onSilenceWarning: (silent) => set({ silenceWarning: silent }),
-      onTrackEnded: (reason) => {
-        set({ trackDisconnectedWarning: reason });
-        get().showToast(reason, 'warning');
-      },
-      onWakeLockChange: (active) => set({ wakeLockActive: active }),
-      onError: (err) => {
-        get().showToast(err.message || 'Error en la grabación', 'warning');
-      },
-    });
+    attachRecordingCallbacks(controller, set, get, initialOffsetSec);
 
     const settings = get().settings;
     try {
@@ -1671,10 +1579,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : '';
-      get().showToast(
-        msg || 'No se pudo acceder al micrófono para anexar audio.',
-        'warning'
-      );
+      get().showToast(msg || 'No se pudo acceder al micrófono para anexar audio.', 'warning');
     }
   },
 
@@ -1699,7 +1604,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const ws = get().workspace;
     if (!controller || !ws || get().pendingNextPatientModal) return;
 
-    backgroundChunkTranscriber.resetSessionContext();
     const nextIndex = get().dayPatientIndex + 1;
     const now = new Date();
     const timeStr = now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
@@ -1725,6 +1629,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
 
     try {
+      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
+      lastReportedRecordingSec = 0;
       await controller.switchNextPatient(newSession, { startPaused: true });
 
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
@@ -1792,6 +1698,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const controller = get().recordingController;
 
     if (controller) {
+      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
+      lastReportedRecordingSec = 0;
+      quotaAutoStopInProgress = false;
       const finishedSession = await controller.stopRecording();
       set({
         isRecording: false,
@@ -1806,9 +1715,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().loadSessions();
       get().setView('detail', finishedSession.id);
 
-      // Always resume the just-finished session once recording stopped, regardless
-      // of the legacy `autoTranscribeOnStop` setting.
-      void get().autoResumePendingTranscription(finishedSession.id);
+      const groqCfg = readGroqConfig({ force: true });
+      if (groqCfg.enabled && groqCfg.consentAccepted) {
+        void get().autoResumePendingTranscription(finishedSession.id);
+      }
     }
   },
 
@@ -1817,8 +1727,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     const appendingId = get().appendingToSessionId;
     const intakeTarget = get().activeIntakeRecordingTarget;
     if (controller) {
+      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
+      lastReportedRecordingSec = 0;
+      quotaAutoStopInProgress = false;
       if (appendingId) {
-        // When discarding an appended recording, finalize existing session safely without deleting original audio
         await controller.stopRecording();
         set({
           isRecording: false,
@@ -1884,19 +1796,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     const ws = get().workspace;
     if (!ws) return;
 
-    // Any explicit start (manual resume or automatic) cancels a previous user stop.
     if (get().autoResumeSuppressed) {
       set({ autoResumeSuppressed: false });
     }
 
-    // Prevent concurrent pipeline collision if a transcription is already running
     if (get().transcribingSessionId) {
       get().showToast('Ya hay una transcripción en curso.', 'info');
       return;
     }
-
-    // Prioritize foreground transcription: clear pending background queue items across sessions
-    backgroundChunkTranscriber.clearAllPending();
 
     const pipeline = new TranscriptionPipeline(
       sessionRepo,
@@ -1905,31 +1812,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       glossaryRepo,
       settingsRepo,
       {
-        onCorruptionFallback: (reason) => {
-          const detail = (reason || 'el acelerador WebGPU no respondió a tiempo').trim();
-          const normalized = `${detail.charAt(0).toLowerCase()}${detail.slice(1)}`;
-          const withPeriod = normalized.endsWith('.') ? normalized : `${normalized}.`;
-          set({
-            transcriptionFallbackNotice: `Se cambió automáticamente a CPU (WASM): ${withPeriod} La transcripción continúa con normalidad.`,
-          });
-        },
-        onCloudFallback: (reason) => {
-          const detail = (reason || 'la nube no respondió').trim();
-          const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
-          const message = `La nube no pudo completar la transcripción: ${withPeriod} Se usará el motor local para continuar.`;
-          set({ transcriptionFallbackNotice: message });
-          get().showToast(message, 'warning');
-        },
         onCloudUnavailable: (reason) => {
-          const detail = (reason || 'la nube no está disponible').trim();
+          const detail = (reason || 'el servicio de Groq no está disponible').trim();
           const withPeriod = detail.endsWith('.') ? detail : `${detail}.`;
           set({
-            transcriptionFallbackNotice: `La nube está activada pero no está lista: ${withPeriod} Se usará el motor local mientras tanto.`,
+            transcriptionFallbackNotice: `No se pudo iniciar la transcripción con Groq: ${withPeriod}`,
           });
         },
         onCloudTooShort: (message) => {
           set({
-            transcriptionFallbackNotice: `${message} No se gastó cupo de la nube.`,
+            transcriptionFallbackNotice: `${message} No se gastó cupo de Groq.`,
           });
         },
       }
@@ -1946,22 +1838,14 @@ export const useAppStore = create<AppState>((set, get) => ({
         currentSegment: 0,
         totalSegments: 1,
         estimatedRemainingSec: 0,
-        statusText: 'Sincronizando cola y preparando motor...',
+        statusText: 'Preparando audio para Groq...',
+        activeBackend: 'groq',
       },
     });
 
     const wakeLockReason = `transcription_${sessionId}_${Date.now()}`;
     await wakeLockManager.acquire(wakeLockReason);
     try {
-      await backgroundChunkTranscriber.waitForIdle({
-        maxWaitMs: 3500,
-        shouldAbort: () => get().transcriptionPipeline !== pipeline,
-      });
-
-      if (get().transcriptionPipeline !== pipeline) {
-        return;
-      }
-
       const segments = await pipeline.run(
         sessionId,
         ws.id,
@@ -1986,7 +1870,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         }
       );
 
-      // A newer pipeline took over while this one was running: let it own the state.
       if (get().transcriptionPipeline !== pipeline) {
         return;
       }
@@ -2003,11 +1886,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         await get().loadSessionDetail(sessionId);
       }
       await get().loadSessions();
-      await get().refreshModelCacheStatuses();
       await get().logActivity(
         'transcribed',
         'session',
-        `Transcripción completada (${segments.length} fragmentos)`,
+        `Transcripción completada con Groq (${segments.length} fragmentos)`,
         sessionId
       );
 
@@ -2025,12 +1907,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       } else {
         set({ activeIntakeRecordingTarget: null });
         const runInfo = pipeline.getLastRunInfo();
-        if (runInfo?.engine === 'groq') {
+        if (runInfo) {
           const quotaSnapshot = getGroqQuotaSnapshot(
             runInfo.cloudModel || 'whisper-large-v3-turbo'
           );
           get().showToast(
-            `Transcrito en la nube (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
+            `Transcrito con Groq (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
               quotaSnapshot.remainingSecondsToday
             )} gratis hoy.`,
             'success'
@@ -2043,7 +1925,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const msg = err instanceof Error ? err.message : 'Error en la transcripción';
       console.error('Transcription error:', err);
 
-      // Ignore failures from a pipeline that was already superseded by a newer one.
       if (get().transcriptionPipeline === pipeline) {
         set({
           transcribingSessionId: null,
@@ -2051,7 +1932,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           transcriptionPipeline: null,
         });
         if (!msg.includes('cancelada')) {
-          await sessionRepo.update(sessionId, { status: 'error', error: msg });
+          await sessionRepo.update(sessionId, { status: 'error', error: msg }).catch(() => {});
         }
         if (get().currentSessionId === sessionId) {
           await get().loadSessionDetail(sessionId);
@@ -2063,29 +1944,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       await wakeLockManager.release(wakeLockReason);
     }
 
-    // Continue with the next pending session, if any, so pending audio is never
-    // left waiting for a manual click. Runs after the wake lock release so the
-    // next transcription acquires it cleanly.
     void get().autoResumePendingTranscription();
   },
 
   cancelTranscription: () => {
     const pipeline = get().transcriptionPipeline;
     const sessionId = get().transcribingSessionId;
-    backgroundChunkTranscriber.clearAllPending();
 
     if (pipeline || sessionId) {
-      // The user explicitly stopped transcription: do not immediately restart it.
-      // Starting a new recording or pressing resume clears this guard.
       set({ autoResumeSuppressed: true });
     }
 
     if (pipeline) {
       pipeline.cancel();
-      const engine = getSharedWhisperEngine();
-      if (engine instanceof WhisperTranscriptionEngine && engine.isLoadInProgress()) {
-        engine.abortLoad();
-      }
       set({
         transcribingSessionId: null,
         transcriptionProgress: null,
@@ -2105,12 +1976,21 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (state.transcribingSessionId) return;
     if (state.autoResumeSuppressed) return;
 
-    const nextSession = pickPendingTranscriptionSession(state.sessions, {
-      preferredSessionId,
-      localAudioAvailability: state.localAudioAvailability,
-    });
-    if (!nextSession) return;
+    const groqCfg = readGroqConfig({ force: true });
+    if (!groqCfg.enabled || !groqCfg.consentAccepted) return;
 
+    const isEligible = (s: Session) =>
+      !s.deletedAt &&
+      !s.audioDeleted &&
+      (s.status === 'recorded' || s.status === 'transcribing') &&
+      state.localAudioAvailability[s.id] === true;
+
+    const nextSession =
+      (preferredSessionId
+        ? state.sessions.find((s) => s.id === preferredSessionId && isEligible(s))
+        : undefined) || state.sessions.find(isEligible);
+
+    if (!nextSession) return;
     await get().startTranscription(nextSession.id);
   },
 
@@ -2188,7 +2068,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     await get().loadSessions();
 
-    // Register the encounter in the patient's chronological history.
     if (linkedPatientId) {
       const templateLabel =
         CLINICAL_TEMPLATES.find((t) => t.id === savedNote.templateId)?.label ||
@@ -2198,15 +2077,16 @@ export const useAppStore = create<AppState>((set, get) => ({
           .trim()
           .split(/[\n.]/)[0]
           .slice(0, 120) || templateLabel;
-      const description = [
-        savedNote.diagnosis ? `Diagnóstico: ${savedNote.diagnosis}` : '',
-        savedNote.findings ? `Hallazgos: ${savedNote.findings}` : '',
-        savedNote.procedure ? `Procedimiento: ${savedNote.procedure}` : '',
-        savedNote.indications ? `Indicaciones: ${savedNote.indications}` : '',
-        savedNote.nextVisit ? `Próximo control: ${savedNote.nextVisit}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n') || 'Ficha clínica registrada.';
+      const description =
+        [
+          savedNote.diagnosis ? `Diagnóstico: ${savedNote.diagnosis}` : '',
+          savedNote.findings ? `Hallazgos: ${savedNote.findings}` : '',
+          savedNote.procedure ? `Procedimiento: ${savedNote.procedure}` : '',
+          savedNote.indications ? `Indicaciones: ${savedNote.indications}` : '',
+          savedNote.nextVisit ? `Próximo control: ${savedNote.nextVisit}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n') || 'Ficha clínica registrada.';
 
       const now = Date.now();
       const evolutionPatch: Partial<ClinicalEvolutionEntry> = {
@@ -2312,39 +2192,35 @@ export const useAppStore = create<AppState>((set, get) => ({
         : {}),
     }));
     await get().loadSessions();
-    get().showToast('Audio eliminado para ahorrar espacio. Transcripción intacta.', 'success');
+    get().showToast('Audio liberado para ahorrar memoria. Transcripción intacta.', 'success');
   },
 
   clearTranscribedAudioAll: async () => {
     const sessions = get().sessions.filter((s) => s.status === 'completed' && !s.audioDeleted);
     const ids = sessions.map((s) => s.id);
     await audioStore.deleteAllTranscribedAudio(ids);
-    if (isSupabaseConfigured()) {
-      await Promise.all(ids.map((id) => sessionRepo.update(id, { audioDeleted: true })));
-    }
+    await Promise.all(ids.map((id) => sessionRepo.update(id, { audioDeleted: true })));
     set((state) => {
       const nextAvail = { ...state.localAudioAvailability };
       for (const id of ids) nextAvail[id] = false;
       return { localAudioAvailability: nextAvail };
     });
     await get().loadSessions();
-    get().showToast(`Audio local de ${ids.length} consultas eliminado.`, 'success');
+    get().showToast(`Audio de ${ids.length} consultas liberado.`, 'success');
   },
 
   clearAllLocalAudio: async () => {
     const sessions = get().sessions;
     await audioStore.clearAll();
     set({ localAudioAvailability: {} });
-    if (isSupabaseConfigured()) {
-      await Promise.all(
-        sessions.filter((s) => !s.audioDeleted).map((s) => sessionRepo.update(s.id, { audioDeleted: true }))
-      );
-      await get().loadSessions();
-      get().showToast('Todos los audios locales fueron eliminados. Tus fichas clínicas en la nube siguen intactas.', 'info');
-      return;
-    }
+    await Promise.all(
+      sessions.filter((s) => !s.audioDeleted).map((s) => sessionRepo.update(s.id, { audioDeleted: true }))
+    );
     await get().loadSessions();
-    get().showToast('Todos los audios locales fueron eliminados. Las notas y fichas clínicas siguen intactas.', 'info');
+    get().showToast(
+      'Todos los audios en memoria fueron eliminados. Tus fichas clínicas en Cloudflare D1 siguen intactas.',
+      'info'
+    );
   },
 
   updateSettings: async (patch: Partial<AppSettings>) => {
@@ -2387,6 +2263,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   importAudioFile: async (file: File, reference = '') => {
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé mañana.',
+        'warning'
+      );
+      return;
+    }
+
     if (requiresCloudConsent()) {
       set({ pendingCloudConsent: { kind: 'import-audio', file, reference } });
       return;
@@ -2398,6 +2282,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   importAudioFileNow: async (file: File, reference = '') => {
     const ws = get().workspace;
     if (!ws) return;
+
+    if (get().isRecordingQuotaBlocked()) {
+      get().showToast(
+        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé mañana.',
+        'warning'
+      );
+      return;
+    }
 
     const sessionId = `session_import_${Date.now()}`;
     const createdAt = Date.now();
@@ -2421,13 +2313,33 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
 
     try {
-      get().showToast('Decodificando y remuestreando audio...', 'info');
+      get().showToast('Decodificando y preparando audio para Groq...', 'info');
       const finished = await RecordingController.importAudioFile(
         file,
         newSession,
         sessionRepo,
         audioStore
       );
+
+      const quota = get().recordingQuota;
+      if (quota?.dailyLimitSec) {
+        const durSec = Math.max(1, Math.round(finished.durationSec || 0));
+        const quotaRes = await consumeRecordingQuotaApi(durSec).catch(() => null);
+        if (quotaRes?.recordingQuota) {
+          set({ recordingQuota: quotaRes.recordingQuota });
+        }
+        if (quotaRes?.limitExceeded) {
+          await sessionRepo.delete(finished.id).catch(() => {});
+          await audioStore.deleteAudio(finished.id).catch(() => {});
+          await get().loadSessions();
+          get().showToast(
+            `El audio supera el cupo diario restante de 1 hora (${Math.ceil(durSec / 60)} min).`,
+            'warning'
+          );
+          return;
+        }
+      }
+
       set((state) => ({
         localAudioAvailability: {
           ...state.localAudioAvailability,
@@ -2445,46 +2357,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  refreshModelCacheStatuses: async () => {
-    try {
-      const [balanced, max] = await Promise.all([
-        checkModelCacheStatus('balanced'),
-        checkModelCacheStatus('max'),
-      ]);
-      set({
-        modelCacheStatuses: { balanced, max },
-      });
-    } catch {
-      // ignore cache check failure
-    }
-  },
-
-  downloadModelForOffline: async (tier: 'balanced' | 'max') => {
-    if (get().downloadingModelTier) return;
-    set({ downloadingModelTier: tier, modelDownloadProgress: 0 });
-    try {
-      const engine = getSharedWhisperEngine();
-      await engine.load(tier, (p: ProgressCallbackData) => {
-        if (p.status === 'progress' && typeof p.progress === 'number') {
-          const nextPct = Math.min(100, Math.round(p.progress));
-          set((state) => ({
-            modelDownloadProgress: Math.max(state.modelDownloadProgress, nextPct),
-          }));
-        }
-      });
-      await get().refreshModelCacheStatuses();
-      get().showToast('Modelo listo y guardado para usar sin internet', 'success');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al descargar modelo';
-      get().showToast(msg, 'warning');
-    } finally {
-      set({ downloadingModelTier: null, modelDownloadProgress: 0 });
-    }
-  },
-
-  exportGlossaryBackup: () => {
-    return exportGlossaryJson(get().glossary);
-  },
+  exportGlossaryBackup: () => exportGlossaryJson(get().glossary),
 
   importGlossaryBackup: async (jsonText: string) => {
     const ws = get().workspace;
@@ -2508,7 +2381,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   closeOnboarding: () => {
-    localStorage.setItem('escriba_onboarding_done', 'true');
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('escriba_onboarding_done', 'true');
+    }
     set({ showOnboarding: false });
   },
 
@@ -2551,23 +2426,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
     };
     await patientRepo.create(patient);
-    set((s) => {
-      const nextPatients = [patient, ...s.patients];
-      return {
-        patients: nextPatients,
+    set((s) =>
+      withPatientIndexes(s, {
+        patients: [patient, ...s.patients],
         voiceIntakeDraft: null,
         selectedPatientId: patient.id,
         patientFiles: [],
         patientFilesCloudError: null,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: nextPatients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+      })
+    );
     await get().logActivity(
       'created',
       'patient',
@@ -2595,23 +2462,15 @@ export const useAppStore = create<AppState>((set, get) => ({
       ...patch,
       ...(patch.fullName !== undefined ? { fullName: patch.fullName.trim() } : {}),
     };
-    set((s) => {
-      const nextPatients = s.patients.map((p) =>
-        p.id === id ? { ...p, ...normalizedPatch, updatedAt: now } : p
-      );
-      return {
-        patients: nextPatients,
+    set((s) =>
+      withPatientIndexes(s, {
+        patients: s.patients.map((p) =>
+          p.id === id ? { ...p, ...normalizedPatch, updatedAt: now } : p
+        ),
         editingPatientId: null,
         voiceIntakeDraft: null,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: nextPatients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+      })
+    );
     await get().logActivity(
       'updated',
       'patient',
@@ -2633,10 +2492,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
     await patientRepo.delete(id);
     set((s) => {
-      const nextPatients = s.patients.filter((p) => p.id !== id);
       const isSelected = s.selectedPatientId === id;
-      return {
-        patients: nextPatients,
+      return withPatientIndexes(s, {
+        patients: s.patients.filter((p) => p.id !== id),
         ...(isSelected
           ? {
               selectedPatientId: null,
@@ -2645,14 +2503,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               patientFilesLoading: false,
             }
           : {}),
-        patientIndexes: buildClinicPatientIndexes({
-          patients: nextPatients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
+      });
     });
     await get().logActivity(
       'deleted',
@@ -2680,22 +2531,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     await Promise.all(ownIds.map((id) => patientRepo.delete(id)));
     const idSet = new Set(ownIds);
     set((s) => {
-      const nextPatients = s.patients.filter((p) => !idSet.has(p.id));
       const clearedSelected = Boolean(s.selectedPatientId && idSet.has(s.selectedPatientId));
-      return {
-        patients: nextPatients,
+      return withPatientIndexes(s, {
+        patients: s.patients.filter((p) => !idSet.has(p.id)),
         selectedPatientId: clearedSelected ? null : s.selectedPatientId,
         ...(clearedSelected
           ? { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }
           : {}),
-        patientIndexes: buildClinicPatientIndexes({
-          patients: nextPatients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
+      });
     });
     await get().logActivity(
       'deleted',
@@ -2817,19 +2660,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
     };
     await appointmentRepo.create(appointment);
-    set((s) => {
-      const nextAppointments = [appointment, ...s.appointments];
-      return {
-        appointments: nextAppointments,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: nextAppointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        appointments: [appointment, ...s.appointments],
+      })
+    );
     await get().logActivity(
       'created',
       'appointment',
@@ -2844,21 +2679,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateAppointment: async (id: string, patch: Partial<AppointmentDraftInput>) => {
     const now = Date.now();
     await appointmentRepo.update(id, patch);
-    set((s) => {
-      const nextAppointments = s.appointments.map((a) =>
-        a.id === id ? { ...a, ...patch, updatedAt: now } : a
-      );
-      return {
-        appointments: nextAppointments,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: nextAppointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        appointments: s.appointments.map((a) =>
+          a.id === id ? { ...a, ...patch, updatedAt: now } : a
+        ),
+      })
+    );
     await get().logActivity('updated', 'appointment', 'Turno modificado en agenda', id);
     get().showToast('Turno actualizado', 'success');
   },
@@ -2867,21 +2694,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     const now = Date.now();
     const target = get().appointments.find((a) => a.id === id);
     await appointmentRepo.update(id, { status });
-    set((s) => {
-      const nextAppointments = s.appointments.map((a) =>
-        a.id === id ? { ...a, status, updatedAt: now } : a
-      );
-      return {
-        appointments: nextAppointments,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: nextAppointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        appointments: s.appointments.map((a) =>
+          a.id === id ? { ...a, status, updatedAt: now } : a
+        ),
+      })
+    );
     await get().logActivity(
       'status_changed',
       'appointment',
@@ -2893,19 +2712,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   deleteAppointment: async (id: string) => {
     const target = get().appointments.find((a) => a.id === id);
     await appointmentRepo.delete(id);
-    set((s) => {
-      const nextAppointments = s.appointments.filter((a) => a.id !== id);
-      return {
-        appointments: nextAppointments,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: nextAppointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        appointments: s.appointments.filter((a) => a.id !== id),
+      })
+    );
     await get().logActivity(
       'deleted',
       'appointment',
@@ -2915,8 +2726,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().showToast('Turno eliminado', 'info');
   },
 
-  initGoogleCalendarListener: () => {
-    return subscribeGoogleCalendarAuthState(
+  initGoogleCalendarListener: () =>
+    subscribeGoogleCalendarAuthState(
       (user) => {
         set({
           googleCalendarConnected: true,
@@ -2930,8 +2741,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           googleCalendarEvents: [],
         });
       }
-    );
-  },
+    ),
 
   connectGoogleCalendar: async () => {
     try {
@@ -2983,11 +2793,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       end.setDate(end.getDate() + 45);
       end.setHours(23, 59, 59, 999);
 
-      const events = await listGoogleCalendarEvents(
-        token,
-        start.toISOString(),
-        end.toISOString()
-      );
+      const events = await listGoogleCalendarEvents(token, start.toISOString(), end.toISOString());
       set({ googleCalendarEvents: events, googleCalendarLoading: false });
     } catch (err: unknown) {
       set({ googleCalendarLoading: false });
@@ -3222,20 +3028,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
 
     await appointmentRepo.create(appointment);
-    set((s) => {
-      const nextAppointments = [appointment, ...s.appointments];
-      return {
-        appointments: nextAppointments,
+    set((s) =>
+      withPatientIndexes(s, {
+        appointments: [appointment, ...s.appointments],
         selectedAgendaDate: appointment.date,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: nextAppointments,
-        }),
-      };
-    });
+      })
+    );
     await get().logActivity(
       'created',
       'appointment',
@@ -3290,7 +3088,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ activeProfessionalId: id });
   },
 
-  // Single-practitioner personal app: finance & reports are always accessible
   canAccessFinance: () => true,
 
   updatePersonalPractitioner: async (patch) => {
@@ -3607,19 +3404,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
     };
     await treatmentPlanRepo.create(plan);
-    set((s) => {
-      const nextPlans = [plan, ...s.treatmentPlans];
-      return {
-        treatmentPlans: nextPlans,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: nextPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        treatmentPlans: [plan, ...s.treatmentPlans],
+      })
+    );
     await get().logActivity(
       'created',
       'treatment_plan',
@@ -3634,40 +3423,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateTreatmentPlan: async (id, patch) => {
     const now = Date.now();
     await treatmentPlanRepo.update(id, patch);
-    set((s) => {
-      const nextPlans = s.treatmentPlans.map((p) =>
-        p.id === id ? { ...p, ...patch, updatedAt: now } : p
-      );
-      return {
-        treatmentPlans: nextPlans,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: nextPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        treatmentPlans: s.treatmentPlans.map((p) =>
+          p.id === id ? { ...p, ...patch, updatedAt: now } : p
+        ),
+      })
+    );
     await get().logActivity('updated', 'treatment_plan', 'Plan de tratamiento actualizado', id);
     get().showToast('Plan de tratamiento actualizado', 'success');
   },
 
   deleteTreatmentPlan: async (id) => {
     await treatmentPlanRepo.delete(id);
-    set((s) => {
-      const nextPlans = s.treatmentPlans.filter((p) => p.id !== id);
-      return {
-        treatmentPlans: nextPlans,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: nextPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        treatmentPlans: s.treatmentPlans.filter((p) => p.id !== id),
+      })
+    );
     await get().logActivity('deleted', 'treatment_plan', 'Presupuesto eliminado', id);
     get().showToast('Presupuesto eliminado', 'info');
   },
@@ -3701,18 +3474,25 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const allDone = updatedItems.length > 0 && updatedItems.every((it) => it.completed);
     const anyDone = updatedItems.some((it) => it.completed);
-    const nextStatus: TreatmentPlan['status'] = allDone ? 'finalizado' : anyDone ? 'en_curso' : plan.status === 'finalizado' ? 'aprobado' : plan.status;
+    const nextStatus: TreatmentPlan['status'] = allDone
+      ? 'finalizado'
+      : anyDone
+      ? 'en_curso'
+      : plan.status === 'finalizado'
+      ? 'aprobado'
+      : plan.status;
 
     await treatmentPlanRepo.update(plan.id, { items: updatedItems, status: nextStatus });
 
     let createdEvolution: ClinicalEvolutionEntry | null = null;
     let createdChargeTx: FinancialTransaction | null = null;
+    let accruedCommission: ReferralCommission | null = null;
+    let updatedShare: PatientShareLink | null = null;
 
     if (nextCompleted) {
       const todayStr = toLocalIsoDate();
       const amount = calculateTreatmentItemSubtotal(targetItem);
 
-      // 1. Auto-sync to Historia Clínica (Evolución)
       createdEvolution = {
         id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
         workspaceId: ws.id,
@@ -3732,7 +3512,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
       await evolutionRepo.create(createdEvolution);
 
-      // 2. Auto-sync to Cuenta Corriente if not already charged for this item
       const alreadyCharged = get().financialTransactions.some(
         (tx) =>
           !tx.deletedAt &&
@@ -3746,7 +3525,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           patientId: plan.patientId,
           patientName: plan.patientName,
           type: 'charge',
-          currency: plan.currency,
+          currency: targetItem.currency || plan.currency,
           amount,
           paymentMethod: 'cargo_clinico',
           concept: `${targetItem.procedure}${targetItem.toothFdi ? ` (Pieza ${targetItem.toothFdi})` : ''}`,
@@ -3758,33 +3537,38 @@ export const useAppStore = create<AppState>((set, get) => ({
           createdAt: now,
           updatedAt: now,
         };
-        await financialTxRepo.create(createdChargeTx);
+        const txRes = (await financialTxRepo.create(createdChargeTx)) as unknown as {
+          accruedCommission?: ReferralCommission | null;
+          updatedShare?: PatientShareLink | null;
+        } | void;
+        if (txRes && typeof txRes === 'object') {
+          accruedCommission = txRes.accruedCommission ?? null;
+          updatedShare = txRes.updatedShare ?? null;
+        }
       }
     }
 
-    set((s) => {
-      const nextPlans = s.treatmentPlans.map((p) =>
-        p.id === plan.id ? { ...p, items: updatedItems, status: nextStatus, updatedAt: now } : p
-      );
-      const nextEvolutions = createdEvolution
-        ? [createdEvolution, ...s.clinicalEvolutions]
-        : s.clinicalEvolutions;
-      const nextTransactions = createdChargeTx
-        ? [createdChargeTx, ...s.financialTransactions]
-        : s.financialTransactions;
-      return {
-        treatmentPlans: nextPlans,
-        clinicalEvolutions: nextEvolutions,
-        financialTransactions: nextTransactions,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: nextTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: nextPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        treatmentPlans: s.treatmentPlans.map((p) =>
+          p.id === plan.id ? { ...p, items: updatedItems, status: nextStatus, updatedAt: now } : p
+        ),
+        clinicalEvolutions: createdEvolution
+          ? [createdEvolution, ...s.clinicalEvolutions]
+          : s.clinicalEvolutions,
+        financialTransactions: createdChargeTx
+          ? [createdChargeTx, ...s.financialTransactions]
+          : s.financialTransactions,
+        referralCommissions: accruedCommission
+          ? [accruedCommission, ...s.referralCommissions]
+          : s.referralCommissions,
+        patientShares: updatedShare
+          ? s.patientShares.some((sh) => sh.id === updatedShare!.id)
+            ? s.patientShares.map((sh) => (sh.id === updatedShare!.id ? updatedShare! : sh))
+            : [updatedShare, ...s.patientShares]
+          : s.patientShares,
+      })
+    );
 
     if (nextCompleted) {
       await get().logActivity(
@@ -3795,12 +3579,92 @@ export const useAppStore = create<AppState>((set, get) => ({
         'Sincronizado automáticamente en Evolución y Cuenta Corriente'
       );
       get().showToast(
-        'Tratamiento marcado realizado · Agregado a Historia Clínica y Cuenta Corriente',
+        accruedCommission
+          ? `Tratamiento realizado · Retribución 10% acreditada: USD ${accruedCommission.commissionUsd.toFixed(2)}`
+          : 'Tratamiento marcado realizado · Agregado a Historia Clínica y Cuenta Corriente',
         'success'
       );
     } else {
       get().showToast('Prestación marcada como pendiente', 'info');
     }
+  },
+
+  createTreatmentCatalogItem: async (input) => {
+    const ws = get().workspace;
+    if (!ws) return null;
+    const now = Date.now();
+    const item: TreatmentCatalogItem = {
+      id: `tcat_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId: ws.id,
+      code: input.code?.trim() || undefined,
+      name: input.name.trim(),
+      category: input.category?.trim() || undefined,
+      defaultPrice: Math.max(0, Number(input.defaultPrice) || 0),
+      currency: input.currency || get().settings?.currency || DEFAULT_CURRENCY,
+      defaultDurationMin:
+        input.defaultDurationMin !== undefined ? Number(input.defaultDurationMin) : undefined,
+      isActive: input.isActive ?? true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await treatmentCatalogRepo.create(item);
+    set((s) => ({
+      treatmentCatalog: [...s.treatmentCatalog, item].sort((a, b) =>
+        a.name.localeCompare(b.name, 'es')
+      ),
+    }));
+    await get().logActivity(
+      'created',
+      'treatment_plan',
+      `Prestación agregada al arancel: ${item.name} (${item.currency} ${item.defaultPrice})`,
+      item.id
+    );
+    get().showToast(`Tratamiento "${item.name}" guardado en tu arancel`, 'success');
+    return item;
+  },
+
+  updateTreatmentCatalogItem: async (id, patch) => {
+    const now = Date.now();
+    const normalized: Partial<TreatmentCatalogDraftInput> = {
+      ...patch,
+      ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+      ...(patch.code !== undefined ? { code: patch.code.trim() || undefined } : {}),
+      ...(patch.category !== undefined ? { category: patch.category.trim() || undefined } : {}),
+      ...(patch.defaultPrice !== undefined
+        ? { defaultPrice: Math.max(0, Number(patch.defaultPrice) || 0) }
+        : {}),
+    };
+    await treatmentCatalogRepo.update(id, normalized);
+    set((s) => ({
+      treatmentCatalog: s.treatmentCatalog
+        .map((it) => (it.id === id ? { ...it, ...normalized, updatedAt: now } : it))
+        .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    }));
+    get().showToast('Tratamiento del arancel actualizado', 'success');
+  },
+
+  deleteTreatmentCatalogItem: async (id) => {
+    await treatmentCatalogRepo.delete(id);
+    set((s) => ({
+      treatmentCatalog: s.treatmentCatalog.filter((it) => it.id !== id),
+    }));
+    get().showToast('Tratamiento quitado del arancel', 'info');
+  },
+
+  syncRecordingQuota: async () => {
+    try {
+      const quota = await fetchRecordingQuota();
+      set({ recordingQuota: quota });
+      return quota;
+    } catch {
+      return get().recordingQuota;
+    }
+  },
+
+  isRecordingQuotaBlocked: () => {
+    const quota = get().recordingQuota;
+    if (!quota?.dailyLimitSec) return false;
+    return Boolean(quota.blocked || quota.remainingSecondsToday === 0);
   },
 
   createFinancialTransaction: async (input) => {
@@ -3822,20 +3686,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-    await financialTxRepo.create(tx);
-    set((s) => {
-      const nextTransactions = [tx, ...s.financialTransactions];
-      return {
-        financialTransactions: nextTransactions,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: nextTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    const txRes = (await financialTxRepo.create(tx)) as unknown as {
+      accruedCommission?: ReferralCommission | null;
+      updatedShare?: PatientShareLink | null;
+    } | void;
+    const accruedCommission =
+      txRes && typeof txRes === 'object' ? (txRes.accruedCommission ?? null) : null;
+    const updatedShare =
+      txRes && typeof txRes === 'object' ? (txRes.updatedShare ?? null) : null;
+
+    set((s) =>
+      withPatientIndexes(s, {
+        financialTransactions: [tx, ...s.financialTransactions],
+        referralCommissions: accruedCommission
+          ? [accruedCommission, ...s.referralCommissions]
+          : s.referralCommissions,
+        patientShares: updatedShare
+          ? s.patientShares.some((sh) => sh.id === updatedShare.id)
+            ? s.patientShares.map((sh) => (sh.id === updatedShare.id ? updatedShare : sh))
+            : [updatedShare, ...s.patientShares]
+          : s.patientShares,
+      })
+    );
     await get().logActivity(
       'created',
       'finance',
@@ -3844,7 +3716,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       `${tx.currency} ${tx.amount}`
     );
     get().showToast(
-      tx.type === 'payment'
+      accruedCommission
+        ? `Cargo agregado · Retribución 10% acreditada: USD ${accruedCommission.commissionUsd.toFixed(2)}`
+        : tx.type === 'payment'
         ? 'Cobro registrado en Caja y Cuenta Corriente'
         : tx.type === 'expense'
         ? 'Egreso registrado en Caja'
@@ -3856,19 +3730,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   deleteFinancialTransaction: async (id) => {
     await financialTxRepo.delete(id);
-    set((s) => {
-      const nextTransactions = s.financialTransactions.filter((t) => t.id !== id);
-      return {
-        financialTransactions: nextTransactions,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: nextTransactions,
-          labOrders: s.labOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        financialTransactions: s.financialTransactions.filter((t) => t.id !== id),
+      })
+    );
     await get().logActivity('deleted', 'finance', 'Movimiento financiero anulado', id);
     get().showToast('Movimiento eliminado', 'info');
   },
@@ -3887,19 +3753,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
     };
     await labOrderRepo.create(order);
-    set((s) => {
-      const nextOrders = [order, ...s.labOrders];
-      return {
-        labOrders: nextOrders,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: nextOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        labOrders: [order, ...s.labOrders],
+      })
+    );
     await get().logActivity(
       'created',
       'lab_order',
@@ -3914,21 +3772,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   updateLabOrder: async (id, patch) => {
     const now = Date.now();
     await labOrderRepo.update(id, patch);
-    set((s) => {
-      const nextOrders = s.labOrders.map((o) =>
-        o.id === id ? { ...o, ...patch, updatedAt: now } : o
-      );
-      return {
-        labOrders: nextOrders,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: nextOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        labOrders: s.labOrders.map((o) =>
+          o.id === id ? { ...o, ...patch, updatedAt: now } : o
+        ),
+      })
+    );
     await get().logActivity('updated', 'lab_order', 'Orden de laboratorio actualizada', id);
     get().showToast('Orden actualizada', 'success');
   },
@@ -3941,21 +3791,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (status === 'en_laboratorio' && !target?.sentDate) patch.sentDate = todayStr;
     if (status === 'en_clinica' && !target?.receivedDate) patch.receivedDate = todayStr;
     await labOrderRepo.update(id, patch);
-    set((s) => {
-      const nextOrders = s.labOrders.map((o) =>
-        o.id === id ? { ...o, ...patch, updatedAt: now } : o
-      );
-      return {
-        labOrders: nextOrders,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: nextOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        labOrders: s.labOrders.map((o) =>
+          o.id === id ? { ...o, ...patch, updatedAt: now } : o
+        ),
+      })
+    );
     await get().logActivity(
       'status_changed',
       'lab_order',
@@ -3966,19 +3808,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   deleteLabOrder: async (id) => {
     await labOrderRepo.delete(id);
-    set((s) => {
-      const nextOrders = s.labOrders.filter((o) => o.id !== id);
-      return {
-        labOrders: nextOrders,
-        patientIndexes: buildClinicPatientIndexes({
-          patients: s.patients,
-          transactions: s.financialTransactions,
-          labOrders: nextOrders,
-          treatmentPlans: s.treatmentPlans,
-          appointments: s.appointments,
-        }),
-      };
-    });
+    set((s) =>
+      withPatientIndexes(s, {
+        labOrders: s.labOrders.filter((o) => o.id !== id),
+      })
+    );
     await get().logActivity('deleted', 'lab_order', 'Orden de laboratorio eliminada', id);
     get().showToast('Orden de laboratorio eliminada', 'info');
   },
@@ -4037,9 +3871,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       return share;
     } catch (err: unknown) {
       const msg =
-        err instanceof Error
-          ? err.message
-          : 'No se pudo generar el enlace de derivación.';
+        err instanceof Error ? err.message : 'No se pudo generar el enlace de derivación.';
       get().showToast(msg, 'warning');
       return null;
     }
@@ -4139,7 +3971,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         'Ficha clínica compartida aceptada y vinculada',
         accepted.id
       );
-      get().showToast('Paciente vinculado en tiempo real a tu consultorio', 'success');
+      get().showToast('Paciente vinculado a tu consultorio', 'success');
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'No se pudo aceptar la invitación.';
@@ -4193,7 +4025,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       await sharedSubscriptionRepo.submitTransferRequest(request);
       const [updatedReqs, updatedSub] = await Promise.all([
-        sharedSubscriptionRepo.listTransferRequests(ws.id).catch(() => [request, ...get().transferRequests]),
+        sharedSubscriptionRepo
+          .listTransferRequests(ws.id)
+          .catch(() => [request, ...get().transferRequests]),
         sharedSubscriptionRepo.getForWorkspace(ws.id).catch(() => get().workspaceSubscription),
       ]);
       set({

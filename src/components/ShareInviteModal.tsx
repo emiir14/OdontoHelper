@@ -131,6 +131,22 @@ export const ShareInviteModal: React.FC = () => {
                 evoluciones, mediciones de odontograma y archivos con tu firma profesional.
               </div>
             </div>
+            <div className="p-3 rounded-xl bg-amber-50/75 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex items-start gap-2.5 text-amber-950 dark:text-amber-100">
+              <Users className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <strong>Retribución por derivación:</strong> cada tratamiento futuro que registres
+                para este paciente acredita un{' '}
+                <strong className="font-mono tabular-nums">
+                  {shareInvitePreview.commissionPct ?? 10}%
+                </strong>{' '}
+                en USD para <strong>{shareInvitePreview.ownerName}</strong>, con un tope acumulado
+                total de{' '}
+                <strong className="font-mono tabular-nums">
+                  USD {shareInvitePreview.commissionCapUsd ?? 100}
+                </strong>
+                .
+              </div>
+            </div>
           </div>
 
           {/* Edge Cases */}

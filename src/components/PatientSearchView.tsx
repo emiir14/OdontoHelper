@@ -80,6 +80,7 @@ import { useAppStore } from '../store/useAppStore';
 import { TransactionModal } from './CajaView';
 import { LabOrderDetailModal } from './LabOrderDetailModal';
 import { LabOrderModal } from './LabOrderModal';
+import { NewTreatmentModal } from './NewTreatmentModal';
 import { OdontogramPanel } from './OdontogramPanel';
 import { TreatmentPlanCard, TreatmentPlanModal } from './PresupuestosView';
 import { SharePatientModal } from './SharePatientModal';
@@ -195,6 +196,8 @@ export const PatientSearchView: React.FC = () => {
     patientFilesCloudError,
     patientIndexes,
     patientShares,
+    referralCommissions,
+    recordingQuota,
     selectedPatientId,
     selectedPatientSubView,
     setPatientSubView,
@@ -1420,9 +1423,14 @@ export const PatientSearchView: React.FC = () => {
                   <Button
                     variant="soft"
                     size="xs"
+                    disabled={Boolean(recordingQuota?.blocked)}
                     icon={<Mic className="w-3.5 h-3.5" />}
                     onClick={() => handleStartPatientDictation(selectedPatient)}
-                    title="Dictar consulta por voz"
+                    title={
+                      recordingQuota?.blocked
+                        ? 'Límite diario de 1 hora alcanzado (mes gratis promocional)'
+                        : 'Dictar consulta por voz'
+                    }
                   >
                     <span>Dictar</span>
                   </Button>
@@ -1644,8 +1652,14 @@ export const PatientSearchView: React.FC = () => {
                 <Button
                   variant="headerGhost"
                   size="xs"
+                  disabled={Boolean(recordingQuota?.blocked)}
                   icon={<Mic className="w-3.5 h-3.5" />}
                   onClick={() => handleStartPatientDictation(selectedPatient)}
+                  title={
+                    recordingQuota?.blocked
+                      ? 'Límite diario de 1 hora alcanzado (mes gratis promocional)'
+                      : 'Dictar evolución clínica'
+                  }
                 >
                   Dictar evolución
                 </Button>
@@ -1667,6 +1681,14 @@ export const PatientSearchView: React.FC = () => {
                           <strong>{incomingShare?.ownerName || 'un colega'}</strong> ·
                           Sincronización en tiempo real. Presupuestos y Caja son privados de cada
                           consultorio.
+                          {incomingShare && (
+                            <span className="block text-[11px] font-mono tabular-nums mt-0.5 text-blue-800 dark:text-blue-200">
+                              Retribución {incomingShare.commissionPct ?? 10}% hasta tope USD{' '}
+                              {incomingShare.commissionCapUsd ?? 100}: USD{' '}
+                              {(incomingShare.commissionEarnedUsd ?? 0).toFixed(2)} / USD{' '}
+                              {(incomingShare.commissionCapUsd ?? 100).toFixed(0)} acumulados
+                            </span>
+                          )}
                         </div>
                       </div>
                       {incomingShare && (
@@ -1693,16 +1715,29 @@ export const PatientSearchView: React.FC = () => {
 
                   {!isSharedFromOther && acceptedOutgoingShares.length > 0 && (
                     <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-teal-900 dark:text-teal-100">
-                      <div className="flex items-center gap-2">
-                        <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                        <span>
-                          Compartida en tiempo real con:{' '}
-                          <strong>
+                      <div className="flex items-start gap-2">
+                        <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                        <div>
+                          <span>
+                            Compartida en tiempo real con:{' '}
+                            <strong>
+                              {acceptedOutgoingShares
+                                .map((s) => s.recipientName || 'Colega vinculado')
+                                .join(', ')}
+                            </strong>
+                          </span>
+                          <span className="block text-[11px] font-mono tabular-nums mt-0.5 text-teal-800 dark:text-teal-200">
+                            Retribución 10% por derivación: USD{' '}
                             {acceptedOutgoingShares
-                              .map((s) => s.recipientName || 'Colega vinculado')
-                              .join(', ')}
-                          </strong>
-                        </span>
+                              .reduce((sum, s) => sum + (s.commissionEarnedUsd ?? 0), 0)
+                              .toFixed(2)}{' '}
+                            / USD{' '}
+                            {acceptedOutgoingShares
+                              .reduce((sum, s) => sum + (s.commissionCapUsd ?? 100), 0)
+                              .toFixed(0)}{' '}
+                            acumulados
+                          </span>
+                        </div>
                       </div>
                       <Button
                         variant="soft"
@@ -2042,7 +2077,7 @@ export const PatientSearchView: React.FC = () => {
                         icon={<Plus className="w-3.5 h-3.5" />}
                         onClick={() => setTxModalType('charge')}
                       >
-                        Agregar cargo
+                        Nuevo tratamiento
                       </Button>
                       <Button
                         variant="subtle"
@@ -2073,6 +2108,46 @@ export const PatientSearchView: React.FC = () => {
                       </Button>
                     </div>
                   </div>
+
+                  {/* Delegation commission banner when patient is shared */}
+                  {incomingShare && (
+                    <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 dark:text-amber-100 no-print">
+                      <span>
+                        Paciente derivado por <strong>{incomingShare.ownerName}</strong> · Retribución{' '}
+                        <strong className="font-mono tabular-nums">
+                          {incomingShare.commissionPct ?? 10}%
+                        </strong>{' '}
+                        hasta tope{' '}
+                        <strong className="font-mono tabular-nums">
+                          USD {incomingShare.commissionCapUsd ?? 100}
+                        </strong>
+                      </span>
+                      <span className="font-mono tabular-nums font-bold">
+                        USD {(incomingShare.commissionEarnedUsd ?? 0).toFixed(2)} / USD{' '}
+                        {(incomingShare.commissionCapUsd ?? 100).toFixed(0)} acumulados
+                      </span>
+                    </div>
+                  )}
+
+                  {!isSharedFromOther && acceptedOutgoingShares.length > 0 && (
+                    <div className="p-3 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-900 dark:text-teal-100 no-print">
+                      <span>
+                        Retribución <strong>10%</strong> por derivación ({acceptedOutgoingShares.map((s) => s.recipientName || 'Colega').join(', ')})
+                      </span>
+                      <span className="font-mono tabular-nums font-bold">
+                        USD{' '}
+                        {acceptedOutgoingShares
+                          .reduce((sum, s) => sum + (s.commissionEarnedUsd ?? 0), 0)
+                          .toFixed(2)}{' '}
+                        / USD{' '}
+                        {acceptedOutgoingShares
+                          .reduce((sum, s) => sum + (s.commissionCapUsd ?? 100), 0)
+                          .toFixed(0)}{' '}
+                        acumulados (
+                        {referralCommissions.filter((c) => c.patientId === selectedPatient.id).length} mov.)
+                      </span>
+                    </div>
+                  )}
 
                   {cuentasTab === 'movimientos' ? (
                     <>
@@ -2632,7 +2707,7 @@ export const PatientSearchView: React.FC = () => {
                     <div className="py-14 text-center rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
                       <RotateCw className="w-5 h-5 mx-auto animate-spin text-teal-600" />
                       <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                        Cargando radiografías y archivos desde Supabase...
+                        Cargando radiografías y archivos desde Cloudflare...
                       </p>
                     </div>
                   ) : patientAttachments.length === 0 ? (
@@ -3395,9 +3470,17 @@ export const PatientSearchView: React.FC = () => {
         />
       )}
 
-      {txModalType && selectedPatient && (
+      {txModalType === 'charge' && selectedPatient && (
+        <NewTreatmentModal
+          patientId={selectedPatient.id}
+          patientName={selectedPatient.fullName}
+          onClose={() => setTxModalType(null)}
+        />
+      )}
+
+      {txModalType === 'payment' && selectedPatient && (
         <TransactionModal
-          initialType={txModalType}
+          initialType="payment"
           initialPatientId={selectedPatient.id}
           onClose={() => setTxModalType(null)}
         />

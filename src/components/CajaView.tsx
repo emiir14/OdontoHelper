@@ -7,6 +7,7 @@ import {
   Mail,
   ArrowDownLeft,
   ArrowUpRight,
+  Users,
 } from 'lucide-react';
 import {
   DEFAULT_CURRENCY,
@@ -17,7 +18,13 @@ import {
   generateWhatsAppUrl,
   getCurrencyMeta,
 } from '../core/clinic/clinicHelpers';
-import { FinancialTransaction, Patient, PaymentMethod, TransactionType } from '../core/types';
+import {
+  FinancialTransaction,
+  Patient,
+  PaymentMethod,
+  ReferralCommission,
+  TransactionType,
+} from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -267,6 +274,8 @@ export const CajaView: React.FC = () => {
     financialTransactions,
     patients,
     patientIndexes,
+    referralCommissions,
+    workspace,
     settings,
     deleteFinancialTransaction,
     selectPatient,
@@ -280,8 +289,12 @@ export const CajaView: React.FC = () => {
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const activeTab: 'caja' | 'deudores' =
-    moduleQuery.tab === 'deudores' ? 'deudores' : 'caja';
+  const activeTab: 'caja' | 'deudores' | 'comisiones' =
+    moduleQuery.tab === 'deudores'
+      ? 'deudores'
+      : moduleQuery.tab === 'comisiones'
+      ? 'comisiones'
+      : 'caja';
   const selectedDate = moduleQuery.from || todayIso;
   const periodMode: 'day' | 'month' | 'all' =
     moduleQuery.period === 'month' || moduleQuery.period === 'all' ? moduleQuery.period : 'day';
@@ -293,10 +306,15 @@ export const CajaView: React.FC = () => {
 
   const defaultMovementSort: DataTableSortState = { columnId: 'date', direction: 'desc' };
   const defaultDebtorSort: DataTableSortState = { columnId: 'balance', direction: 'desc' };
+  const defaultCommissionSort: DataTableSortState = { columnId: 'createdAt', direction: 'desc' };
   const currentSort = useMemo(
     () =>
       parseSortState(moduleQuery.sort) ??
-      (activeTab === 'deudores' ? defaultDebtorSort : defaultMovementSort),
+      (activeTab === 'deudores'
+        ? defaultDebtorSort
+        : activeTab === 'comisiones'
+        ? defaultCommissionSort
+        : defaultMovementSort),
     [moduleQuery.sort, activeTab]
   );
   const currentPage = moduleQuery.page || 1;
@@ -337,6 +355,108 @@ export const CajaView: React.FC = () => {
     }
     return result.sort((a, b) => b.bal.balance - a.bal.balance);
   }, [patients, patientIndexes]);
+
+  const commissionTotals = useMemo(() => {
+    let receivableUsd = 0;
+    let payableUsd = 0;
+    for (const c of referralCommissions) {
+      if (workspace && c.ownerWorkspaceId === workspace.id) {
+        receivableUsd += c.commissionUsd;
+      } else {
+        payableUsd += c.commissionUsd;
+      }
+    }
+    return {
+      receivableUsd: Math.round(receivableUsd * 100) / 100,
+      payableUsd: Math.round(payableUsd * 100) / 100,
+      count: referralCommissions.length,
+    };
+  }, [referralCommissions, workspace]);
+
+  const commissionColumns: DataTableColumn<ReferralCommission>[] = [
+    {
+      id: 'createdAt',
+      label: 'Fecha',
+      sortValue: (c) => c.createdAt,
+      render: (c) => (
+        <span className="font-mono tabular-nums text-slate-500 whitespace-nowrap">
+          {new Date(c.createdAt).toLocaleDateString('es-AR')}
+        </span>
+      ),
+    },
+    {
+      id: 'patientName',
+      label: 'Paciente',
+      sortValue: (c) => c.patientName,
+      render: (c) => (
+        <span className="font-semibold text-slate-900 dark:text-slate-100">
+          {c.patientName}
+        </span>
+      ),
+    },
+    {
+      id: 'role',
+      label: 'Rol',
+      sortValue: (c) => (workspace && c.ownerWorkspaceId === workspace.id ? 'A cobrar' : 'A liquidar'),
+      render: (c) => {
+        const isOwner = Boolean(workspace && c.ownerWorkspaceId === workspace.id);
+        return (
+          <Badge tone={isOwner ? 'teal' : 'amber'} size="xs">
+            {isOwner ? 'Derivado por vos' : 'Recibido de colega'}
+          </Badge>
+        );
+      },
+    },
+    {
+      id: 'colleague',
+      label: 'Colega',
+      sortValue: (c) =>
+        workspace && c.ownerWorkspaceId === workspace.id
+          ? c.recipientName || ''
+          : c.ownerName || '',
+      render: (c) => {
+        const isOwner = Boolean(workspace && c.ownerWorkspaceId === workspace.id);
+        return (
+          <span className="text-slate-700 dark:text-slate-200">
+            {isOwner ? c.recipientName || 'Colega vinculado' : c.ownerName || 'Consultorio titular'}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'treatmentConcept',
+      label: 'Tratamiento',
+      sortValue: (c) => c.treatmentConcept,
+      render: (c) => (
+        <div>
+          <div className="font-medium text-slate-900 dark:text-slate-100">{c.treatmentConcept}</div>
+          <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+            {formatMoney(c.originalAmount, c.originalCurrency, true)} · equiv. USD {c.usdAmount.toFixed(2)}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'commissionUsd',
+      label: 'Retribución (USD)',
+      align: 'right',
+      sortValue: (c) => c.commissionUsd,
+      render: (c) => {
+        const isOwner = Boolean(workspace && c.ownerWorkspaceId === workspace.id);
+        return (
+          <span
+            className={`font-mono tabular-nums font-bold whitespace-nowrap ${
+              isOwner
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-amber-700 dark:text-amber-300'
+            }`}
+          >
+            {isOwner ? '+' : ''}USD {c.commissionUsd.toFixed(2)}
+          </span>
+        );
+      },
+    },
+  ];
 
   const movementColumns: DataTableColumn<FinancialTransaction>[] = [
     {
@@ -597,6 +717,19 @@ export const CajaView: React.FC = () => {
         >
           <span className="font-sans">Deudores ({debtors.length})</span>
         </button>
+        <button
+          type="button"
+          onClick={() =>
+            setModuleQuery({ tab: 'comisiones', page: undefined, sort: undefined })
+          }
+          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors font-mono tabular-nums whitespace-nowrap cursor-pointer ${
+            activeTab === 'comisiones'
+              ? 'border-teal-600 text-teal-700 dark:text-teal-300'
+              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+          }`}
+        >
+          <span className="font-sans">Comisiones ({referralCommissions.length})</span>
+        </button>
       </div>
 
       {activeTab === 'caja' ? (
@@ -715,7 +848,7 @@ export const CajaView: React.FC = () => {
             }
           />
         </div>
-      ) : (
+      ) : activeTab === 'deudores' ? (
         <div className="space-y-4">
           <DataTable
             columns={debtorColumns}
@@ -737,6 +870,65 @@ export const CajaView: React.FC = () => {
             emptyState={
               <div className={`${emptyStateClass} text-xs text-slate-500`}>
                 No hay pacientes con saldos pendientes de cobro en este momento.
+              </div>
+            }
+          />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className={kpiCardClass}>
+              <div className="text-xs text-slate-500">
+                Por cobrar por pacientes derivados (USD)
+              </div>
+              <div className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                USD {commissionTotals.receivableUsd.toFixed(2)}
+              </div>
+            </div>
+
+            <div className={kpiCardClass}>
+              <div className="text-xs text-slate-500">
+                A liquidar por pacientes recibidos (USD)
+              </div>
+              <div className="text-xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+                USD {commissionTotals.payableUsd.toFixed(2)}
+              </div>
+            </div>
+
+            <div className={kpiCardClass}>
+              <div className="text-xs text-slate-500">
+                Movimientos de retribución (10% · tope USD 100)
+              </div>
+              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
+                {commissionTotals.count}
+              </div>
+            </div>
+          </div>
+
+          <DataTable
+            columns={commissionColumns}
+            data={referralCommissions}
+            getRowKey={(row) => row.id}
+            sortState={currentSort}
+            onSortChange={(next) =>
+              setModuleQuery({ sort: serializeSortState(next) || undefined, page: undefined })
+            }
+            page={currentPage}
+            onPageChange={(nextPage) =>
+              setModuleQuery({ page: nextPage <= 1 ? undefined : nextPage })
+            }
+            pageSize={currentPageSize}
+            onPageSizeChange={(nextSize) =>
+              setModuleQuery({ pageSize: nextSize === 25 ? undefined : nextSize, page: undefined })
+            }
+            ariaLabel="Retribuciones por derivación de pacientes"
+            emptyState={
+              <div className={`${emptyStateClass} space-y-2`}>
+                <Users className="w-9 h-9 mx-auto text-slate-300 dark:text-slate-600" />
+                <p className="text-xs text-slate-500">
+                  Todavía no hay retribuciones por derivación registradas. Cada tratamiento cargado a
+                  un paciente derivado genera un 10% hasta un tope de USD 100 por paciente.
+                </p>
               </div>
             }
           />

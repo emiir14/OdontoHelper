@@ -1,7 +1,7 @@
 /**
- * Local device identification for tracking where audio recordings physically live.
- * Raw audio chunks are NEVER uploaded on the free tier, so identifying the originating
- * device lets other devices show audio metadata while preventing broken playback.
+ * Local device identification for tracking where audio recordings were captured.
+ * Raw audio chunks stay in browser memory during the active session, so identifying the
+ * originating device lets other sessions show clear metadata.
  */
 
 const DEVICE_ID_KEY = 'odontohelper_device_id';
@@ -20,7 +20,6 @@ export function detectDefaultDeviceLabel(): string {
   }
 
   const ua = navigator.userAgent || '';
-  const isTauri = '__TAURI_INTERNALS__' in window || '__TAURI__' in window;
 
   let os = 'Equipo';
   if (/Windows/i.test(ua)) os = 'Windows';
@@ -28,10 +27,6 @@ export function detectDefaultDeviceLabel(): string {
   else if (/Mac OS X|Macintosh/i.test(ua)) os = 'macOS';
   else if (/Android/i.test(ua)) os = 'Android';
   else if (/Linux/i.test(ua)) os = 'Linux';
-
-  if (isTauri) {
-    return `OdontoHelper Escritorio · ${os}`;
-  }
 
   let browser = 'Navegador';
   if (/Edg\//i.test(ua)) browser = 'Edge';

@@ -119,9 +119,9 @@ export const GroqSettingsCard: React.FC = () => {
 
       {!config.enabled && (
         <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-          Con el motor en la nube activo, cada consulta se transcribe en segundos con
-          <span className="font-medium"> whisper-large-v3</span> en lugar de esperar al modelo
-          local. Si algo falla o se agota el cupo, la app vuelve sola al motor local.
+          Con Groq activo, cada consulta se transcribe en segundos con{' '}
+          <span className="font-medium">whisper-large-v3-turbo</span> o{' '}
+          <span className="font-medium">whisper-large-v3</span> desde Cloudflare Workers.
         </p>
       )}
 
@@ -163,9 +163,9 @@ export const GroqSettingsCard: React.FC = () => {
                   }`}
                 >
                   {server.available
-                    ? 'La app usa una clave compartida de la instalación. No se pega ninguna clave en el navegador.'
+                    ? 'La app usa el secreto GROQ_API_KEY en Cloudflare Workers. No se pega ninguna clave en el navegador.'
                     : server.checked
-                      ? 'El administrador debe configurar la clave del servicio en la nube en Vercel. Mientras tanto se usa el motor local.'
+                      ? 'El administrador debe configurar el secreto GROQ_API_KEY en Cloudflare Workers para transcribir audios.'
                       : 'Verificando la configuración del servidor...'}
                 </p>
               </div>
@@ -395,24 +395,9 @@ export const GroqSettingsCard: React.FC = () => {
           ) : (
             <p className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5" />
-              {issue} Mientras tanto se sigue usando el motor local.
+              {issue} Activá o completá estos requisitos para transcribir consultas con Groq.
             </p>
           )}
-
-          <label className="flex items-start gap-2.5 cursor-pointer select-none pt-1 border-t border-slate-100 dark:border-slate-800">
-            <input
-              type="checkbox"
-              checked={config.autoFallbackToLocal}
-              onChange={(event) =>
-                updateConfig({ autoFallbackToLocal: event.target.checked })
-              }
-              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-            />
-            <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-              Si la nube falla o se agota el cupo, avisar y continuar con el motor local
-              (recomendado). El error se muestra en consola y en la interfaz.
-            </span>
-          </label>
         </>
       )}
     </section>

@@ -36,9 +36,23 @@ export const HomeView: React.FC = () => {
     settings,
     patients,
     localAudioAvailability,
+    recordingQuota,
     moduleQuery,
     setModuleQuery,
   } = useAppStore();
+
+  const quotaBlocked = Boolean(recordingQuota?.blocked);
+  const dailyLimitMin =
+    recordingQuota?.dailyLimitSec != null
+      ? Math.round(recordingQuota.dailyLimitSec / 60)
+      : null;
+  const usedDailyMin = recordingQuota
+    ? Math.floor(recordingQuota.usedSecondsToday / 60)
+    : 0;
+  const remainingDailyMin =
+    recordingQuota?.remainingSecondsToday != null
+      ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
+      : null;
 
   const [groqConfig] = useGroqConfig();
   const groqServer = useGroqServerStatus();
@@ -105,7 +119,7 @@ export const HomeView: React.FC = () => {
               </div>
               <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
                 Se detectó una consulta que quedó abierta ({unclosedSession.reference || unclosedSession.title}).
-                Los bloques guardados están seguros en tu navegador.
+                Los bloques temporales capturados están listos para recuperarse.
               </p>
             </div>
           </div>
@@ -136,15 +150,15 @@ export const HomeView: React.FC = () => {
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             {cloudReady ? (
               <>
-                <span>Transcripción en la nube con consentimiento</span>
+                <span>Transcripción en la nube con Groq</span>
                 <span aria-hidden="true">·</span>
                 <span>Mínimo 5 s de voz por dictado</span>
               </>
             ) : (
               <>
-                <span>100% en este dispositivo</span>
+                <span>Transcripción con Groq desactivada</span>
                 <span aria-hidden="true">·</span>
-                <span>Cero envío de audio a servidores</span>
+                <span>Activá Groq en Configuración para transcribir</span>
               </>
             )}
           </div>
@@ -160,23 +174,40 @@ export const HomeView: React.FC = () => {
             className="hidden"
           />
           <button
+            disabled={quotaBlocked}
             onClick={() => fileInputRef.current?.click()}
-            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors shadow-xs text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12"
+            title={
+              quotaBlocked
+                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                : 'Importar archivo de audio'
+            }
+            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors shadow-xs text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
           >
             <Upload className="w-4 h-4 text-slate-500 shrink-0" />
             <span>Importar audio</span>
           </button>
 
           <button
+            disabled={quotaBlocked}
             onClick={() => startRecording('', true, { isQuickDictation: true })}
-            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12"
-            title="Dictado breve post-atención (mínimo 5 segundos de voz): transcribe solo al detener"
+            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-45 disabled:cursor-not-allowed transition-colors text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
+            title={
+              quotaBlocked
+                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                : 'Dictado breve post-atención (mínimo 5 segundos de voz): transcribe solo al detener'
+            }
           >
             <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>Dictado rápido</span>
           </button>
 
           <button
+            disabled={quotaBlocked}
+            title={
+              quotaBlocked
+                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                : 'Iniciar grabación de consulta'
+            }
             onClick={() => {
               // El consentimiento del paciente se pide en este modal. El aviso de
               // la nube lo muestra el modal global al iniciar la grabación.
@@ -186,13 +217,63 @@ export const HomeView: React.FC = () => {
                 startRecording();
               }
             }}
-            className="min-w-0 group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 px-1.5 py-2.5 sm:px-6 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 active:scale-[0.98] transition-all shadow-md shadow-teal-600/20 text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12"
+            className="min-w-0 group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 px-1.5 py-2.5 sm:px-6 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all shadow-md shadow-teal-600/20 text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
           >
             <Mic className="w-4 h-4 shrink-0" />
             <span>Grabar consulta</span>
           </button>
         </div>
       </div>
+
+      {/* Founding-5 Daily Recording Cap Banner */}
+      {dailyLimitMin !== null && (
+        <div
+          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+            quotaBlocked
+              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-800 dark:text-slate-200'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5">
+            {quotaBlocked ? (
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div>
+              <div className="font-semibold">
+                {quotaBlocked
+                  ? 'Límite diario de 1 hora de grabación alcanzado'
+                  : 'Promo Fundadores · Cupo diario de grabación'}
+              </div>
+              <p className="text-[11px] opacity-85">
+                {quotaBlocked
+                  ? 'Completaste los 60 minutos diarios incluidos en tu mes gratis. La grabación se desbloquea automáticamente mañana.'
+                  : `Tu mes gratis incluye hasta ${dailyLimitMin} min diarios de grabación. Quedan ${remainingDailyMin} min disponibles hoy.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+            <span className="font-bold">
+              {usedDailyMin} / {dailyLimitMin} min
+            </span>
+            <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  quotaBlocked ? 'bg-rose-600' : 'bg-teal-600'
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round((usedDailyMin / Math.max(1, dailyLimitMin)) * 100)
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
@@ -248,7 +329,7 @@ export const HomeView: React.FC = () => {
               onDelete={() => {
                 openConfirm({
                   title: '¿Eliminar consulta?',
-                  description: `Se eliminará permanentemente la consulta "${session.reference || session.title}", incluyendo la grabación de audio y su transcripción de este equipo.`,
+                  description: `Se eliminará permanentemente la consulta "${session.reference || session.title}", incluyendo su transcripción y el audio asociado.`,
                   confirmText: 'Eliminar consulta',
                   cancelText: 'Cancelar',
                   isDestructive: true,
@@ -269,10 +350,11 @@ export const HomeView: React.FC = () => {
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
             {searchQuery
               ? 'Probá modificando el término de búsqueda o limpiá el filtro.'
-              : 'Presioná "Grabar consulta" para iniciar la captura de audio en tu consultorio. El audio permanecerá estrictamente en este equipo.'}
+              : 'Presioná "Grabar consulta" para capturar audio desde el micrófono, exportarlo en .wav o transcribirlo con Groq.'}
           </p>
           {!searchQuery && (
             <button
+              disabled={quotaBlocked}
               onClick={() => {
                 if (settings?.requireConsent) {
                   setShowModal(true);
@@ -280,9 +362,9 @@ export const HomeView: React.FC = () => {
                   startRecording();
                 }
               }}
-              className="mt-5 px-5 py-2.5 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950 hover:bg-teal-100 dark:hover:bg-teal-900/60 rounded-xl transition-colors"
+              className="mt-5 px-5 py-2.5 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
             >
-              Comenzar primera grabación
+              {quotaBlocked ? 'Cupo diario de 1 h alcanzado' : 'Comenzar primera grabación'}
             </button>
           )}
         </div>
@@ -482,7 +564,7 @@ const SessionRow: React.FC<{
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-amber-700 dark:text-amber-300 font-medium">
-                  Audio en otro dispositivo (solo lectura de texto aquí)
+                  Audio temporal no disponible en esta sesión
                 </span>
               </>
             ) : null}

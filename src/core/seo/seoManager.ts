@@ -20,14 +20,14 @@ export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> =
       'El Plan Profesional cuesta $40 USD por mes, con descuento trimestral del 15% ($34 USD/mes) o anual del 25% ($30 USD/mes). Todos los abonos se pagan exclusivamente en dólares (USD) mediante transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue) informando el comprobante dentro del sistema o por WhatsApp.',
   },
   {
-    question: '¿Las grabaciones de mis pacientes se suben a internet o quedan en mi equipo?',
+    question: '¿Cómo funciona la privacidad de mis grabaciones e historias clínicas en la nube?',
     answer:
-      'En el Plan Profesional el dictado por voz funciona directo en tu computadora o celular: el audio nunca sale de tu equipo. Si preferís guardar copias de tus audios en la nube para escucharlas desde otro dispositivo, podés elegir el Plan Extra (USD 59/mes). El Mega Plan no está disponible por el momento.',
+      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, el audio se procesa en memoria y se envía de forma segura a Groq únicamente para convertir voz en texto, sin almacenar grabaciones de audio en servidores externos salvo que contrates el Plan Extra (USD 59/mes) con respaldo R2.',
   },
   {
     question: '¿Puedo grabar y transcribir una consulta entera de una hora en el Plan Extra?',
     answer:
-      'Sí. Podés grabar consultas completas de 1 hora o más y el sistema transcribe la totalidad de la consulta. En el Plan Extra el respaldo en la nube comprime el audio de forma liviana y cuenta con una cláusula de uso razonable por consultorio de hasta 20 GB activos (más de 1.800 horas de grabación). Tus historias clínicas escritas y evoluciones quedan guardadas siempre sin límite.',
+      'Sí. Podés grabar consultas completas de 1 hora o más y el sistema transcribe la totalidad de la consulta con Groq. En el Plan Extra el respaldo en la nube comprime el audio de forma liviana y cuenta con una cláusula de uso razonable por consultorio de hasta 20 GB activos (más de 1.800 horas de grabación). Tus historias clínicas escritas y evoluciones quedan guardadas siempre sin límite.',
   },
   {
     question: '¿Puedo trabajar en Pesos Uruguayos ($ UYU) y en Dólares (USD) con mis pacientes?',
@@ -46,13 +46,25 @@ export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> =
   },
 ];
 
-export const CANONICAL_ORIGIN = 'https://odontohelper.com.uy';
+export function getCanonicalOrigin(): string {
+  const configured =
+    typeof import.meta !== 'undefined'
+      ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_SITE_URL
+      : undefined;
+  if (configured && configured.trim()) {
+    return configured.trim().replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
+  return 'https://odontohelper.workers.dev';
+}
 
 export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
   landing: {
     title: 'OdontoHelper Uruguay · Software Odontológico con Voz',
     description:
-      'Software odontológico en Uruguay: historia clínica digital, odontograma FDI, agenda y dictado por voz local. Probá 7 días gratis.',
+      'Software odontológico en Uruguay en Cloudflare: historia clínica digital, odontograma FDI, agenda y dictado por voz con Groq. Probá 7 días gratis.',
     canonicalPath: '/',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',
@@ -66,9 +78,9 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
     ogType: 'website',
   },
   'dictado-por-voz': {
-    title: 'Dictado por Voz Dental Offline · OdontoHelper Uruguay',
+    title: 'Dictado por Voz Dental con Groq · OdontoHelper Uruguay',
     description:
-      'Dictá historias clínicas por voz entre pacientes. Reconocimiento de piezas FDI y terminología dental sin enviar audio a la nube.',
+      'Dictá historias clínicas por voz entre pacientes con transcripción rápida en la nube vía Groq y reconocimiento de piezas FDI.',
     canonicalPath: '/dictado-por-voz',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',
@@ -84,7 +96,7 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
   'preguntas-frecuentes': {
     title: 'Preguntas Frecuentes · OdontoHelper Uruguay',
     description:
-      'Dudas sobre prueba gratis de 7 días, pago por transferencia en Uruguay, privacidad del dictado por voz, odontograma y resguardo clínico.',
+      'Dudas sobre prueba gratis de 7 días, pago por transferencia en Uruguay, privacidad en Cloudflare y Groq, odontograma y resguardo clínico.',
     canonicalPath: '/preguntas-frecuentes',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',
@@ -126,8 +138,9 @@ function removeCanonical(): void {
 export function applyPublicSeoMetadata(route: PublicMarketingRoute): void {
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
   const spec = getPublicSeoSpec(route);
-  const canonicalUrl = `${CANONICAL_ORIGIN}${spec.canonicalPath}`;
-  const ogImageUrl = `${CANONICAL_ORIGIN}/og-image.jpg`;
+  const origin = getCanonicalOrigin();
+  const canonicalUrl = `${origin}${spec.canonicalPath}`;
+  const ogImageUrl = `${origin}/og-image.jpg`;
 
   document.title = spec.title;
   upsertMeta('name', 'description', spec.description);

@@ -12,9 +12,8 @@ export const GROQ_SAMPLE_RATE = 16000;
 export const GROQ_MAX_CHUNK_SECONDS = 600;
 
 /**
- * Límites cuando se usa el proxy `/api/groq-transcribe`.
- * Vercel acepta como máximo 4,5 MB por request en el plan Hobby: 2 minutos de
- * WAV 16 kHz mono pesan ≈ 3,8 MB, así que dejamos margen para el multipart.
+ * Límites del proxy `/api/groq-transcribe` en Cloudflare Workers:
+ * 2 minutos de WAV 16 kHz mono ≈ 3,8 MB, rápidos y confiables en Workers free tier.
  */
 export const GROQ_PROXY_MAX_CHUNK_SECONDS = 120;
 export const GROQ_PROXY_MAX_UPLOAD_BYTES = 4.5 * 1024 * 1024;

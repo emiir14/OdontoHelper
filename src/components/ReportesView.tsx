@@ -14,6 +14,7 @@ import {
   downloadCsvFile,
   formatCurrencyHeading,
   formatMoney,
+  toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import {
   REPORT_DEFINITIONS,
@@ -54,31 +55,24 @@ import {
 
 type DatePreset = 'this_month' | 'last_month' | 'last_30' | 'this_year' | 'all' | 'custom';
 
-function toIsoDate(d: Date): string {
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 function getPresetDates(preset: Exclude<DatePreset, 'custom'>): { from: string; to: string } {
   const now = new Date();
-  const todayStr = toIsoDate(now);
+  const todayStr = toLocalIsoDate(now);
 
   switch (preset) {
     case 'this_month': {
       const start = new Date(now.getFullYear(), now.getMonth(), 1);
       const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      return { from: toIsoDate(start), to: toIsoDate(end) };
+      return { from: toLocalIsoDate(start), to: toLocalIsoDate(end) };
     }
     case 'last_month': {
       const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
       const end = new Date(now.getFullYear(), now.getMonth(), 0);
-      return { from: toIsoDate(start), to: toIsoDate(end) };
+      return { from: toLocalIsoDate(start), to: toLocalIsoDate(end) };
     }
     case 'last_30': {
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
-      return { from: toIsoDate(start), to: todayStr };
+      return { from: toLocalIsoDate(start), to: todayStr };
     }
     case 'this_year': {
       return { from: `${now.getFullYear()}-01-01`, to: `${now.getFullYear()}-12-31` };
@@ -327,7 +321,7 @@ export const ReportesView: React.FC = () => {
     ? datePreset === 'all'
       ? 'Todo el historial'
       : `${fromDate} al ${toDate}`
-    : `Estado actual al ${toIsoDate(new Date())}`;
+    : `Estado actual al ${toLocalIsoDate(new Date())}`;
 
   const tipoColIdx = reportData.columns.findIndex((c) => c.toLowerCase() === 'tipo');
 

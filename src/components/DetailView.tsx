@@ -18,7 +18,7 @@ import {
   FileText,
   Volume2,
   ShieldCheck,
-  Cpu,
+  Cloud,
   Radio,
   Sun,
   Mic,
@@ -119,6 +119,7 @@ export const DetailView: React.FC = () => {
     exportSessionAudioWav,
     setDraftDirty,
     guardNavigation,
+    recordingQuota,
     moduleQuery,
     setModuleQuery,
   } = useAppStore();
@@ -527,7 +528,7 @@ export const DetailView: React.FC = () => {
       practitioner
     );
     updateNoteDraftWithAutoSave(draft);
-    showToast('Ficha autocompletada desde la transcripción local', 'info');
+    showToast('Ficha autocompletada desde la transcripción', 'info');
   };
 
   const handleSelectPatient = (patientId: string) => {
@@ -889,14 +890,6 @@ export const DetailView: React.FC = () => {
                 <span>{new Date(activeSession.createdAt).toLocaleDateString('es-AR')}</span>
                 <span aria-hidden="true">·</span>
                 <span className="font-mono tabular-nums">{formatTimeDisplay(activeSession.durationSec)}</span>
-                {activeSession.modelTierUsed && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>
-                      Modelo: {activeSession.modelTierUsed === 'max' ? 'Máxima precisión' : 'Estándar clínico'}
-                    </span>
-                  </>
-                )}
               </div>
             </div>
           )}
@@ -1047,7 +1040,7 @@ export const DetailView: React.FC = () => {
             onClick={() => {
               openConfirm({
                 title: '¿Eliminar consulta?',
-                description: `Se eliminará permanentemente la consulta "${activeSession.reference || activeSession.title}", incluyendo la grabación de audio y su transcripción de este equipo.`,
+                description: `Se eliminará permanentemente la consulta "${activeSession.reference || activeSession.title}", incluyendo su transcripción y el audio asociado.`,
                 confirmText: 'Eliminar consulta',
                 cancelText: 'Cancelar',
                 isDestructive: true,
@@ -1180,11 +1173,21 @@ export const DetailView: React.FC = () => {
                 {!isTranscribingThisSession && (
                   <button
                     type="button"
+                    disabled={Boolean(recordingQuota?.blocked)}
                     onClick={() => appendRecordingToSession(activeSession.id)}
-                    className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 border border-teal-200/80 dark:border-teal-800/60 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
+                    title={
+                      recordingQuota?.blocked
+                        ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                        : 'Anexar nota de voz a esta consulta'
+                    }
+                    className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50/70 dark:bg-teal-950/40 hover:bg-teal-100 dark:hover:bg-teal-900/50 border border-teal-200/80 dark:border-teal-800/60 disabled:opacity-45 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                   >
                     <Mic className="w-3.5 h-3.5 text-teal-600" />
-                    <span>Anexar nota de voz</span>
+                    <span>
+                      {recordingQuota?.blocked
+                        ? 'Cupo diario de 1 h agotado'
+                        : 'Anexar nota de voz'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1197,7 +1200,7 @@ export const DetailView: React.FC = () => {
                 </div>
                 <div className="min-w-0 space-y-1">
                   <h2 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
-                    Audio local en otro dispositivo
+                    Audio no disponible en esta sesión
                   </h2>
                   <div className="text-[11px] text-amber-900/90 dark:text-amber-200/90 space-y-0.5">
                     <div className="font-mono break-all">
@@ -1206,13 +1209,13 @@ export const DetailView: React.FC = () => {
                     <div>
                       Grabado en:{' '}
                       <span className="font-semibold">
-                        {activeSession.recordedDeviceLabel || 'Otro equipo o navegador'}
+                        {activeSession.recordedDeviceLabel || 'Otro equipo o sesión'}
                       </span>{' '}
                       · Duración {formatTimeDisplay(activeSession.durationSec)}
                     </div>
                   </div>
                   <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85 leading-relaxed pt-0.5">
-                    En el plan gratuito los audios viven solo en el equipo donde se grabaron (no se suben a la nube). Podés ver, editar y exportar la transcripción acá, pero la reproducción y descarga .wav solo están disponibles en el equipo original.
+                    En el plan actual el audio grabado se mantiene en memoria durante la sesión donde se capturó y no se sube al servidor. Podés ver, editar y exportar la transcripción desde cualquier dispositivo.
                   </p>
                 </div>
               </div>
@@ -1276,14 +1279,12 @@ export const DetailView: React.FC = () => {
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isTranscribingThisSession
-                        ? transcriptionProgress?.activeBackend === 'groq'
-                          ? 'Procesando en la nube'
-                          : 'Motor local en tu equipo'
+                        ? 'Procesando en la nube con Groq'
                         : activeTranscript.length > 0
                         ? `${activeTranscript.length} fragmentos ya guardados`
                         : cloudReady
-                        ? 'Nube lista: se transcribe al detener (mínimo 5 s de voz)'
-                        : 'Audio listo para convertir a texto'}
+                        ? 'Groq listo: transcripción rápida (mínimo 5 s de voz)'
+                        : 'Activá Groq para convertir este audio a texto'}
                     </p>
                     {!isTranscribingThisSession && groqConfig.enabled && groqServer.checked && !cloudReady && (
                       <div className="space-y-1.5">
@@ -1300,7 +1301,7 @@ export const DetailView: React.FC = () => {
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors min-h-[32px]"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Aceptar aviso y transcribir en la nube</span>
+                            <span>Aceptar aviso y transcribir con Groq</span>
                           </button>
                         )}
                       </div>
@@ -1321,18 +1322,10 @@ export const DetailView: React.FC = () => {
                     )}
                     <span
                       className="inline-flex items-center gap-1"
-                      title={
-                        transcriptionProgress?.activeBackend === 'groq'
-                          ? 'Procesando en la nube'
-                          : 'Procesando en tu equipo (motor local)'
-                      }
+                      title="Procesando en la nube con Groq"
                     >
-                      <Cpu className="w-3.5 h-3.5 text-teal-600" />
-                      {transcriptionProgress?.activeBackend === 'groq'
-                        ? 'NUBE'
-                        : transcriptionProgress?.activeBackend
-                        ? `LOCAL · ${transcriptionProgress.activeBackend.toUpperCase()}`
-                        : 'LOCAL'}
+                      <Cloud className="w-3.5 h-3.5 text-teal-600" />
+                      GROQ
                     </span>
                   </div>
                 )}
@@ -1358,11 +1351,7 @@ export const DetailView: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
-                      <span>
-                        {transcriptionProgress?.isDownloadingModel
-                          ? 'Descargando o preparando modelo...'
-                          : 'Analizando fragmento de voz...'}
-                      </span>
+                      <span>Analizando fragmento de voz...</span>
                       <span>Restan: {formatRemainingTime(transcriptionProgress?.estimatedRemainingSec || 0)}</span>
                     </div>
                   </div>
@@ -1389,10 +1378,10 @@ export const DetailView: React.FC = () => {
                   <div className="p-3 rounded-2xl bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200 space-y-1">
                     <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>Protección contra recargas activa</span>
+                      <span>Guardado incremental activo</span>
                     </div>
                     <p className="text-[10.5px] leading-relaxed text-amber-800/90 dark:text-amber-300/90">
-                      Cada fragmento se guarda al instante en tu dispositivo para reanudarlo cuando quieras.
+                      Cada fragmento transcrito se guarda de inmediato en Cloudflare D1.
                     </p>
                   </div>
 
@@ -1431,8 +1420,8 @@ export const DetailView: React.FC = () => {
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {activeTranscriptionMode === 'dental'
-                      ? 'Whisper segmentará el audio, filtrará silencios y aplicará tu glosario odontológico.'
-                      : 'Whisper transcribirá el audio en español general sin forzar términos odontológicos.'}
+                      ? 'Groq segmentará el audio, filtrará silencios y aplicará tu glosario odontológico.'
+                      : 'Groq transcribirá el audio en español general sin forzar términos odontológicos.'}
                   </p>
                   <button
                     onClick={() => startTranscription(activeSession.id)}
@@ -1442,12 +1431,10 @@ export const DetailView: React.FC = () => {
                     <Sparkles className="w-4 h-4" />
                     <span>
                       {isAudioRemoteOtherDevice
-                        ? 'Audio en otro dispositivo'
+                        ? 'Audio no disponible en esta sesión'
                         : activeTranscript.length > 0
-                        ? 'Reanudar transcripción'
-                        : cloudReady
-                        ? 'Iniciar transcripción en la nube'
-                        : 'Iniciar transcripción local'}
+                        ? 'Reanudar transcripción con Groq'
+                        : 'Iniciar transcripción con Groq'}
                     </span>
                   </button>
                 </div>
@@ -1457,12 +1444,12 @@ export const DetailView: React.FC = () => {
             <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-3">
               <div className="flex items-center gap-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                 <HardDrive className="w-4 h-4 text-slate-500" />
-                <span>Acciones y datos locales</span>
+                <span>Acciones de audio y transcripción</span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {isAudioRemoteOtherDevice
-                  ? `El audio original reside en "${activeSession.recordedDeviceLabel || 'otro dispositivo'}". Para volver a transcribir, reproducir o exportar el .wav, abrí esta consulta en ese equipo.`
-                  : 'Podés cambiar el contexto o modelo y volver a transcribir con el audio guardado, o liberar el archivo de audio.'}
+                  ? `El audio original se capturó en "${activeSession.recordedDeviceLabel || 'otra sesión'}". Podés ver, editar y exportar la transcripción desde cualquier dispositivo.`
+                  : 'Podés cambiar el contexto o modelo en Configuración y volver a transcribir con el audio en memoria, o liberar el archivo de audio.'}
               </p>
               <div className="space-y-2.5 pt-1">
                 {hasLocalAudio && (
@@ -1517,7 +1504,7 @@ export const DetailView: React.FC = () => {
                       onClick={() => {
                         openConfirm({
                           title: '¿Borrar archivo de audio?',
-                          description: 'Se liberará el espacio de almacenamiento del audio en tu dispositivo (~115 MB/hora). La transcripción de texto se conservará intacta.',
+                          description: 'Se liberará el audio en memoria de esta sesión. La transcripción de texto se conservará intacta en Cloudflare D1.',
                           confirmText: 'Borrar solo audio',
                           cancelText: 'Cancelar',
                           isDestructive: false,

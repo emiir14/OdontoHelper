@@ -12,7 +12,6 @@ export type RoutableAppView =
   | 'home'
   | 'recording'
   | 'detail'
-  | 'downloads'
   | 'privacy'
   | 'patients-search'
   | 'patient-new'
@@ -492,7 +491,6 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     if (!second) return { ...base, currentView: 'home' };
     if (second === 'grabando') return { ...base, currentView: 'recording' };
     if (second === 'privacidad') return { ...base, currentView: 'privacy' };
-    if (second === 'descargas') return { ...base, currentView: 'downloads' };
     if (isOpaqueEntityId(second)) {
       return { ...base, currentView: 'detail', currentSessionId: second };
     }
@@ -637,9 +635,6 @@ export function buildAppUrl(state: RouteStateInput): string {
     case 'privacy':
       basePath = '/dictar/privacidad';
       break;
-    case 'downloads':
-      basePath = '/dictar/descargas';
-      break;
     case 'detail':
       basePath = isOpaqueEntityId(state.currentSessionId)
         ? `/dictar/${state.currentSessionId}`
@@ -724,8 +719,7 @@ export function getModuleDocumentTitle(state: RouteStateInput): string {
     home: 'Dictar historia clínica · OdontoHelper',
     recording: 'Grabación en curso · OdontoHelper',
     detail: 'Detalle de dictado · OdontoHelper',
-    downloads: 'Descargas nativas · OdontoHelper',
-    privacy: 'Privacidad local · OdontoHelper',
+    privacy: 'Privacidad y seguridad · OdontoHelper',
     'patients-search': state.selectedPatientId
       ? 'Ficha clínica · OdontoHelper'
       : 'Buscar Paciente · OdontoHelper',

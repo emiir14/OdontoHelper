@@ -501,7 +501,7 @@ export const VoiceToCalendarWalkthrough: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <span className="flex items-center gap-2 font-medium text-teal-700 dark:text-teal-300">
                   <Mic className="w-3.5 h-3.5" />
-                  Grabación continua · Resguardada en tu dispositivo
+                  Grabación continua · Captura en memoria en tu equipo
                 </span>
                 <span className="font-mono text-[11px] text-slate-500">Consultorio Centro</span>
               </div>
@@ -565,7 +565,7 @@ export const VoiceToCalendarWalkthrough: React.FC = () => {
                 ”
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                El audio se guarda automáticamente mientras hablás para que no pierdas ningún dato aunque se corte internet.
+                El audio se captura de forma continua y se transcribe en segundos con Groq al finalizar la consulta.
               </p>
             </div>
           </div>

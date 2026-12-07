@@ -1,26 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const {
-  mockGetSupabaseClient,
-  mockIsSupabaseConfigured,
-} = vi.hoisted(() => ({
-  mockGetSupabaseClient: vi.fn(),
-  mockIsSupabaseConfigured: vi.fn(() => false),
-}));
-
-vi.mock('../src/adapters/supabase/supabaseClient', () => ({
-  getSupabaseClient: mockGetSupabaseClient,
-  isSupabaseConfigured: mockIsSupabaseConfigured,
-}));
-
-import { db } from '../src/adapters/local/db';
-import { LocalAudioStore } from '../src/adapters/local/LocalAudioStore';
+import * as CloudflareClient from '../src/adapters/cloudflare/CloudflareClient';
+import { CloudflarePatientFileStore } from '../src/adapters/cloudflare/CloudflareRepositories';
+import { MemoryAudioStore } from '../src/adapters/memory/MemoryAudioStore';
 import {
-  CloudRequiredPatientFileError,
   sharedAudioStore,
   sharedPatientFileStore,
 } from '../src/adapters/repositoryRegistry';
-import { SupabasePatientFileStore } from '../src/adapters/supabase/SupabaseRepositories';
 import {
   CloudAudioUploadBlockedError,
   ICloudAudioStorageAdapter,
@@ -68,58 +54,26 @@ function createMemoryStorage(): Storage {
   };
 }
 
-describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => {
+describe('Patient Files Cloudflare Sync vs In-Memory Session Audio Architecture', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('keeps sharedAudioStore strictly local while routing sharedPatientFileStore through pickRepo', () => {
-    expect(sharedAudioStore).toBeInstanceOf(LocalAudioStore);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps sharedAudioStore strictly in memory while routing sharedPatientFileStore through Cloudflare REST', () => {
+    expect(sharedAudioStore).toBeInstanceOf(MemoryAudioStore);
+    expect(sharedPatientFileStore).toBeInstanceOf(CloudflarePatientFileStore);
     expect(typeof sharedPatientFileStore.getAll).toBe('function');
     expect(typeof sharedPatientFileStore.add).toBe('function');
     expect(typeof sharedPatientFileStore.delete).toBe('function');
   });
 
-  it('syncs patient radiographs and files to Supabase when table exists', async () => {
-    const upsertMock = vi.fn().mockResolvedValue({ error: null });
-    const orderMock = vi.fn().mockResolvedValue({
-      data: [
-        {
-          id: 'pf_1',
-          workspace_id: 'ws_1',
-          patient_id: 'pat_1',
-          name: 'rx_periapical.png',
-          category: 'radiografia',
-          mime_type: 'image/png',
-          size_bytes: 2048,
-          data_url: 'data:image/png;base64,AAA=',
-          notes: 'Pieza 3.6',
-          captured_at: '2026-11-19',
-          created_at: 1700000000000,
-        },
-      ],
-      error: null,
-    });
-    const eqSelectMock = vi.fn(() => ({ order: orderMock }));
-    const selectMock = vi.fn(() => ({ eq: eqSelectMock, order: orderMock }));
-    const eqDeleteMock = vi.fn().mockResolvedValue({ error: null });
-    const deleteMock = vi.fn(() => ({ eq: eqDeleteMock }));
-
-    mockGetSupabaseClient.mockReturnValue({
-      from: vi.fn((table: string) => {
-        expect(table).toBe('patient_files');
-        return {
-          select: selectMock,
-          upsert: upsertMock,
-          delete: deleteMock,
-        };
-      }),
-    });
-
-    const store = new SupabasePatientFileStore();
-    const files = await store.getAll('ws_1');
-    expect(files).toHaveLength(1);
-    expect(files[0]).toEqual({
+  it('syncs patient radiographs and files to Cloudflare D1 endpoints and retrieves per-patient attachments', async () => {
+    const mockFile: PatientFileAttachment = {
       id: 'pf_1',
       workspaceId: 'ws_1',
       patientId: 'pat_1',
@@ -131,97 +85,71 @@ describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => 
       notes: 'Pieza 3.6',
       capturedAt: '2026-11-19',
       createdAt: 1700000000000,
-    });
+    };
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, files: [mockFile] }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, file: mockFile }), { status: 201 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, files: [mockFile] }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), { status: 200 })
+      );
+
+    const store = new CloudflarePatientFileStore();
+    const files = await store.getAll('ws_1');
+    expect(files).toEqual([mockFile]);
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      '/api/patient-files',
+      expect.objectContaining({ method: 'GET' })
+    );
 
     const newFile: PatientFileAttachment = {
+      ...mockFile,
       id: 'pf_2',
-      workspaceId: 'ws_1',
-      patientId: 'pat_1',
       name: 'panoramica.jpg',
-      category: 'radiografia',
       mimeType: 'image/jpeg',
-      sizeBytes: 4096,
-      dataUrl: 'data:image/jpeg;base64,BBB=',
-      capturedAt: '2026-11-19',
-      createdAt: 1700000001000,
     };
     await store.add(newFile);
-    expect(upsertMock).toHaveBeenCalledWith(
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      2,
+      '/api/patient-files',
       expect.objectContaining({
-        id: 'pf_2',
-        workspace_id: 'ws_1',
-        patient_id: 'pat_1',
-        name: 'panoramica.jpg',
+        method: 'POST',
+        body: JSON.stringify(newFile),
       })
+    );
+
+    const byPatient = await store.getByPatientId('ws_1', 'pat_1');
+    expect(byPatient).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      3,
+      '/api/patient-files?patientId=pat_1',
+      expect.objectContaining({ method: 'GET' })
     );
 
     await store.delete('pf_2');
-    expect(eqDeleteMock).toHaveBeenCalledWith('id', 'pf_2');
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      4,
+      '/api/patient-files/pf_2',
+      expect.objectContaining({ method: 'DELETE' })
+    );
   });
 
-  it('throws explicitly without IndexedDB fallback when Supabase patient_files table is missing', async () => {
-    const missingError = {
-      message: "Could not find the table 'public.patient_files' in the schema cache",
-    };
-
-    mockGetSupabaseClient.mockReturnValue({
-      from: vi.fn(() => ({
-        select: () => ({
-          order: vi.fn().mockResolvedValue({ data: null, error: missingError }),
-          eq: () => ({
-            order: vi.fn().mockResolvedValue({ data: null, error: missingError }),
-          }),
-        }),
-        upsert: vi.fn().mockResolvedValue({ error: missingError }),
-        delete: () => ({
-          eq: vi.fn().mockResolvedValue({ error: missingError }),
-        }),
-      })),
-    });
-
-    const store = new SupabasePatientFileStore();
-    await expect(store.getAll('ws_1')).rejects.toThrow("La tabla 'patient_files' no existe en Supabase");
-
-    const attachment: PatientFileAttachment = {
-      id: 'pf_cloud_only',
-      workspaceId: 'ws_1',
-      patientId: 'pat_1',
-      name: 'rx_36.png',
-      category: 'radiografia',
-      mimeType: 'image/png',
-      sizeBytes: 512,
-      dataUrl: 'data:image/png;base64,CCC=',
-      capturedAt: '2026-11-19',
-      createdAt: 1700000002000,
-    };
-    await expect(store.add(attachment)).rejects.toThrow("La tabla 'patient_files' no existe en Supabase");
-    await expect(store.delete('pf_cloud_only')).rejects.toThrow("La tabla 'patient_files' no existe en Supabase");
-  });
-
-  it('rejects clinical file operations via CloudRequiredPatientFileError when no cloud DB is active and surfaces error in store', async () => {
-    mockIsSupabaseConfigured.mockReturnValue(false);
-    vi.stubGlobal('localStorage', createMemoryStorage());
-
-    await expect(sharedPatientFileStore.getAll('ws_1')).rejects.toBeInstanceOf(
-      CloudRequiredPatientFileError
+  it('surfaces Cloudflare API errors without falling back to local browser storage', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ok: false, error: 'AUTH_REQUIRED' }), { status: 401 })
     );
-    await expect(
-      sharedPatientFileStore.add({
-        id: 'pf_blocked',
-        workspaceId: 'ws_1',
-        patientId: 'pat_1',
-        name: 'rx.png',
-        category: 'radiografia',
-        mimeType: 'image/png',
-        sizeBytes: 128,
-        dataUrl: 'data:image/png;base64,DDD=',
-        capturedAt: '2026-11-19',
-        createdAt: 1700000003000,
-      })
-    ).rejects.toBeInstanceOf(CloudRequiredPatientFileError);
-    await expect(sharedPatientFileStore.delete('pf_blocked')).rejects.toBeInstanceOf(
-      CloudRequiredPatientFileError
-    );
+
+    const store = new CloudflarePatientFileStore();
+    await expect(store.getAll('ws_1')).rejects.toThrow('AUTH_REQUIRED');
 
     useAppStore.setState({
       workspace: {
@@ -246,120 +174,73 @@ describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => 
     });
     expect(added).toBeNull();
     expect(useAppStore.getState().patientFiles).toEqual([]);
-    expect(useAppStore.getState().patientFilesCloudError).toContain('exclusivamente en la nube');
+    expect(useAppStore.getState().patientFilesCloudError).toContain('AUTH_REQUIRED');
     expect(useAppStore.getState().toastMessage?.type).toBe('warning');
-
-    vi.unstubAllGlobals();
   });
 
-  it('uploads radiographs to Supabase Storage, hydrates signed URLs in getByPatientId, and cleans up storage on delete', async () => {
-    const uploadMock = vi.fn().mockResolvedValue({ error: null });
-    const createSignedUrlMock = vi.fn().mockResolvedValue({
-      data: { signedUrl: 'https://proj.supabase.co/storage/v1/object/sign/patient-files/ws_1/pat_1/pf_st1.png?token=abc' },
-    });
-    const createSignedUrlsMock = vi.fn().mockResolvedValue({
-      data: [
-        {
-          path: 'ws_1/pat_1/pf_st1.png',
-          signedUrl: 'https://proj.supabase.co/storage/v1/object/sign/patient-files/ws_1/pat_1/pf_st1.png?token=fresh',
-        },
-      ],
-    });
-    const removeMock = vi.fn().mockResolvedValue({ error: null });
-
-    const upsertMock = vi.fn().mockResolvedValue({ error: null });
-    const orderMock = vi.fn().mockResolvedValue({
-      data: [
-        {
-          id: 'pf_st1',
-          workspace_id: 'ws_1',
-          patient_id: 'pat_1',
-          name: 'rx_36.png',
-          category: 'radiografia',
-          mime_type: 'image/png',
-          size_bytes: 12,
-          data_url: '',
-          storage_path: 'ws_1/pat_1/pf_st1.png',
-          notes: 'Endodoncia',
-          captured_at: '2026-11-20',
-          created_at: 1700000005000,
-        },
-      ],
-      error: null,
-    });
-    const eqPatientMock = vi.fn(() => ({ order: orderMock }));
-    const maybeSingleMock = vi.fn().mockResolvedValue({
-      data: { storage_path: 'ws_1/pat_1/pf_st1.png' },
-      error: null,
-    });
-    const eqIdSelectMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }));
-    const eqIdDeleteMock = vi.fn().mockResolvedValue({ error: null });
-
-    mockGetSupabaseClient.mockReturnValue({
-      from: vi.fn((table: string) => {
-        expect(table).toBe('patient_files');
-        return {
-          select: (cols: string) =>
-            cols === 'storage_path' ? { eq: eqIdSelectMock } : { eq: eqPatientMock, order: orderMock },
-          upsert: upsertMock,
-          delete: () => ({ eq: eqIdDeleteMock }),
-        };
-      }),
-      storage: {
-        from: vi.fn((bucket: string) => {
-          expect(bucket).toBe('patient-files');
-          return {
-            upload: uploadMock,
-            createSignedUrl: createSignedUrlMock,
-            createSignedUrls: createSignedUrlsMock,
-            remove: removeMock,
-          };
-        }),
-      },
-    });
-
-    const store = new SupabasePatientFileStore();
-    const attachment: PatientFileAttachment = {
-      id: 'pf_st1',
-      workspaceId: 'ws_1',
-      patientId: 'pat_1',
-      name: 'rx_36.png',
-      category: 'radiografia',
-      mimeType: 'image/png',
-      sizeBytes: 3,
-      dataUrl: 'data:image/png;base64,AAAA',
-      capturedAt: '2026-11-20',
-      createdAt: 1700000005000,
-    };
-
-    await store.add(attachment);
-    expect(uploadMock).toHaveBeenCalledWith(
-      'ws_1/pat_1/pf_st1.png',
-      expect.any(Blob),
-      expect.objectContaining({ contentType: 'image/png', upsert: true })
-    );
-    expect(upsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'pf_st1',
-        storage_path: 'ws_1/pat_1/pf_st1.png',
-        data_url: '',
-      })
-    );
-    expect(attachment.dataUrl).toContain('token=abc');
-
-    const byPatient = await store.getByPatientId('ws_1', 'pat_1');
-    expect(eqPatientMock).toHaveBeenCalledWith('patient_id', 'pat_1');
-    expect(createSignedUrlsMock).toHaveBeenCalledWith(['ws_1/pat_1/pf_st1.png'], 3600);
-    expect(byPatient[0].dataUrl).toContain('token=fresh');
-
-    await store.delete('pf_st1');
-    expect(removeMock).toHaveBeenCalledWith(['ws_1/pat_1/pf_st1.png']);
-    expect(eqIdDeleteMock).toHaveBeenCalledWith('id', 'pf_st1');
-  });
-
-  it('loads patientFiles lazily per patient on selectPatient and updates EMR mutations incrementally without full loadEmrData reload', async () => {
+  it('loads EMR state via single Cloudflare bootstrap call, fetches patientFiles lazily per patient, and updates patient mutations incrementally', async () => {
     const mod = await import('../src/store/useAppStore');
     const storeState = mod.useAppStore.getState();
+
+    const bootstrapSpy = vi
+      .spyOn(CloudflareClient, 'fetchCloudflareBootstrap')
+      .mockResolvedValue({
+        user: {
+          id: 'u_1',
+          email: 'dr@clinica.uy',
+          username: null,
+          fullName: 'Dr. Marcos',
+        },
+        workspace: {
+          id: 'ws_lazy',
+          name: 'Personal',
+          slug: 'personal',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        profile: {
+          id: 'prof_1',
+          workspaceId: 'ws_lazy',
+          fullName: 'Dr. Marcos',
+          role: 'owner',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        settings: mod.useAppStore.getState().settings!,
+        glossary: [],
+        patients: [],
+        providers: [],
+        appointments: [],
+        sessions: [],
+        transcriptSegments: [],
+        activityLog: [],
+        professionals: [
+          {
+            id: 'cprof_1',
+            workspaceId: 'ws_lazy',
+            fullName: 'Dr. Marcos',
+            role: 'owner',
+            agendaColor: '#0d9488',
+            canViewFinance: true,
+            active: true,
+            createdAt: 1,
+            updatedAt: 1,
+          },
+        ],
+        clinicalEvolutions: [],
+        odontograms: [],
+        periodontograms: [],
+        treatmentPlans: [],
+        financialTransactions: [],
+        labOrders: [],
+        patientFiles: [],
+        patientShares: [],
+        subscription: null,
+        transferRequests: [],
+        treatmentCatalog: [],
+        referralCommissions: [],
+        recordingQuota: null,
+      });
 
     const fileGetAllSpy = vi.spyOn(mod.patientFileStore, 'getAll').mockResolvedValue([]);
     const fileGetByPatSpy = vi.spyOn(mod.patientFileStore, 'getByPatientId').mockResolvedValue([
@@ -371,35 +252,11 @@ describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => 
         category: 'radiografia',
         mimeType: 'image/png',
         sizeBytes: 100,
-        dataUrl: 'https://example.com/rx.png',
+        dataUrl: 'data:image/png;base64,AAA=',
         capturedAt: '2026-11-20',
         createdAt: 1700000000000,
       },
     ]);
-
-    vi.spyOn(mod.patientRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.providerRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.appointmentRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.activityRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.professionalRepo, 'getAll').mockResolvedValue([
-      {
-        id: 'cprof_1',
-        workspaceId: 'ws_lazy',
-        fullName: 'Dr. Marcos',
-        role: 'owner',
-        agendaColor: '#0d9488',
-        canViewFinance: true,
-        active: true,
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ]);
-    vi.spyOn(mod.evolutionRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.odontogramRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.periodontogramRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.treatmentPlanRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.financialTxRepo, 'getAll').mockResolvedValue([]);
-    vi.spyOn(mod.labOrderRepo, 'getAll').mockResolvedValue([]);
     vi.spyOn(mod.patientRepo, 'create').mockResolvedValue(undefined);
     vi.spyOn(mod.activityRepo, 'add').mockResolvedValue(undefined);
 
@@ -417,6 +274,7 @@ describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => 
     });
 
     await storeState.loadEmrData();
+    expect(bootstrapSpy).toHaveBeenCalledTimes(1);
     expect(fileGetAllSpy).not.toHaveBeenCalled();
 
     mod.useAppStore.getState().selectPatient('pat_lazy');
@@ -439,8 +297,6 @@ describe('Patient Files Cloud Sync vs Strictly Local Audio Architecture', () => 
       true
     );
     expect(mod.useAppStore.getState().patientIndexes.patientsById.has(created!.id)).toBe(true);
-
-    vi.restoreAllMocks();
   });
 });
 
@@ -573,7 +429,7 @@ describe('Local Device Identity & Local Audio WAV Export', () => {
     expect(buildRecordingAudioFileName('', ts)).toBe('consulta_2026-11-19_1405.wav');
   });
 
-  it('reports local audio availability map and builds a valid RIFF/WAVE PCM blob for direct export', async () => {
+  it('reports in-memory audio availability map, deletes entries cleanly, and builds a valid RIFF/WAVE PCM blob for direct export', async () => {
     const pcmSamples = new Int16Array([0, 16384, -16384, 32767]);
     const chunk: AudioChunk = {
       id: 'chk_1',
@@ -587,16 +443,9 @@ describe('Local Device Identity & Local Audio WAV Export', () => {
       createdAt: 1700000000000,
     };
 
-    const whereSpy = vi.spyOn(db, 'audioChunks', 'get').mockReturnValue({
-      where: () => ({
-        equals: (sessId: string) => ({
-          count: async () => (sessId === 'sess_local' ? 1 : 0),
-          sortBy: async () => (sessId === 'sess_local' ? [chunk] : []),
-        }),
-      }),
-    } as unknown as typeof db.audioChunks);
+    const store = new MemoryAudioStore();
+    await store.addChunk(chunk);
 
-    const store = new LocalAudioStore();
     expect(await store.hasAudio('sess_local')).toBe(true);
     expect(await store.hasAudio('sess_other_device')).toBe(false);
 
@@ -635,7 +484,8 @@ describe('Local Device Identity & Local Audio WAV Export', () => {
     expect(view.getUint32(24, true)).toBe(16000); // Sample rate
     expect(view.getUint32(40, true)).toBe(pcmSamples.byteLength);
 
-    whereSpy.mockRestore();
+    await store.deleteAudio('sess_local');
+    expect(await store.hasAudio('sess_local')).toBe(false);
   });
 });
 

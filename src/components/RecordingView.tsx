@@ -36,6 +36,7 @@ export const RecordingView: React.FC = () => {
     openConfirm,
     storageUsage,
     pendingNextPatientModal,
+    recordingQuota,
   } = useAppStore();
 
   const [secondsSinceLastSave, setSecondsSinceLastSave] = useState(0);
@@ -45,6 +46,16 @@ export const RecordingView: React.FC = () => {
   const cloudReady =
     groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
   const missingCloudSeconds = Math.max(0, 5 - recordingDurationSec);
+  const dailyLimitSec =
+    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
+      ? recordingQuota.dailyLimitSec
+      : null;
+  const projectedDailyUsedSec = dailyLimitSec
+    ? Math.min(dailyLimitSec, recordingQuota!.usedSecondsToday + recordingDurationSec)
+    : 0;
+  const remainingDailySec = dailyLimitSec
+    ? Math.max(0, dailyLimitSec - projectedDailyUsedSec)
+    : null;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -89,7 +100,7 @@ export const RecordingView: React.FC = () => {
           <span>
             {secondsSinceLastSave <= 2
               ? 'Guardado automático hace instantes'
-              : `Guardado local hace ${secondsSinceLastSave}s`}
+              : `Guardado en memoria hace ${secondsSinceLastSave}s`}
           </span>
         </div>
 
@@ -141,6 +152,26 @@ export const RecordingView: React.FC = () => {
             <span>
               <span className="font-semibold">Dictado en la nube:</span> necesita al menos 5
               segundos de voz. Llevás {recordingDurationSec} s, faltan {missingCloudSeconds} s.
+            </span>
+          </div>
+        )}
+
+        {dailyLimitSec !== null && remainingDailySec !== null && (
+          <div
+            className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs font-mono tabular-nums ${
+              remainingDailySec <= 60
+                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
+                : remainingDailySec <= 300
+                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-700 dark:text-slate-200'
+            }`}
+          >
+            <span className="font-sans font-semibold">
+              Tope diario Promo Fundadores (1 h/día)
+            </span>
+            <span>
+              Usado hoy: {formatLargeTimer(projectedDailyUsedSec)} /{' '}
+              {formatLargeTimer(dailyLimitSec)} · Restan {formatLargeTimer(remainingDailySec)}
             </span>
           </div>
         )}
@@ -229,8 +260,9 @@ export const RecordingView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
           {!appendingToSessionId && !isQuickDictationMode && (
             <button
+              disabled={Boolean(recordingQuota?.blocked)}
               onClick={() => nextPatient()}
-              className="flex-1 sm:flex-none px-4 sm:px-5 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-teal-950 dark:text-teal-100 bg-teal-100 hover:bg-teal-200 dark:bg-teal-900/60 dark:hover:bg-teal-800/70 border border-teal-300 dark:border-teal-700 active:scale-95 transition-all flex items-center justify-center gap-2 min-h-[48px] shadow-xs cursor-pointer text-center whitespace-normal sm:whitespace-nowrap"
+              className="flex-1 sm:flex-none px-4 sm:px-5 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-teal-950 dark:text-teal-100 bg-teal-100 hover:bg-teal-200 dark:bg-teal-900/60 dark:hover:bg-teal-800/70 border border-teal-300 dark:border-teal-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-95 transition-all flex items-center justify-center gap-2 min-h-[48px] shadow-xs cursor-pointer text-center whitespace-normal sm:whitespace-nowrap"
               title="Guarda la consulta actual e inicia la del próximo paciente de inmediato sin pausar la grabación"
             >
               <UserPlus className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
@@ -240,8 +272,9 @@ export const RecordingView: React.FC = () => {
 
           {isPaused ? (
             <button
+              disabled={Boolean(recordingQuota?.blocked)}
               onClick={() => resumeRecording()}
-              className="flex-1 sm:flex-none px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap"
+              className="flex-1 sm:flex-none px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>Reanudar</span>

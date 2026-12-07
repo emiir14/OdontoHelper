@@ -1,5 +1,5 @@
 import React from 'react';
-import { DownloadCloud, Mic, ShieldCheck, Sparkles } from 'lucide-react';
+import { Cloud, Mic, ShieldCheck, Sparkles } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -14,7 +14,7 @@ export const OnboardingModal: React.FC = () => {
       onClose={closeOnboarding}
       size="lg"
       title="Bienvenido a OdontoHelper"
-      subtitle="Historias clínicas, agenda y transcripción odontológica 100% en tu dispositivo."
+      subtitle="Historias clínicas, agenda y dictado por voz en la nube para tu consultorio."
       icon={
         <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-xs">
           <Sparkles className="w-5 h-5" />
@@ -33,24 +33,24 @@ export const OnboardingModal: React.FC = () => {
           </div>
           <div>
             <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              1. Audio y transcripción 100% locales
+              1. Tu consultorio sincronizado en Cloudflare D1
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              El audio crudo y el procesamiento del modelo Whisper se ejecutan exclusivamente en tu navegador. Ninguna grabación se sube a servidores de audio.
+              Pacientes, evoluciones clínicas, odontogramas, agenda y caja quedan resguardados por consultorio y disponibles desde cualquier dispositivo.
             </p>
           </div>
         </div>
 
         <div className="flex items-start gap-3.5">
           <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0 mt-0.5">
-            <DownloadCloud className="w-4 h-4" />
+            <Cloud className="w-4 h-4" />
           </div>
           <div>
             <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              2. Descarga única del modelo
+              2. Transcripción rápida con Groq
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              La primera vez que transcribas, se descargará el modelo de Whisper (~75MB a 350MB). Luego queda cacheado y funciona de forma offline.
+              El audio se captura en memoria y se transcribe en segundos mediante Groq sin esperar descargas pesadas ni consumir tu CPU.
             </p>
           </div>
         </div>
@@ -64,7 +64,7 @@ export const OnboardingModal: React.FC = () => {
               3. Permiso de micrófono
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              Tu navegador solicitará acceso al micrófono al iniciar tu primera consulta. Podés dejar el teléfono sobre tu escritorio durante la sesión.
+              Tu navegador solicitará acceso al micrófono al iniciar tu primera consulta. Podés dejar el teléfono o computadora sobre tu escritorio durante la sesión.
             </p>
           </div>
         </div>

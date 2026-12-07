@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getPageRange } from '../src/components/ui/Pagination';
 import { computeVirtualWindow } from '../src/components/ui/VirtualList';
 import {
@@ -34,12 +34,7 @@ import {
   Patient,
   TreatmentPlan,
 } from '../src/core/types';
-import {
-  clearTestAuthSession,
-  getTestAuthSession,
-  signInWithTestCredentials,
-  verifyTestCredentials,
-} from '../src/core/auth/testAuth';
+import { verifyTestCredentials } from '../src/core/auth/testAuth';
 import { useAppStore } from '../src/store/useAppStore';
 
 describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
@@ -88,7 +83,6 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
       { input: { authRequired: false, currentView: 'home' }, expectedUrl: '/dictar' },
       { input: { authRequired: false, currentView: 'recording' }, expectedUrl: '/dictar/grabando' },
       { input: { authRequired: false, currentView: 'privacy' }, expectedUrl: '/dictar/privacidad' },
-      { input: { authRequired: false, currentView: 'downloads' }, expectedUrl: '/dictar/descargas' },
       {
         input: { authRequired: false, currentView: 'detail', currentSessionId: 'session_1234' },
         expectedUrl: '/dictar/session_1234',
@@ -545,43 +539,40 @@ describe('Store Routing Helpers', () => {
     expect(useAppStore.getState().editingPatientId).toBeNull();
   });
 
-  it('validates hardcoded drtest/test credentials and manages test login/logout state', async () => {
+  it('validates drtest/test credentials and clears auth state on signOutCloudflare', async () => {
     expect(verifyTestCredentials('drtest', 'test')).toBe(true);
     expect(verifyTestCredentials('DRTEST', 'test')).toBe(true);
+    expect(verifyTestCredentials('drtest@odontohelper.local', 'test')).toBe(true);
     expect(verifyTestCredentials('drtest', 'wrong')).toBe(false);
     expect(verifyTestCredentials('other', 'test')).toBe(false);
 
-    const store: Record<string, string> = {};
-    const origWindow = (globalThis as { window?: unknown }).window;
-    (globalThis as { window?: unknown }).window = {
-      location: { pathname: '/login', search: '' },
-      localStorage: {
-        getItem: (k: string) => store[k] ?? null,
-        setItem: (k: string, v: string) => {
-          store[k] = v;
-        },
-        removeItem: (k: string) => {
-          delete store[k];
-        },
+    const store: Record<string, string> = { oh_auth_token_v1: 'tok_demo_123' };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => {
+        store[k] = v;
       },
-    };
+      removeItem: (k: string) => {
+        delete store[k];
+      },
+    });
 
     try {
-      clearTestAuthSession();
-      expect(getTestAuthSession()).toBeNull();
-
-      expect(signInWithTestCredentials('drtest', 'wrong')).toBe(false);
-      expect(getTestAuthSession()).toBeNull();
-
-      expect(signInWithTestCredentials('drtest', 'test')).toBe(true);
-      expect(getTestAuthSession()?.username).toBe('drtest');
-
-      await useAppStore.getState().signOutSupabase();
-      expect(getTestAuthSession()).toBeNull();
+      useAppStore.setState({ authRequired: false, authEmail: 'drtest@odontohelper.local' });
+      await useAppStore.getState().signOutCloudflare();
+      expect(fetchSpy).toHaveBeenCalledWith(
+        '/api/auth/logout',
+        expect.objectContaining({ method: 'POST' })
+      );
+      expect(store.oh_auth_token_v1).toBeUndefined();
       expect(useAppStore.getState().authRequired).toBe(true);
       expect(useAppStore.getState().authEmail).toBeNull();
     } finally {
-      (globalThis as { window?: unknown }).window = origWindow;
+      vi.unstubAllGlobals();
+      fetchSpy.mockRestore();
     }
   });
 });

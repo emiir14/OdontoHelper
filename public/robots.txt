@@ -22,4 +22,4 @@ Disallow: /ventana
 Disallow: /compartir
 Disallow: /api/
 
-Sitemap: https://odontohelper.com.uy/sitemap.xml
+Sitemap: /sitemap.xml

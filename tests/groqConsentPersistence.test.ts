@@ -76,7 +76,6 @@ describe('groq consent persistence', () => {
         enabled: true,
         consentAccepted: true,
         model: 'whisper-large-v3-turbo',
-        autoFallbackToLocal: true,
       })
     );
 

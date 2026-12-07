@@ -1,41 +1,56 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import type http from 'node:http';
 import path from 'path';
-import { defineConfig, Plugin } from 'vite';
+import { defineConfig, loadEnv, Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { forwardNodeRequestToWorker } from './worker/nodeHttpBridge.ts';
 
-function spaApiBoundaryPlugin(): Plugin {
-  const apiGuard = (
-    req: { url?: string },
-    res: { statusCode: number; setHeader: (k: string, v: string) => void; end: (b: string) => void },
+function cloudflareWorkerDevPlugin(envVars: Record<string, string>): Plugin {
+  const apiMiddleware = (
+    req: http.IncomingMessage,
+    res: http.ServerResponse,
     next: () => void
   ) => {
     const pathname = (req.url || '').split('?')[0];
     if (pathname === '/api' || pathname.startsWith('/api/')) {
-      res.statusCode = 404;
-      res.setHeader('Content-Type', 'application/json; charset=utf-8');
-      res.end(JSON.stringify({ ok: false, error: 'API route unavailable in static dev server.' }));
+      void forwardNodeRequestToWorker(req, res, {
+        GROQ_API_KEY: envVars.GROQ_API_KEY || process.env.GROQ_API_KEY,
+        GROQ_PROXY_REQUIRE_AUTH:
+          envVars.GROQ_PROXY_REQUIRE_AUTH || process.env.GROQ_PROXY_REQUIRE_AUTH,
+        AUTH_SECRET: envVars.AUTH_SECRET || process.env.AUTH_SECRET,
+        SITE_URL: envVars.SITE_URL || process.env.SITE_URL,
+      }).catch((err) => {
+        console.error('Worker API middleware error:', err);
+        if (!res.headersSent) {
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.end(JSON.stringify({ ok: false, error: 'Error interno en el servidor local.' }));
+        }
+      });
       return;
     }
     next();
   };
 
   return {
-    name: 'odontohelper-spa-api-boundary',
+    name: 'odontohelper-cloudflare-worker-dev',
     configureServer(server) {
-      server.middlewares.use(apiGuard);
+      server.middlewares.use(apiMiddleware);
     },
     configurePreviewServer(server) {
-      server.middlewares.use(apiGuard);
+      server.middlewares.use(apiMiddleware);
     },
   };
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const envVars = loadEnv(mode, process.cwd(), '');
+
   return {
     appType: 'spa' as const,
     plugins: [
-      spaApiBoundaryPlugin(),
+      cloudflareWorkerDevPlugin(envVars),
       react(),
       tailwindcss(),
       VitePWA({
@@ -44,9 +59,10 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           lang: 'es',
-          name: 'OdontoHelper - Historias Clínicas Odontológicas',
+          name: 'OdontoHelper - Software Odontológico en la Nube',
           short_name: 'OdontoHelper',
-          description: 'Sistema de historias clínicas odontológicas, agenda y dictado por voz 100% local.',
+          description:
+            'Historias clínicas odontológicas, odontograma FDI, agenda y dictado por voz en la nube con Cloudflare y Groq.',
           theme_color: '#0d9488',
           background_color: '#FAFAF8',
           display: 'standalone',
@@ -78,18 +94,13 @@ export default defineConfig(() => {
           clientsClaim: true,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
-          globPatterns: ['**/*.{js,css,html,wasm}'],
-          globIgnores: ['**/assets/aistudio/**'],
-          maximumFileSizeToCacheInBytes: 35 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,html}'],
         },
         devOptions: {
-          enabled: false, // Keep disabled during dev hot edits to prevent stale worker locks
+          enabled: false,
         },
       }),
     ],
-    worker: {
-      format: 'es' as const,
-    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname || '.', '.'),
@@ -105,26 +116,27 @@ export default defineConfig(() => {
         'react/jsx-dev-runtime',
         'lucide-react',
         'zustand',
-        'dexie',
-        '@supabase/supabase-js',
-        '@huggingface/transformers',
         'firebase/app',
         'firebase/auth',
       ],
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true as const,
       headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
+        'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
         'Referrer-Policy': 'no-referrer',
       },
       hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     preview: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true as const,
       headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
+        'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
         'Referrer-Policy': 'no-referrer',
       },
     },

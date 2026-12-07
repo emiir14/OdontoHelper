@@ -18,14 +18,16 @@ export const CloudConsentModal: React.FC = () => {
   if (!pending) return null;
 
   const isImport = pending.kind === 'import-audio';
-  const localLabel = isImport ? 'Importar solo en este equipo' : 'Grabar solo en este equipo';
+  const audioOnlyLabel = isImport
+    ? 'Importar sin transcribir'
+    : 'Grabar solo audio (sin nube)';
 
   return (
     <Modal
       onClose={cancelCloudConsent}
       size="md"
-      title="Aviso de privacidad de la nube"
-      subtitle="La transcripción en la nube está activada."
+      title="Aviso de privacidad de la nube (Groq)"
+      subtitle="La transcripción automática se procesa con Groq."
       icon={
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-300">
           <Cloud className="h-4 w-4" />
@@ -41,34 +43,34 @@ export const CloudConsentModal: React.FC = () => {
             icon={<Monitor className="w-3.5 h-3.5" />}
             onClick={() => void resolveCloudConsent(false)}
           >
-            {localLabel}
+            {audioOnlyLabel}
           </Button>
           <Button
             variant="primary"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
             onClick={() => void resolveCloudConsent(true)}
           >
-            Aceptar y usar la nube
+            Aceptar y transcribir con Groq
           </Button>
         </>
       }
     >
       <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
         <p>
-          El audio que se va a transcribir sale de este dispositivo, pasa por una función
-          del servidor de OdontoHelper que no lo almacena y se procesa en servidores del
-          servicio en la nube en Estados Unidos. El proveedor puede retener las entradas
-          hasta 30 días salvo que se active Zero Data Retention en su consola.
+          El audio que se va a transcribir sale de este dispositivo, pasa por el Worker de
+          OdontoHelper en Cloudflare (que no lo almacena) y se procesa en los servidores de Groq.
+          El proveedor puede retener las entradas hasta 30 días salvo que actives Zero Data
+          Retention en su consola.
         </p>
         <p>
           Es dato sensible de salud: antes de continuar, asegurate de haber informado al
           paciente y contar con su consentimiento para el registro de la consulta.
         </p>
         <div className="rounded-xl border border-teal-200/70 bg-teal-50/70 p-3 text-teal-900 dark:border-teal-800/60 dark:bg-teal-950/30 dark:text-teal-200">
-          Si preferís no enviar el audio a la nube, elegí{' '}
-          <strong className="font-semibold">{localLabel}</strong>. La transcripción se
-          hará localmente, el audio no saldrá de tu dispositivo y la nube quedará
-          desactivada para futuros usos. Podés reactivarla en Configuración.
+          Si preferís no enviar el audio a Groq, elegí{' '}
+          <strong className="font-semibold">{audioOnlyLabel}</strong>. El audio quedará solo en la
+          memoria de tu navegador para escucharlo o descargarlo en .wav, sin transcripción
+          automática. Podés reactivar Groq en Configuración.
         </div>
       </div>
     </Modal>

@@ -1,15 +1,15 @@
 import { AppSettings, SubscriptionPlanTier } from '../types';
 
 /**
- * Premium Cloud Audio Storage contract (Plan Extra / Mega — future R2 integration).
- * - Plan Profesional ('base') & 7-day trial ('trial'): NEVER compress or upload audio;
- *   16 kHz local PCM + local Whisper only.
+ * Premium Cloud Audio Storage contract (Plan Extra / Mega — future Cloudflare R2 integration).
+ * - Plan Profesional ('base') & 7-day trial ('trial'): NEVER compress or upload persistent
+ *   audio recordings; 16 kHz in-memory PCM + Groq transcription only.
  * - Advanced plans ('extra', 'mega'): When R2 presign backend is connected, browser records
  *   a parallel Opus/AAC compressed stream (~24 kbps = ~10.8 MB/hour) within a 20 GB
  *   (~1,800 hours) reasonable-use clinic quota.
- * - Raw audio NEVER leaves the device unless BOTH:
+ * - Persistent audio NEVER leaves the device unless BOTH:
  *   1. The workspace has an active eligible entitlement ('extra' | 'mega' / 'premium_audio'), AND
- *   2. A concrete cloud storage adapter has been configured and injected.
+ *   2. A concrete Cloudflare R2 storage adapter has been configured and injected.
  */
 
 export const CLOUD_AUDIO_FAIR_USE_BYTES = 20 * 1024 * 1024 * 1024; // 20 GB (~1,800 h @ 24 kbps)

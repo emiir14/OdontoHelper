@@ -47,9 +47,7 @@ const STATUS_LABELS: Record<AppointmentStatus, { label: string; textClass: strin
   cancelled: { label: 'Cancelado', textClass: 'text-rose-700 dark:text-rose-300' },
 };
 
-function toDateKey(date: Date): string {
-  return toLocalIsoDate(date);
-}
+
 
 export const AgendaView: React.FC = () => {
   const {
@@ -79,7 +77,7 @@ export const AgendaView: React.FC = () => {
   } = useAppStore();
 
   const today = new Date();
-  const todayKey = toDateKey(today);
+  const todayKey = toLocalIsoDate(today);
 
   const viewMode: 'month' | 'week' | 'day' =
     moduleQuery.tab === 'week' || moduleQuery.tab === 'day' ? moduleQuery.tab : 'month';
@@ -144,18 +142,18 @@ export const AgendaView: React.FC = () => {
     for (let i = startOffset - 1; i >= 0; i--) {
       const d = prevMonthLastDay - i;
       const dateObj = new Date(cursorYear, cursorMonth - 1, d);
-      cells.push({ dateKey: toDateKey(dateObj), dayNum: d, inMonth: false });
+      cells.push({ dateKey: toLocalIsoDate(dateObj), dayNum: d, inMonth: false });
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateObj = new Date(cursorYear, cursorMonth, d);
-      cells.push({ dateKey: toDateKey(dateObj), dayNum: d, inMonth: true });
+      cells.push({ dateKey: toLocalIsoDate(dateObj), dayNum: d, inMonth: true });
     }
 
     const remaining = 42 - cells.length;
     for (let d = 1; d <= remaining; d++) {
       const dateObj = new Date(cursorYear, cursorMonth + 1, d);
-      cells.push({ dateKey: toDateKey(dateObj), dayNum: d, inMonth: false });
+      cells.push({ dateKey: toLocalIsoDate(dateObj), dayNum: d, inMonth: false });
     }
 
     return cells;
@@ -171,7 +169,7 @@ export const AgendaView: React.FC = () => {
       const d = new Date(monday);
       d.setDate(monday.getDate() + idx);
       return {
-        dateKey: toDateKey(d),
+        dateKey: toLocalIsoDate(d),
         label: WEEKDAYS_ES[idx],
         dayNum: d.getDate(),
       };
@@ -627,7 +625,7 @@ export const AgendaView: React.FC = () => {
                 onClick={() => {
                   const d = new Date(`${selectedDate}T12:00:00`);
                   d.setDate(d.getDate() - 7);
-                  setSelectedDate(toDateKey(d));
+                  setSelectedDate(toLocalIsoDate(d));
                 }}
                 className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
@@ -638,7 +636,7 @@ export const AgendaView: React.FC = () => {
                 onClick={() => {
                   const d = new Date(`${selectedDate}T12:00:00`);
                   d.setDate(d.getDate() + 7);
-                  setSelectedDate(toDateKey(d));
+                  setSelectedDate(toLocalIsoDate(d));
                 }}
                 className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >

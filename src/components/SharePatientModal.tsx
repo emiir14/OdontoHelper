@@ -55,6 +55,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
     odontograms,
     patientFiles,
     patientShares,
+    referralCommissions,
     createPatientShareInvite,
     unlinkPatientShare,
     openConfirm,
@@ -681,27 +682,60 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                     </div>
                   </div>
                   {incomingShare && (
-                    <div className="flex justify-center sm:justify-end">
-                      <Button
-                        variant="dangerSoft"
-                        size="sm"
-                        icon={<Unlink className="w-3.5 h-3.5" />}
-                        onClick={() =>
-                          openConfirm({
-                            title: '¿Desvincular ficha compartida?',
-                            description: `Dejarás de ver "${patient.fullName}" y sus evoluciones compartidas en tu consultorio.`,
-                            confirmText: 'Desvincular',
-                            cancelText: 'Cancelar',
-                            isDestructive: true,
-                            onConfirm: async () => {
-                              await unlinkPatientShare(incomingShare.id);
-                              onClose();
-                            },
-                          })
-                        }
-                      >
-                        Desvincular de mi consultorio
-                      </Button>
+                    <div className="space-y-3">
+                      {(() => {
+                        const cap = incomingShare.commissionCapUsd ?? 100;
+                        const earned = incomingShare.commissionEarnedUsd ?? 0;
+                        const pct = incomingShare.commissionPct ?? 10;
+                        const remaining = Math.max(0, Math.round((cap - earned) * 100) / 100);
+                        const progressPct = Math.min(
+                          100,
+                          Math.round((earned / Math.max(1, cap)) * 100)
+                        );
+                        return (
+                          <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 space-y-2 text-amber-950 dark:text-amber-100">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold">
+                                Retribución al colega derivante ({pct}% hasta tope USD {cap})
+                              </span>
+                              <span className="font-mono tabular-nums font-bold">
+                                USD {earned.toFixed(2)} / USD {cap.toFixed(0)}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-amber-200/70 dark:bg-amber-900/60 overflow-hidden">
+                              <div
+                                className="h-full bg-amber-600 dark:bg-amber-400 rounded-full transition-all"
+                                style={{ width: `${progressPct}%` }}
+                              />
+                            </div>
+                            <div className="text-[11px] text-amber-900/90 dark:text-amber-200/90 font-mono tabular-nums">
+                              Quedan USD {remaining.toFixed(2)} disponibles hasta completar el tope de USD {cap.toFixed(0)}.
+                            </div>
+                          </div>
+                        );
+                      })()}
+                      <div className="flex justify-center sm:justify-end">
+                        <Button
+                          variant="dangerSoft"
+                          size="sm"
+                          icon={<Unlink className="w-3.5 h-3.5" />}
+                          onClick={() =>
+                            openConfirm({
+                              title: '¿Desvincular ficha compartida?',
+                              description: `Dejarás de ver "${patient.fullName}" y sus evoluciones compartidas en tu consultorio.`,
+                              confirmText: 'Desvincular',
+                              cancelText: 'Cancelar',
+                              isDestructive: true,
+                              onConfirm: async () => {
+                                await unlinkPatientShare(incomingShare.id);
+                                onClose();
+                              },
+                            })
+                          }
+                        >
+                          Desvincular de mi consultorio
+                        </Button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -711,6 +745,13 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                     Generá un <strong>enlace de un solo uso</strong> y envialo por WhatsApp. Cuando
                     el colega lo acepte en OdontoHelper, el paciente quedará vinculado en tiempo
                     real entre ambos consultorios (lo que registre cada colega es inmutable).
+                  </div>
+
+                  <div className="p-3 rounded-xl border border-amber-200/80 dark:border-amber-800/60 bg-amber-50/75 dark:bg-amber-950/30 text-xs text-amber-950 dark:text-amber-100 leading-relaxed">
+                    <strong>Retribución por derivación:</strong> 10% en USD sobre los futuros
+                    tratamientos realizados por el colega destinatario ·{' '}
+                    <strong className="font-mono tabular-nums">Tope acumulado de USD 100</strong>{' '}
+                    por paciente derivado.
                   </div>
 
                   <div className="flex justify-center sm:justify-end">
@@ -788,12 +829,26 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                       <div className="divide-y divide-slate-200/70 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                         {patientShareLinks.map((share) => {
                           const isAccepted = share.status === 'accepted';
+                          const shareEarned = share.commissionEarnedUsd ?? 0;
+                          const shareCap = share.commissionCapUsd ?? 100;
+                          const sharePct = share.commissionPct ?? 10;
+                          const shareRemaining = Math.max(
+                            0,
+                            Math.round((shareCap - shareEarned) * 100) / 100
+                          );
+                          const progressPct = Math.min(
+                            100,
+                            Math.round((shareEarned / Math.max(1, shareCap)) * 100)
+                          );
+                          const shareCommissions = referralCommissions
+                            .filter((c) => c.shareId === share.id)
+                            .slice(0, 3);
                           return (
                             <div
                               key={share.id}
                               className="p-3 bg-white dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
                             >
-                              <div className="min-w-0 space-y-1">
+                              <div className="min-w-0 flex-1 space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <Badge tone={isAccepted ? 'teal' : 'amber'} size="xs">
                                     {isAccepted ? (
@@ -829,6 +884,41 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                                 {share.referralNote && (
                                   <div className="text-[11px] text-slate-600 dark:text-slate-300 break-words">
                                     Nota: {share.referralNote}
+                                  </div>
+                                )}
+                                {(isAccepted || shareEarned > 0) && (
+                                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-1.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                        Retribución {sharePct}%
+                                      </span>
+                                      <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-300">
+                                        USD {shareEarned.toFixed(2)} / USD {shareCap.toFixed(0)} acumulados · Quedan USD {shareRemaining.toFixed(2)}
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                                      <div
+                                        className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all"
+                                        style={{ width: `${progressPct}%` }}
+                                      />
+                                    </div>
+                                    {shareCommissions.length > 0 && (
+                                      <div className="pt-1 space-y-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
+                                        {shareCommissions.map((comm) => (
+                                          <div
+                                            key={comm.id}
+                                            className="flex items-center justify-between gap-2"
+                                          >
+                                            <span className="truncate">
+                                              {new Date(comm.createdAt).toLocaleDateString('es-AR')} · {comm.treatmentConcept}
+                                            </span>
+                                            <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
+                                              +USD {comm.commissionUsd.toFixed(2)}
+                                            </span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
                               </div>

@@ -8,14 +8,13 @@
     <title>OdontoHelper Uruguay · Software Odontológico con Voz</title>
     <meta
       name="description"
-      content="Software odontológico en Uruguay: historia clínica digital, odontograma FDI, agenda y dictado por voz local. Probá 7 días gratis."
+      content="Software odontológico en Uruguay 100% en la nube de Cloudflare: historia clínica digital, odontograma FDI, agenda y dictado por voz con Groq. Probá 7 días gratis."
     />
     <meta
       name="keywords"
       content="software odontológico Uruguay, historia clínica odontológica digital, odontograma digital, dictado por voz odontología, gestión consultorio dental Montevideo, software dental Uruguay"
     />
     <meta name="robots" content="index, follow, max-image-preview:large" />
-    <link rel="canonical" href="https://odontohelper.com.uy/" />
     <meta name="geo.region" content="UY" />
     <meta name="geo.placename" content="Montevideo, Uruguay" />
     <meta name="geo.position" content="-34.9011;-56.1645" />
@@ -23,18 +22,16 @@
 
     <meta property="og:site_name" content="OdontoHelper" />
     <meta property="og:locale" content="es_UY" />
-    <meta property="og:url" content="https://odontohelper.com.uy/" />
     <meta
       property="og:title"
       content="OdontoHelper Uruguay · Software Odontológico con Voz"
     />
     <meta
       property="og:description"
-      content="Software odontológico en Uruguay: historia clínica digital, odontograma FDI, agenda y dictado por voz local. Probá 7 días gratis."
+      content="Software odontológico en Uruguay 100% en la nube de Cloudflare: historia clínica digital, odontograma FDI, agenda y dictado por voz con Groq. Probá 7 días gratis."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://odontohelper.com.uy/og-image.jpg" />
-    <meta property="og:image:secure_url" content="https://odontohelper.com.uy/og-image.jpg" />
+    <meta property="og:image" content="/og-image.jpg" />
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
@@ -51,7 +48,7 @@
       name="twitter:description"
       content="Gestión integral para odontólogos en Uruguay desde $40 USD/mes con descuento trimestral y anual."
     />
-    <meta name="twitter:image" content="https://odontohelper.com.uy/og-image.jpg" />
+    <meta name="twitter:image" content="/og-image.jpg" />
     <meta
       name="twitter:image:alt"
       content="OdontoHelper Uruguay — Software odontológico"
@@ -63,10 +60,8 @@
         "@graph": [
           {
             "@type": "Organization",
-            "@id": "https://odontohelper.com.uy/#organization",
             "name": "OdontoHelper Uruguay",
-            "url": "https://odontohelper.com.uy/",
-            "logo": "https://odontohelper.com.uy/pwa-512x512.png",
+            "logo": "/pwa-512x512.png",
             "areaServed": {
               "@type": "Country",
               "name": "Uruguay"
@@ -74,31 +69,22 @@
           },
           {
             "@type": "WebSite",
-            "@id": "https://odontohelper.com.uy/#website",
             "name": "OdontoHelper Uruguay",
-            "url": "https://odontohelper.com.uy/",
-            "inLanguage": "es-UY",
-            "publisher": {
-              "@id": "https://odontohelper.com.uy/#organization"
-            }
+            "inLanguage": "es-UY"
           },
           {
             "@type": "SoftwareApplication",
             "name": "OdontoHelper",
-            "url": "https://odontohelper.com.uy/",
-            "image": "https://odontohelper.com.uy/og-image.jpg",
+            "image": "/og-image.jpg",
             "applicationCategory": "BusinessApplication",
             "applicationSubCategory": "Dental Practice Management Software",
-            "operatingSystem": "Web, Windows, Android",
+            "operatingSystem": "Web",
             "inLanguage": "es-UY",
-            "publisher": {
-              "@id": "https://odontohelper.com.uy/#organization"
-            },
             "areaServed": {
               "@type": "Country",
               "name": "Uruguay"
             },
-            "description": "Software odontológico para consultorios y clínicas en Uruguay con historia clínica digital, odontograma FDI, agenda, presupuestos, caja diaria y dictado clínico por voz 100% local.",
+            "description": "Software odontológico para consultorios y clínicas en Uruguay en Cloudflare Workers y D1 con historia clínica digital, odontograma FDI, agenda, presupuestos, caja diaria y dictado clínico por voz con Groq.",
             "offers": [
               {
                 "@type": "Offer",
@@ -141,10 +127,10 @@
               },
               {
                 "@type": "Question",
-                "name": "¿El dictado por voz envía audios a la nube?",
+                "name": "¿Cómo funciona el dictado por voz con Groq y la privacidad?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "En el Plan Profesional el dictado con Whisper se procesa localmente en tu dispositivo sin subir audio a internet."
+                  "text": "Tus historias clínicas, odontogramas y agenda se almacenan de forma aislada por consultorio en Cloudflare D1. Al dictar, el audio se procesa en memoria y se envía a Groq solo para convertir voz en texto, sin archivar grabaciones en la nube salvo en el Plan Extra con R2."
                 }
               }
             ]

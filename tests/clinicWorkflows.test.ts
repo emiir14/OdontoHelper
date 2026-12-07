@@ -33,23 +33,8 @@ import {
   treatmentPlanRepo,
   useAppStore,
 } from '../src/store/useAppStore';
-import { createDefaultSettings } from '../src/adapters/local/LocalSettingsRepository';
-import {
-  sharedActivityRepo,
-  sharedAppointmentRepo,
-  sharedEvolutionRepo,
-  sharedFinancialTxRepo,
-  sharedLabOrderRepo,
-  sharedOdontogramRepo,
-  sharedPatientRepo,
-  sharedPeriodontogramRepo,
-  sharedProfessionalRepo,
-  sharedProviderRepo,
-  sharedSessionRepo,
-  sharedTranscriptRepo,
-  sharedTreatmentPlanRepo,
-} from '../src/adapters/repositoryRegistry';
-import { seedDemoClinicData } from '../src/core/clinic/mockDataSeeder';
+import { mapSettingsRow } from '../worker/mappers';
+import { SEED_PATIENTS, SEED_PROVIDERS } from '../worker/seed';
 import { REPORT_DEFINITIONS, buildReportData } from '../src/core/clinic/reportEngine';
 import {
   Appointment,
@@ -659,9 +644,9 @@ describe('OdontoHelper Clinic Workflows (Personal Profile, Evolution, Budget -> 
     expect(apptCreateSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('uses light theme, UYU currency, and showCurrencyCode=false by default in createDefaultSettings', () => {
-    const settings = createDefaultSettings('ws_new');
-    expect(settings.theme).toBe('light');
+  it('uses system theme, UYU currency, and showCurrencyCode=false by default in mapSettingsRow', () => {
+    const settings = mapSettingsRow({ workspace_id: 'ws_new', updated_at: 1 });
+    expect(settings.theme).toBe('system');
     expect(settings.currency).toBe('UYU');
     expect(settings.showCurrencyCode).toBe(false);
   });
@@ -1048,145 +1033,38 @@ describe('toLocalIsoDate & Demo Data Seeder', () => {
     expect(toLocalIsoDate(sample)).toBe('2026-11-18');
   });
 
-  it('seeds consistent appointments, linked sessions, clean currency logs, and refreshes stale demo dates', async () => {
-    vi.restoreAllMocks();
-    const apptsStore: Appointment[] = [];
-    const profsStore: Array<{ id: string; workspaceId: string; role: string; fullName: string }> = [];
-    const sessionsStore: Session[] = [];
-    const logsStore: Array<{ id: string; workspaceId: string; summary: string }> = [];
-    const patsStore: Patient[] = [];
-    const provsStore: Provider[] = [];
-    const evolsStore: ClinicalEvolutionEntry[] = [];
-    const plansStore: TreatmentPlan[] = [];
-    const txsStore: FinancialTransaction[] = [];
-    const labsStore: LabOrder[] = [];
-    const odontoStore: Array<{ id: string; workspaceId: string }> = [];
-    const perioStore: Array<{ id: string; workspaceId: string }> = [];
+  it('defines strictly 2 complete seeded patients and 1 complete seeded provider for the clean database', () => {
+    expect(SEED_PATIENTS).toHaveLength(2);
+    expect(SEED_PROVIDERS).toHaveLength(1);
 
-    const makeMemRepo = <T extends { id: string; workspaceId: string }>(arr: T[]) => ({
-      getAll: async (wsId: string) => arr.filter((x) => x.workspaceId === wsId),
-      create: async (item: T) => {
-        arr.push(item);
-      },
-      update: async (id: string, patch: Partial<T>) => {
-        const idx = arr.findIndex((x) => x.id === id);
-        if (idx >= 0) arr[idx] = { ...arr[idx], ...patch };
-      },
-      delete: async (id: string) => {
-        const idx = arr.findIndex((x) => x.id === id);
-        if (idx >= 0) arr.splice(idx, 1);
-      },
-    });
-
-    const pMem = makeMemRepo(patsStore);
-    vi.spyOn(sharedPatientRepo, 'getAll').mockImplementation(pMem.getAll);
-    vi.spyOn(sharedPatientRepo, 'create').mockImplementation(pMem.create);
-
-    const prMem = makeMemRepo(provsStore);
-    vi.spyOn(sharedProviderRepo, 'getAll').mockImplementation(prMem.getAll);
-    vi.spyOn(sharedProviderRepo, 'create').mockImplementation(prMem.create);
-
-    const aMem = makeMemRepo(apptsStore);
-    vi.spyOn(sharedAppointmentRepo, 'getAll').mockImplementation(aMem.getAll);
-    vi.spyOn(sharedAppointmentRepo, 'create').mockImplementation(aMem.create);
-    vi.spyOn(sharedAppointmentRepo, 'update').mockImplementation(aMem.update);
-
-    const profMem = makeMemRepo(profsStore as never);
-    vi.spyOn(sharedProfessionalRepo, 'getAll').mockImplementation(profMem.getAll as never);
-    vi.spyOn(sharedProfessionalRepo, 'create').mockImplementation(profMem.create as never);
-
-    const sMem = makeMemRepo(sessionsStore);
-    vi.spyOn(sharedSessionRepo, 'getAll').mockImplementation(sMem.getAll);
-    vi.spyOn(sharedSessionRepo, 'getById').mockImplementation(async (id) => sessionsStore.find((s) => s.id === id));
-    vi.spyOn(sharedSessionRepo, 'create').mockImplementation(sMem.create);
-    vi.spyOn(sharedSessionRepo, 'update').mockImplementation(sMem.update);
-
-    vi.spyOn(sharedTranscriptRepo, 'saveSegments').mockResolvedValue(undefined);
-
-    const eMem = makeMemRepo(evolsStore);
-    vi.spyOn(sharedEvolutionRepo, 'getAll').mockImplementation(eMem.getAll);
-    vi.spyOn(sharedEvolutionRepo, 'create').mockImplementation(eMem.create);
-
-    const oMem = makeMemRepo(odontoStore);
-    vi.spyOn(sharedOdontogramRepo, 'getAll').mockImplementation(oMem.getAll as never);
-    vi.spyOn(sharedOdontogramRepo, 'create').mockImplementation(oMem.create as never);
-
-    const peMem = makeMemRepo(perioStore);
-    vi.spyOn(sharedPeriodontogramRepo, 'getAll').mockImplementation(peMem.getAll as never);
-    vi.spyOn(sharedPeriodontogramRepo, 'create').mockImplementation(peMem.create as never);
-
-    const tpMem = makeMemRepo(plansStore);
-    vi.spyOn(sharedTreatmentPlanRepo, 'getAll').mockImplementation(tpMem.getAll);
-    vi.spyOn(sharedTreatmentPlanRepo, 'create').mockImplementation(tpMem.create);
-
-    const txMem = makeMemRepo(txsStore);
-    vi.spyOn(sharedFinancialTxRepo, 'getAll').mockImplementation(txMem.getAll);
-    vi.spyOn(sharedFinancialTxRepo, 'create').mockImplementation(txMem.create);
-
-    const labMem = makeMemRepo(labsStore);
-    vi.spyOn(sharedLabOrderRepo, 'getAll').mockImplementation(labMem.getAll);
-    vi.spyOn(sharedLabOrderRepo, 'create').mockImplementation(labMem.create);
-
-    vi.spyOn(sharedActivityRepo, 'getAll').mockImplementation(async (wsId) =>
-      logsStore.filter((l) => l.workspaceId === wsId) as never
-    );
-    vi.spyOn(sharedActivityRepo, 'add').mockImplementation(async (entry) => {
-      logsStore.push(entry as never);
-    });
-
-    const memStorage: Record<string, string> = {};
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => (k in memStorage ? memStorage[k] : null),
-      setItem: (k: string, v: string) => {
-        memStorage[k] = v;
-      },
-      removeItem: (k: string) => {
-        delete memStorage[k];
-      },
-    });
-
-    const wsId = `ws_seed_test_${Date.now()}`;
-    const seeded = await seedDemoClinicData(wsId, { force: true });
-    expect(seeded).toBe(true);
-
-    const todayStr = toLocalIsoDate();
-    const appts = await sharedAppointmentRepo.getAll(wsId);
-    const profs = await sharedProfessionalRepo.getAll(wsId);
-    const sessions = await sharedSessionRepo.getAll(wsId);
-    const logs = await sharedActivityRepo.getAll(wsId);
-
-    expect(appts.filter((a) => !a.deletedAt && a.date === todayStr).length).toBeGreaterThanOrEqual(4);
-    expect(profs.some((p) => p.role === 'owner')).toBe(true);
-    for (const appt of appts) {
-      if (appt.professionalId) {
-        expect(profs.some((p) => p.id === appt.professionalId)).toBe(true);
-      }
+    for (const patient of SEED_PATIENTS) {
+      expect(patient.fullName).toBeTruthy();
+      expect(patient.dni).toBeTruthy();
+      expect(patient.birthDate).toBeTruthy();
+      expect(patient.phone).toBeTruthy();
+      expect(patient.email).toBeTruthy();
+      expect(patient.address).toBeTruthy();
+      expect(patient.insuranceProvider).toBeTruthy();
+      expect(patient.allergies).toBeTruthy();
+      expect(patient.medicalHistory).toBeTruthy();
+      expect(patient.chiefComplaint).toBeTruthy();
+      expect(patient.nextControlDate).toBeTruthy();
+      expect(patient.anamnesis?.updatedAt).toBeTruthy();
+      expect(patient.physicalExam?.bloodPressure).toBeTruthy();
+      expect(patient.physicalExam?.occlusion).toBeTruthy();
     }
 
-    for (const sess of sessions) {
-      const linked = appts.filter((a) => !a.deletedAt && a.sourceSessionId === sess.id);
-      expect(linked.length).toBeGreaterThanOrEqual(1);
-      expect(appts.some((a) => !a.deletedAt && a.date === linked[0].date)).toBe(true);
-    }
-
-    expect(logs.some((l) => l.summary.includes('$U'))).toBe(false);
-
-    // Simulate stale previous-day demo seed date and verify automatic refresh without duplicating data
-    const wsPrefix = wsId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10) || 'local';
-    const anchorId = `demo_${wsPrefix}_appt_today_1`;
-    await sharedAppointmentRepo.update(anchorId, { date: '2026-11-10' });
-    localStorage.setItem(`odontohelper_demo_seeded_${wsId}`, '1');
-    localStorage.setItem(`odontohelper_demo_seed_date_${wsId}`, '2026-11-10');
-
-    const reseeded = await seedDemoClinicData(wsId);
-    expect(reseeded).toBe(false);
-
-    const refreshedAppts = await sharedAppointmentRepo.getAll(wsId);
-    const refreshed = refreshedAppts.find((a) => a.id === anchorId);
-    expect(refreshed?.date).toBe(todayStr);
-    expect(localStorage.getItem(`odontohelper_demo_seed_date_${wsId}`)).toBe(todayStr);
-
-    vi.unstubAllGlobals();
+    const provider = SEED_PROVIDERS[0];
+    expect(provider.id).toBe('prov_seed_01');
+    expect(provider.name).toBeTruthy();
+    expect(provider.category).toBeTruthy();
+    expect(provider.contactName).toBeTruthy();
+    expect(provider.taxId).toBeTruthy();
+    expect(provider.phone).toBeTruthy();
+    expect(provider.email).toBeTruthy();
+    expect(provider.address).toBeTruthy();
+    expect(provider.specialtyOrProducts).toBeTruthy();
+    expect(provider.paymentTerms).toBeTruthy();
   });
 });
 

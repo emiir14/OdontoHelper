@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Clock, Landmark, X } from 'lucide-react';
+import { AlertTriangle, Clock, Landmark, Mic, X } from 'lucide-react';
 import { evaluateSubscriptionStatus } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 
 export const SubscriptionBanner: React.FC = () => {
-  const { workspaceSubscription, transferRequests, openTransferModal } = useAppStore();
+  const { workspaceSubscription, recordingQuota, transferRequests, openTransferModal } =
+    useAppStore();
   const [dismissedOkTrial, setDismissedOkTrial] = useState(false);
 
   if (!workspaceSubscription) return null;
@@ -12,15 +13,38 @@ export const SubscriptionBanner: React.FC = () => {
   const evaluation = evaluateSubscriptionStatus(workspaceSubscription);
   const hasPendingTransfer = transferRequests.some((r) => r.status === 'pending');
 
+  const hasDailyLimit = Boolean(
+    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
+  );
+  const quotaBlocked = Boolean(recordingQuota?.blocked);
+  const limitMin =
+    recordingQuota?.dailyLimitSec != null
+      ? Math.round(recordingQuota.dailyLimitSec / 60)
+      : 60;
+  const usedMin = recordingQuota ? Math.floor(recordingQuota.usedSecondsToday / 60) : 0;
+  const remainingMin =
+    recordingQuota?.remainingSecondsToday != null
+      ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
+      : limitMin;
+  const usedPct =
+    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
+      ? Math.min(
+          100,
+          Math.round((recordingQuota.usedSecondsToday / recordingQuota.dailyLimitSec) * 100)
+        )
+      : 0;
+
   // Show alert banners on ALL tiers when approaching expiration or expired,
-  // plus a slim dismissible reminder during active 7-day free trial.
+  // when Founding-5 daily recording cap is reached, or during active trial.
   const shouldShow =
-    evaluation.alertLevel !== 'ok' || (evaluation.isTrial && !dismissedOkTrial);
+    evaluation.alertLevel !== 'ok' ||
+    quotaBlocked ||
+    (evaluation.isTrial && !dismissedOkTrial);
 
   if (!shouldShow) return null;
 
   const toneClass =
-    evaluation.alertLevel === 'expired'
+    evaluation.alertLevel === 'expired' || quotaBlocked
       ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
       : evaluation.alertLevel === 'critical' || evaluation.alertLevel === 'warning'
       ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-100'
@@ -31,23 +55,62 @@ export const SubscriptionBanner: React.FC = () => {
 
   return (
     <div
-      role={evaluation.alertLevel === 'expired' ? 'alert' : 'status'}
+      role={evaluation.alertLevel === 'expired' || quotaBlocked ? 'alert' : 'status'}
       className={`no-print border-b px-3 sm:px-6 lg:px-8 py-2.5 text-xs ${toneClass}`}
     >
       <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-          {evaluation.alertLevel === 'expired' || evaluation.alertLevel === 'critical' ? (
+        <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+          {evaluation.alertLevel === 'expired' ||
+          evaluation.alertLevel === 'critical' ||
+          quotaBlocked ? (
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-rose-600 dark:text-rose-400" />
           ) : (
             <Clock className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-teal-700 dark:text-teal-300" />
           )}
-          <div className="min-w-0">
-            <span className="font-semibold tabular-nums">{evaluation.headline}</span>
-            <span className="hidden md:inline opacity-80"> · {evaluation.description}</span>
-            {hasPendingTransfer && (
-              <span className="block sm:inline sm:ml-2 font-medium underline underline-offset-2">
-                Transferencia pendiente de verificación
+          <div className="min-w-0 space-y-1 flex-1">
+            <div>
+              <span className="font-semibold tabular-nums">
+                {quotaBlocked
+                  ? `Tope diario de 1 hora de grabación alcanzado (${usedMin}/${limitMin} min)`
+                  : evaluation.headline}
               </span>
+              <span className="hidden md:inline opacity-80">
+                {' '}
+                ·{' '}
+                {quotaBlocked
+                  ? 'La captura de audio queda bloqueada hasta mañana o al activar un plan pago.'
+                  : evaluation.description}
+              </span>
+              {hasPendingTransfer && (
+                <span className="block sm:inline sm:ml-2 font-medium underline underline-offset-2">
+                  Transferencia pendiente de verificación
+                </span>
+              )}
+            </div>
+
+            {hasDailyLimit && (
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Mic className="w-3 h-3 shrink-0" />
+                  <span>
+                    {quotaBlocked
+                      ? `Cupo diario agotado (${usedMin}/${limitMin} min) · Renueva mañana`
+                      : `Grabación diaria: ${usedMin}/${limitMin} min usados · Restan ${remainingMin} min hoy`}
+                  </span>
+                </span>
+                <div className="w-28 h-1.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quotaBlocked
+                        ? 'bg-rose-600'
+                        : usedPct >= 80
+                        ? 'bg-amber-600'
+                        : 'bg-teal-600'
+                    }`}
+                    style={{ width: `${usedPct}%` }}
+                  />
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -68,7 +131,7 @@ export const SubscriptionBanner: React.FC = () => {
             </span>
           </button>
 
-          {evaluation.alertLevel === 'ok' && evaluation.isTrial && (
+          {evaluation.alertLevel === 'ok' && evaluation.isTrial && !quotaBlocked && (
             <button
               type="button"
               onClick={() => setDismissedOkTrial(true)}

@@ -12,7 +12,6 @@ import {
   Unlink,
   UploadCloud,
 } from 'lucide-react';
-import { isSupabaseConfigured } from '../adapters/supabase/supabaseClient';
 import {
   buildCalendarFeedUrls,
   downloadWorkspaceCalendarIcs,
@@ -50,13 +49,12 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
   const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'webcal' | 'https' | null>(null);
 
-  const supabaseReady = isSupabaseConfigured();
   const googleAvailable = isGoogleCalendarIntegrationAvailable();
   const feedToken = settings?.calendarFeedToken;
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
       ? window.location.origin
-      : 'https://odontohelper.com.uy';
+      : import.meta.env.VITE_SITE_URL || '';
 
   const feedUrls =
     isValidCalendarFeedToken(feedToken) ? buildCalendarFeedUrls(origin, feedToken) : null;
@@ -247,12 +245,6 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
 
           {feedUrls && (
             <div className="space-y-3">
-              {!supabaseReady && (
-                <div className="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl p-3">
-                  El enlace en vivo <span className="font-mono">webcal://</span> queda activo automáticamente cuando conectes Supabase y despliegues en Vercel. Mientras trabajás en modo local, podés usar el botón de descarga completa <strong>.ics</strong>.
-                </div>
-              )}
-
               <div className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 space-y-2">
                 <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                   Enlace privado de suscripción (Apple Calendar / Outlook / Google)

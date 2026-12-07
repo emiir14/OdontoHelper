@@ -1,24 +1,19 @@
 /**
  * Configuración del motor de transcripción en la nube (Groq).
  *
- * La clave se configura UNA sola vez en el servidor (`GROQ_API_KEY` en Vercel)
- * y el navegador la usa a través de `/api/groq-transcribe`. La clave nunca llega
- * al cliente ni se guarda en localStorage.
+ * La clave se configura en Cloudflare (`GROQ_API_KEY`) y el navegador
+ * la usa a través de `/api/groq-transcribe`. La clave nunca llega al cliente.
  */
-
-import { isTauriDesktop } from '../../runtime/platform';
 
 export type GroqModelId = 'whisper-large-v3-turbo' | 'whisper-large-v3';
 
 export interface GroqConfig {
-  /** Motor en la nube habilitado. */
+  /** Motor Groq habilitado. */
   enabled: boolean;
   /** Modelo de Groq a utilizar. */
   model: GroqModelId;
   /** El profesional leyó y aceptó el aviso de privacidad. */
   consentAccepted: boolean;
-  /** Si Groq falla o se agota el cupo, continuar con el motor local. */
-  autoFallbackToLocal: boolean;
 }
 
 export interface GroqModelMeta {
@@ -41,7 +36,7 @@ export const GROQ_MODELS: GroqModelMeta[] = [
     id: 'whisper-large-v3',
     label: 'whisper-large-v3',
     description:
-      'Un poco más preciso en audio difícil, algo más lento. Tiene un cupo gratuito independiente del turbo.',
+      'Máxima precisión en audio difícil con un cupo gratuito independiente del modelo turbo.',
     pricePerHourUsd: 0.111,
   },
 ];
@@ -50,7 +45,6 @@ export const DEFAULT_GROQ_CONFIG: GroqConfig = {
   enabled: true,
   model: 'whisper-large-v3-turbo',
   consentAccepted: false,
-  autoFallbackToLocal: true,
 };
 
 const STORAGE_KEY = 'odontohelper:groq:config:v1';
@@ -60,7 +54,6 @@ const SERVER_CHECK_THROTTLE_MS = 5000;
 const listeners = new Set<(config: GroqConfig) => void>();
 const serverListeners = new Set<(available: boolean) => void>();
 let cachedConfig: GroqConfig | null = null;
-/** ¿El servidor tiene configurada una GROQ_API_KEY? Se consulta a /api/health. */
 let serverAvailable = false;
 let serverStatusChecked = false;
 let serverStatusCheckedAt = 0;
@@ -78,19 +71,16 @@ export function isGroqModelId(value: unknown): value is GroqModelId {
   return value === 'whisper-large-v3-turbo' || value === 'whisper-large-v3';
 }
 
-/** Normaliza datos persistidos o parciales a una configuración válida. */
 export function normalizeGroqConfig(raw: unknown): GroqConfig {
   const source = (raw && typeof raw === 'object' ? raw : {}) as Partial<GroqConfig>;
   return {
-    enabled: source.enabled === true,
+    enabled: source.enabled !== false,
     model: isGroqModelId(source.model) ? source.model : DEFAULT_GROQ_CONFIG.model,
     consentAccepted: source.consentAccepted === true,
-    autoFallbackToLocal: source.autoFallbackToLocal !== false,
   };
 }
 
 export interface ReadGroqConfigOptions {
-  /** Ignora la caché en memoria y relee localStorage. */
   force?: boolean;
 }
 
@@ -98,30 +88,17 @@ export function readGroqConfig(options: ReadGroqConfigOptions = {}): GroqConfig 
   if (!options.force && cachedConfig) return cachedConfig;
   const storage = safeStorage();
   if (!storage) {
-    // Sin almacenamiento, dentro de esta sesión vale la config en memoria.
     cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
     return cachedConfig;
   }
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
-      // Si nunca se guardó nada (o el navegador bloqueó la escritura),
-      // conservamos lo que ya había en memoria en lugar de perder el consentimiento.
       cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
       return cachedConfig;
     }
     const parsed = JSON.parse(raw) as unknown;
     cachedConfig = normalizeGroqConfig(parsed);
-
-    // Migración: versiones anteriores guardaban la clave personal en el
-    // navegador. La eliminamos del almacenamiento local al leerla.
-    if (parsed && typeof parsed === 'object' && 'apiKey' in parsed) {
-      try {
-        storage.setItem(STORAGE_KEY, JSON.stringify(cachedConfig));
-      } catch {
-        // Sin almacenamiento disponible: la configuración queda solo en memoria.
-      }
-    }
   } catch {
     cachedConfig = cachedConfig ?? { ...DEFAULT_GROQ_CONFIG };
   }
@@ -129,8 +106,6 @@ export function readGroqConfig(options: ReadGroqConfigOptions = {}): GroqConfig 
 }
 
 export function writeGroqConfig(patch: Partial<GroqConfig>): GroqConfig {
-  // Partimos siempre de lo persistido para no pisar cambios hechos por otra
-  // pestaña o por otra instancia del módulo con una caché vieja.
   const next = normalizeGroqConfig({ ...readGroqConfig({ force: true }), ...patch });
   cachedConfig = next;
   const storage = safeStorage();
@@ -138,14 +113,14 @@ export function writeGroqConfig(patch: Partial<GroqConfig>): GroqConfig {
     try {
       storage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // Sin almacenamiento disponible: la configuración queda solo en memoria.
+      // ignore storage errors
     }
   }
   listeners.forEach((listener) => {
     try {
       listener(next);
     } catch {
-      // Un suscriptor roto no debe bloquear al resto.
+      // ignore broken listeners
     }
   });
   return next;
@@ -157,10 +132,6 @@ export function subscribeGroqConfig(listener: (config: GroqConfig) => void): () 
     listeners.delete(listener);
   };
 }
-
-/* ============================================================
- * Clave del servidor (proxy /api/groq-transcribe)
- * ============================================================ */
 
 export function isGroqServerAvailable(): boolean {
   return serverAvailable;
@@ -180,7 +151,7 @@ export function setGroqServerAvailable(available: boolean): void {
       try {
         listener(next);
       } catch {
-        // Un suscriptor roto no debe bloquear al resto.
+        // ignore broken listeners
       }
     });
   }
@@ -195,17 +166,12 @@ export function subscribeGroqServerStatus(
   };
 }
 
-/**
- * Consulta /api/health para saber si el despliegue tiene GROQ_API_KEY.
- * En escritorio/Tauri no hay backend propio: la nube queda deshabilitada.
- */
 export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boolean> {
-  if (typeof window === 'undefined' || isTauriDesktop()) {
+  if (typeof window === 'undefined') {
     setGroqServerAvailable(false);
     return false;
   }
   const now = Date.now();
-  // Evita repetir la consulta en ráfaga (p. ej. varias sesiones pendientes).
   if (serverStatusChecked && now - serverStatusCheckedAt < SERVER_CHECK_THROTTLE_MS) {
     return serverAvailable;
   }
@@ -228,27 +194,23 @@ export async function refreshGroqServerStatus(signal?: AbortSignal): Promise<boo
     setGroqServerAvailable(available);
     return available;
   } catch {
-    // Un timeout de arranque no debe dejar la nube apagada para siempre: la
-    // próxima transcripción vuelve a consultar (con throttle de 5 s).
     serverStatusCheckedAt = Date.now();
     setGroqServerAvailable(false);
     return false;
   }
 }
 
-/** Solo se usa Groq cuando está habilitado, el aviso fue aceptado y el servidor tiene clave. */
 export function isGroqReady(config: GroqConfig = readGroqConfig()): boolean {
   return Boolean(config.enabled && config.consentAccepted && serverAvailable);
 }
 
-/** Motivo por el que Groq no está operativo, para mostrarlo en la UI. */
 export function getGroqReadinessIssue(config: GroqConfig = readGroqConfig()): string | null {
-  if (!config.enabled) return 'El motor en la nube está desactivado.';
+  if (!config.enabled) return 'El motor Groq está desactivado.';
   if (!serverAvailable) {
     return serverStatusChecked
-      ? 'El servidor no tiene configurada la clave del servicio en la nube.'
+      ? 'El servidor no tiene configurada la clave GROQ_API_KEY.'
       : 'Verificando la configuración del servidor...';
   }
-  if (!config.consentAccepted) return 'Falta aceptar el aviso de privacidad.';
+  if (!config.consentAccepted) return 'Falta aceptar el aviso de privacidad de Groq.';
   return null;
 }

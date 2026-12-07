@@ -1,0 +1,3088 @@
+import {
+  buildWorkspaceCalendarFeedIcs,
+  isValidCalendarFeedToken,
+} from '../src/core/clinic/calendarFeed.ts';
+import {
+  calculateDelegationCommissionUsd,
+  DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+  DEFAULT_REFERRAL_COMMISSION_PCT,
+  DEFAULT_USD_EXCHANGE_RATE,
+} from '../src/core/clinic/clinicHelpers.ts';
+import {
+  FOUNDING_PROMO_DAILY_RECORDING_SEC,
+  FOUNDING_PROMO_FREE_DAYS,
+  FOUNDING_PROMO_MAX_SLOTS,
+} from '../src/core/clinic/subscriptionPlans.ts';
+import type {
+  CurrencyCode,
+  FoundingPromoStatus,
+  PatientShareLink,
+  RecordingQuotaStatus,
+  ReferralCommission,
+} from '../src/core/types.ts';
+import {
+  generateOpaqueToken,
+  generateRecordId,
+  hashPassword,
+  sha256Hex,
+  verifyPassword,
+} from './crypto.ts';
+import {
+  mapActivityLogRow,
+  mapAppointmentRow,
+  mapEvolutionRow,
+  mapGlossaryRow,
+  mapLabOrderRow,
+  mapOdontogramRow,
+  mapPatientFileRow,
+  mapPatientRow,
+  mapPeriodontogramRow,
+  mapProfessionalRow,
+  mapProviderRow,
+  mapReferralCommissionRow,
+  mapSessionRow,
+  mapSettingsRow,
+  mapShareRow,
+  mapSubscriptionRow,
+  mapTranscriptSegmentRow,
+  mapTransactionRow,
+  mapTransferRequestRow,
+  mapTreatmentCatalogRow,
+  mapTreatmentPlanRow,
+  mapWorkspaceRow,
+} from './mappers.ts';
+import {
+  DEMO_USER_ID,
+  ensureDatabaseReady,
+  provisionWorkspaceDefaults,
+  slugifyWorkspaceName,
+} from './seed.ts';
+import type { AuthenticatedContext, D1Database, WorkerEnv } from './types.ts';
+
+const SESSION_COOKIE_NAME = 'oh_session';
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const GROQ_TRANSCRIPTION_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+const MAX_GROQ_UPLOAD_BYTES = 24 * 1024 * 1024;
+const ALLOWED_GROQ_MODELS = new Set(['whisper-large-v3-turbo', 'whisper-large-v3']);
+
+type JsonObject = Record<string, unknown>;
+
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...extraHeaders,
+    },
+  });
+}
+
+function errorJson(message: string, status = 400): Response {
+  return json({ ok: false, error: message }, status);
+}
+
+async function readJsonBody(request: Request): Promise<JsonObject | null> {
+  try {
+    const data = (await request.json()) as unknown;
+    return data && typeof data === 'object' && !Array.isArray(data) ? (data as JsonObject) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(header: string | null): Record<string, string> {
+  if (!header) return {};
+  const result: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) result[key] = decodeURIComponent(val);
+  }
+  return result;
+}
+
+function buildSessionCookieHeader(request: Request, token: string, maxAgeSec: number): string {
+  const url = new URL(request.url);
+  const isHttps =
+    url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+  const parts = [
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    'Path=/',
+    'HttpOnly',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) {
+    parts.push('SameSite=None', 'Secure', 'Partitioned');
+  } else {
+    parts.push('SameSite=Lax');
+  }
+  return parts.join('; ');
+}
+
+function isOriginAllowedForCookieMutation(request: Request): boolean {
+  const method = request.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const reqUrl = new URL(request.url);
+    const originUrl = new URL(origin);
+    return originUrl.host === reqUrl.host;
+  } catch {
+    return false;
+  }
+}
+
+async function createAuthSession(
+  db: D1Database,
+  userId: string,
+  workspaceId: string
+): Promise<string> {
+  const token = generateOpaqueToken(32);
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  await db
+    .prepare(
+      `INSERT INTO auth_sessions (id, token_hash, user_id, workspace_id, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    )
+    .bind(generateRecordId('sessauth'), tokenHash, userId, workspaceId, now + SESSION_TTL_MS, now)
+    .run();
+  return token;
+}
+
+async function resolveAuth(
+  request: Request,
+  db: D1Database
+): Promise<AuthenticatedContext | null> {
+  const authHeader = request.headers.get('authorization') || '';
+  let token = '';
+  let authMethod: 'bearer' | 'cookie' = 'cookie';
+
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    token = authHeader.slice(7).trim();
+    authMethod = 'bearer';
+  } else {
+    const cookies = parseCookies(request.headers.get('cookie'));
+    token = cookies[SESSION_COOKIE_NAME] || '';
+    authMethod = 'cookie';
+  }
+
+  if (!token || token.length < 16) return null;
+
+  if (authMethod === 'cookie' && !isOriginAllowedForCookieMutation(request)) {
+    return null;
+  }
+
+  const tokenHash = await sha256Hex(token);
+  const now = Date.now();
+  const row = await db
+    .prepare(
+      `SELECT
+         s.user_id, s.workspace_id, s.expires_at,
+         u.email, u.username, u.full_name,
+         w.name AS workspace_name,
+         COALESCE(m.role, 'owner') AS role
+       FROM auth_sessions s
+       JOIN users u ON u.id = s.user_id
+       JOIN workspaces w ON w.id = s.workspace_id
+       LEFT JOIN workspace_members m ON m.workspace_id = s.workspace_id AND m.user_id = s.user_id
+       WHERE s.token_hash = ? AND s.expires_at > ?
+       LIMIT 1`
+    )
+    .bind(tokenHash, now)
+    .first<Record<string, unknown>>();
+
+  if (!row) return null;
+
+  return {
+    userId: String(row.user_id),
+    email: String(row.email),
+    username: row.username ? String(row.username) : null,
+    fullName: String(row.full_name),
+    workspaceId: String(row.workspace_id),
+    workspaceName: String(row.workspace_name),
+    role: String(row.role || 'owner'),
+    authMethod,
+    token,
+  };
+}
+
+async function loadUserWorkspaceBundle(
+  db: D1Database,
+  userId: string,
+  workspaceId: string
+): Promise<{
+  user: { id: string; email: string; username: string | null; fullName: string };
+  workspace: ReturnType<typeof mapWorkspaceRow>;
+  profile: {
+    id: string;
+    workspaceId: string;
+    fullName: string;
+    role: 'owner' | 'dentist' | 'assistant';
+    createdAt: number;
+    updatedAt: number;
+  };
+}> {
+  const [userRow, wsRow, memberRow] = await db.batch<Record<string, unknown>>([
+    db.prepare(`SELECT id, email, username, full_name, created_at, updated_at FROM users WHERE id = ?`).bind(userId),
+    db.prepare(`SELECT * FROM workspaces WHERE id = ?`).bind(workspaceId),
+    db
+      .prepare(`SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?`)
+      .bind(workspaceId, userId),
+  ]);
+
+  const u = userRow.results[0];
+  const w = wsRow.results[0];
+  const rawRole = String(memberRow.results[0]?.role || 'owner');
+  const role: 'owner' | 'dentist' | 'assistant' =
+    rawRole === 'assistant' ? 'assistant' : rawRole === 'dentist' ? 'dentist' : 'owner';
+
+  return {
+    user: {
+      id: String(u.id),
+      email: String(u.email),
+      username: u.username ? String(u.username) : null,
+      fullName: String(u.full_name),
+    },
+    workspace: mapWorkspaceRow(w),
+    profile: {
+      id: String(u.id),
+      workspaceId,
+      fullName: String(u.full_name),
+      role,
+      createdAt: Number(u.created_at),
+      updatedAt: Number(u.updated_at),
+    },
+  };
+}
+
+async function hasPatientAccess(
+  db: D1Database,
+  workspaceId: string,
+  patientId: string
+): Promise<{ allowed: boolean; isOwner: boolean }> {
+  const own = await db
+    .prepare(`SELECT id FROM patients WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+    .bind(patientId, workspaceId)
+    .first();
+  if (own) return { allowed: true, isOwner: true };
+
+  const shared = await db
+    .prepare(
+      `SELECT id FROM patient_shares
+       WHERE patient_id = ? AND recipient_workspace_id = ? AND status = 'accepted'
+       LIMIT 1`
+    )
+    .bind(patientId, workspaceId)
+    .first();
+  return { allowed: Boolean(shared), isOwner: false };
+}
+
+function asOptStr(val: unknown): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function asOptNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const parsed = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function decodeDataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
+  const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl);
+  if (!match) return null;
+  const mimeType = match[1];
+  const binary = atob(match[2]);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return { bytes, mimeType };
+}
+
+function getUtcDayKey(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 10);
+}
+
+function getNextUtcMidnightIso(now = Date.now()): string {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
+  return new Date(next).toISOString();
+}
+
+async function getFoundingPromoStatus(db: D1Database): Promise<FoundingPromoStatus> {
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE founding_slot IS NOT NULL AND id != ?`)
+    .bind(DEMO_USER_ID)
+    .first<{ cnt: number }>();
+  const slotsUsed = Math.min(FOUNDING_PROMO_MAX_SLOTS, Math.max(0, Number(row?.cnt || 0)));
+  return {
+    slotsTotal: FOUNDING_PROMO_MAX_SLOTS,
+    slotsUsed,
+    slotsRemaining: Math.max(0, FOUNDING_PROMO_MAX_SLOTS - slotsUsed),
+    freeDays: FOUNDING_PROMO_FREE_DAYS,
+    dailyLimitSec: FOUNDING_PROMO_DAILY_RECORDING_SEC,
+  };
+}
+
+async function getWorkspaceRecordingQuota(
+  db: D1Database,
+  workspaceId: string,
+  now = Date.now()
+): Promise<RecordingQuotaStatus> {
+  const dayKey = getUtcDayKey(now);
+  const [subRes, usageRes] = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(
+        `SELECT plan_tier, is_founding_promo, founding_slot, daily_recording_limit_sec
+         FROM workspace_subscriptions
+         WHERE workspace_id = ?
+         LIMIT 1`
+      )
+      .bind(workspaceId),
+    db
+      .prepare(
+        `SELECT used_seconds FROM recording_usage_daily
+         WHERE workspace_id = ? AND day_key = ?
+         LIMIT 1`
+      )
+      .bind(workspaceId, dayKey),
+  ]);
+
+  const subRow = subRes.results[0];
+  const usageRow = usageRes.results[0];
+  const isFoundingPromo = Boolean(subRow && Number(subRow.is_founding_promo || 0) !== 0);
+  const foundingSlot =
+    subRow && subRow.founding_slot !== null && subRow.founding_slot !== undefined
+      ? Number(subRow.founding_slot)
+      : null;
+  const rawLimit =
+    subRow && subRow.daily_recording_limit_sec !== null && subRow.daily_recording_limit_sec !== undefined
+      ? Number(subRow.daily_recording_limit_sec)
+      : null;
+  const dailyLimitSec =
+    rawLimit && rawLimit > 0
+      ? rawLimit
+      : isFoundingPromo && String(subRow?.plan_tier || '') === 'trial'
+      ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+      : null;
+
+  const usedSecondsToday = Math.max(0, Math.round(Number(usageRow?.used_seconds || 0)));
+  const remainingSecondsToday =
+    dailyLimitSec !== null ? Math.max(0, dailyLimitSec - usedSecondsToday) : null;
+
+  return {
+    workspaceId,
+    dayKey,
+    isFoundingPromo,
+    foundingSlot,
+    dailyLimitSec,
+    usedSecondsToday,
+    remainingSecondsToday,
+    blocked: dailyLimitSec !== null && usedSecondsToday >= dailyLimitSec,
+    resetsAtIso: getNextUtcMidnightIso(now),
+  };
+}
+
+async function consumeWorkspaceRecordingSeconds(
+  db: D1Database,
+  workspaceId: string,
+  rawSecondsDelta: number,
+  now = Date.now()
+): Promise<{ quota: RecordingQuotaStatus; acceptedSeconds: number; limitExceeded: boolean }> {
+  const current = await getWorkspaceRecordingQuota(db, workspaceId, now);
+  const delta = Math.max(0, Math.min(7200, Math.round(Number(rawSecondsDelta) || 0)));
+
+  if (delta === 0) {
+    return { quota: current, acceptedSeconds: 0, limitExceeded: current.blocked };
+  }
+
+  if (current.dailyLimitSec !== null && current.usedSecondsToday >= current.dailyLimitSec) {
+    return { quota: current, acceptedSeconds: 0, limitExceeded: true };
+  }
+
+  const nextUsed =
+    current.dailyLimitSec !== null
+      ? Math.min(current.dailyLimitSec, current.usedSecondsToday + delta)
+      : current.usedSecondsToday + delta;
+  const acceptedSeconds = Math.max(0, nextUsed - current.usedSecondsToday);
+
+  await db
+    .prepare(
+      `INSERT INTO recording_usage_daily (workspace_id, day_key, used_seconds, updated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(workspace_id, day_key) DO UPDATE SET
+         used_seconds = excluded.used_seconds,
+         updated_at = excluded.updated_at`
+    )
+    .bind(workspaceId, current.dayKey, nextUsed, now)
+    .run();
+
+  const updated = await getWorkspaceRecordingQuota(db, workspaceId, now);
+  return {
+    quota: updated,
+    acceptedSeconds,
+    limitExceeded: updated.blocked && acceptedSeconds < delta,
+  };
+}
+
+async function accrueDelegationCommissionIfEligible(
+  db: D1Database,
+  input: {
+    recipientWorkspaceId: string;
+    patientId: string;
+    sourceType: 'transaction' | 'treatment_item';
+    sourceId: string;
+    treatmentConcept: string;
+    amount: number;
+    currency: string;
+    now?: number;
+  }
+): Promise<{ commission: ReferralCommission; share: PatientShareLink } | null> {
+  if (!input.patientId || input.amount <= 0) return null;
+
+  const shareRow = await db
+    .prepare(
+      `SELECT * FROM patient_shares
+       WHERE patient_id = ? AND recipient_workspace_id = ? AND status = 'accepted'
+         AND owner_workspace_id != ?
+       ORDER BY accepted_at DESC, created_at DESC
+       LIMIT 1`
+    )
+    .bind(input.patientId, input.recipientWorkspaceId, input.recipientWorkspaceId)
+    .first<Record<string, unknown>>();
+
+  if (!shareRow) return null;
+  const share = mapShareRow(shareRow);
+
+  const existingCommission = await db
+    .prepare(
+      `SELECT * FROM referral_commissions
+       WHERE share_id = ? AND source_type = ? AND source_id = ?
+       LIMIT 1`
+    )
+    .bind(share.id, input.sourceType, input.sourceId)
+    .first<Record<string, unknown>>();
+  if (existingCommission) {
+    return {
+      commission: mapReferralCommissionRow(existingCommission),
+      share,
+    };
+  }
+
+  const [settingsRow, patientRow, ownerWsRow, recipientWsRow] = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(`SELECT currency_display, usd_exchange_rate FROM settings WHERE workspace_id = ? LIMIT 1`)
+      .bind(input.recipientWorkspaceId),
+    db.prepare(`SELECT full_name FROM patients WHERE id = ? LIMIT 1`).bind(input.patientId),
+    db.prepare(`SELECT name FROM workspaces WHERE id = ? LIMIT 1`).bind(share.ownerWorkspaceId),
+    db.prepare(`SELECT name FROM workspaces WHERE id = ? LIMIT 1`).bind(input.recipientWorkspaceId),
+  ]);
+
+  const s = settingsRow.results[0];
+  const configuredRate =
+    s && Number(s.usd_exchange_rate) > 0 ? Number(s.usd_exchange_rate) : DEFAULT_USD_EXCHANGE_RATE;
+  const workspaceCurrency = (s?.currency_display ? String(s.currency_display) : 'UYU') as CurrencyCode;
+
+  const calc = calculateDelegationCommissionUsd({
+    amount: input.amount,
+    currency: input.currency || workspaceCurrency,
+    configuredUsdRate: configuredRate,
+    workspaceCurrency,
+    commissionPct: DEFAULT_REFERRAL_COMMISSION_PCT,
+    commissionCapUsd: DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+    alreadyEarnedUsd: share.commissionEarnedUsd ?? 0,
+  });
+
+  if (calc.commissionUsd <= 0) {
+    return null;
+  }
+
+  const now = input.now ?? Date.now();
+  const commId = generateRecordId('comm');
+  const patientName = String(patientRow.results[0]?.full_name || share.patientNameSnapshot || 'Paciente');
+  const ownerName = share.ownerName || String(ownerWsRow.results[0]?.name || 'Colega derivante');
+  const recipientName = share.recipientName || String(recipientWsRow.results[0]?.name || 'Clínica tratante');
+
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO referral_commissions (
+           id, share_id, patient_id, patient_name, owner_workspace_id, owner_name,
+           recipient_workspace_id, recipient_name, source_type, source_id, treatment_concept,
+           original_amount, original_currency, exchange_rate_used, usd_amount,
+           commission_pct, commission_usd, status, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accrued', ?)`
+      )
+      .bind(
+        commId,
+        share.id,
+        input.patientId,
+        patientName,
+        share.ownerWorkspaceId,
+        ownerName,
+        input.recipientWorkspaceId,
+        recipientName,
+        input.sourceType,
+        input.sourceId,
+        input.treatmentConcept,
+        input.amount,
+        input.currency || 'UYU',
+        calc.exchangeRateUsed,
+        calc.usdAmount,
+        DEFAULT_REFERRAL_COMMISSION_PCT,
+        calc.commissionUsd,
+        now
+      ),
+    db
+      .prepare(`UPDATE patient_shares SET commission_earned_usd = ?, updated_at = ? WHERE id = ?`)
+      .bind(calc.nextEarnedUsd, now, share.id),
+  ]);
+
+  const [commRow, updatedShareRow] = await db.batch<Record<string, unknown>>([
+    db.prepare(`SELECT * FROM referral_commissions WHERE id = ?`).bind(commId),
+    db.prepare(`SELECT * FROM patient_shares WHERE id = ?`).bind(share.id),
+  ]);
+
+  return {
+    commission: commRow.results[0]
+      ? mapReferralCommissionRow(commRow.results[0])
+      : {
+          id: commId,
+          shareId: share.id,
+          patientId: input.patientId,
+          patientName,
+          ownerWorkspaceId: share.ownerWorkspaceId,
+          ownerName,
+          recipientWorkspaceId: input.recipientWorkspaceId,
+          recipientName,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId,
+          treatmentConcept: input.treatmentConcept,
+          originalAmount: input.amount,
+          originalCurrency: (input.currency || 'UYU') as CurrencyCode,
+          exchangeRateUsed: calc.exchangeRateUsed,
+          usdAmount: calc.usdAmount,
+          commissionPct: DEFAULT_REFERRAL_COMMISSION_PCT,
+          commissionUsd: calc.commissionUsd,
+          status: 'accrued',
+          createdAt: now,
+        },
+    share: updatedShareRow.results[0] ? mapShareRow(updatedShareRow.results[0]) : share,
+  };
+}
+
+async function handleHealth(env: WorkerEnv): Promise<Response> {
+  let databaseReady = false;
+  try {
+    await ensureDatabaseReady(env.DB);
+    await env.DB.prepare('SELECT 1 AS ok').first();
+    databaseReady = true;
+  } catch {
+    databaseReady = false;
+  }
+
+  return json({
+    ok: databaseReady,
+    status: databaseReady ? 'ok' : 'degraded',
+    service: 'odontohelper-cloudflare',
+    databaseReady,
+    groqProxyConfigured: Boolean(env.GROQ_API_KEY && env.GROQ_API_KEY.trim().length > 0),
+    timestamp: new Date().toISOString(),
+  });
+}
+
+async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<Response> {
+  const apiKey = env.GROQ_API_KEY?.trim();
+  const requireAuth = env.GROQ_PROXY_REQUIRE_AUTH !== '0';
+
+  if (request.method === 'GET') {
+    if (!apiKey) {
+      return errorJson('La transcripción en la nube aún no está configurada en el servidor.', 503);
+    }
+    try {
+      const checkRes = await fetch(GROQ_MODELS_URL, {
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      if (!checkRes.ok) {
+        return errorJson(`Groq respondió con estado ${checkRes.status}.`, 502);
+      }
+      const data = (await checkRes.json().catch(() => null)) as {
+        data?: Array<{ id?: string }>;
+      } | null;
+      const models = (data?.data || [])
+        .map((m) => m.id)
+        .filter((id): id is string => Boolean(id && id.toLowerCase().includes('whisper')));
+      return json({ ok: true, message: 'Conexión con la nube verificada.', models });
+    } catch {
+      return errorJson('No se pudo verificar la conexión con Groq.', 502);
+    }
+  }
+
+  if (request.method !== 'POST') {
+    return errorJson('Método no permitido.', 405);
+  }
+
+  const auth = await resolveAuth(request, env.DB);
+  if (requireAuth && !auth) {
+    return errorJson('Debés iniciar sesión para usar la transcripción en la nube.', 401);
+  }
+
+  if (auth) {
+    const quota = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
+    if (quota.blocked) {
+      return json(
+        {
+          ok: false,
+          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
+          error:
+            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional. Podrás volver a grabar mañana o activar un plan sin límite.',
+          recordingQuota: quota,
+        },
+        429
+      );
+    }
+  }
+
+  if (!apiKey) {
+    return errorJson('La transcripción en la nube aún no está configurada en el servidor.', 503);
+  }
+
+  const contentLength = Number(request.headers.get('content-length') || '0');
+  if (contentLength > MAX_GROQ_UPLOAD_BYTES) {
+    return errorJson('El archivo de audio supera el límite permitido para un bloque.', 413);
+  }
+
+  let incomingForm: FormData;
+  try {
+    incomingForm = await request.formData();
+  } catch {
+    return errorJson('Se esperaba un formulario multipart válido con el archivo de audio.', 400);
+  }
+
+  const file = incomingForm.get('file');
+  if (!file || typeof file === 'string') {
+    return errorJson('Falta el archivo de audio en el campo "file".', 400);
+  }
+
+  const consumeSecondsRaw = incomingForm.get('consumeSeconds');
+  const consumeSeconds =
+    typeof consumeSecondsRaw === 'string' ? Math.max(0, Math.round(Number(consumeSecondsRaw) || 0)) : 0;
+
+  if (auth && consumeSeconds > 0) {
+    const quotaCheck = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
+    if (
+      quotaCheck.dailyLimitSec !== null &&
+      quotaCheck.usedSecondsToday >= quotaCheck.dailyLimitSec
+    ) {
+      return json(
+        {
+          ok: false,
+          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
+          error:
+            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
+          recordingQuota: quotaCheck,
+        },
+        429
+      );
+    }
+  }
+
+  const requestedModel = String(incomingForm.get('model') || 'whisper-large-v3-turbo');
+  const model = ALLOWED_GROQ_MODELS.has(requestedModel)
+    ? requestedModel
+    : 'whisper-large-v3-turbo';
+  const language = String(incomingForm.get('language') || 'es').slice(0, 12);
+  const prompt = incomingForm.get('prompt');
+
+  const forwardForm = new FormData();
+  forwardForm.append('file', file, (file as File).name || 'consulta.wav');
+  forwardForm.append('model', model);
+  forwardForm.append('language', language);
+  forwardForm.append('response_format', 'verbose_json');
+  forwardForm.append('temperature', '0');
+  if (typeof prompt === 'string' && prompt.trim()) {
+    forwardForm.append('prompt', prompt.trim());
+  }
+
+  let upstreamRes: Response;
+  try {
+    upstreamRes = await fetch(GROQ_TRANSCRIPTION_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: forwardForm,
+    });
+  } catch {
+    return errorJson('Error de red al comunicarse con Groq.', 502);
+  }
+
+  if (auth && upstreamRes.ok && consumeSeconds > 0) {
+    await consumeWorkspaceRecordingSeconds(env.DB, auth.workspaceId, consumeSeconds);
+  }
+
+  const headers = new Headers();
+  const contentType = upstreamRes.headers.get('content-type');
+  headers.set('Content-Type', contentType || 'application/json; charset=utf-8');
+  headers.set('Cache-Control', 'no-store');
+  for (const h of [
+    'retry-after',
+    'x-ratelimit-limit-audio-seconds',
+    'x-ratelimit-remaining-audio-seconds',
+    'x-ratelimit-limit-requests',
+    'x-ratelimit-remaining-requests',
+  ]) {
+    const val = upstreamRes.headers.get(h);
+    if (val) headers.set(h, val);
+  }
+
+  return new Response(upstreamRes.body, {
+    status: upstreamRes.status,
+    headers,
+  });
+}
+
+async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Promise<Response> {
+  const wsId = auth.workspaceId;
+  const bundle = await loadUserWorkspaceBundle(db, auth.userId, wsId);
+
+  const [
+    settingsRes,
+    glossaryRes,
+    ownPatientsRes,
+    providersRes,
+    appointmentsRes,
+    sessionsRes,
+    segmentsRes,
+    activityRes,
+    professionalsRes,
+    evolutionsRes,
+    odontogramsRes,
+    periodontogramsRes,
+    plansRes,
+    transactionsRes,
+    labOrdersRes,
+    filesRes,
+    sharesRes,
+    subscriptionRes,
+    transfersRes,
+    catalogRes,
+    commissionsRes,
+  ] = await db.batch<Record<string, unknown>>([
+    db.prepare(`SELECT * FROM settings WHERE workspace_id = ? LIMIT 1`).bind(wsId),
+    db.prepare(`SELECT * FROM glossary_entries WHERE workspace_id = ? ORDER BY created_at ASC`).bind(wsId),
+    db
+      .prepare(`SELECT * FROM patients WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM providers WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY name ASC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM appointments WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date ASC, start_time ASC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM sessions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM transcript_segments WHERE workspace_id = ? ORDER BY start_sec ASC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM activity_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 200`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM clinic_professionals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM clinical_evolutions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM odontograms WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM periodontograms WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM treatment_plans WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM financial_transactions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM lab_orders WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM patient_files WHERE workspace_id = ? ORDER BY created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(
+        `SELECT * FROM patient_shares
+         WHERE owner_workspace_id = ? OR recipient_workspace_id = ?
+         ORDER BY created_at DESC`
+      )
+      .bind(wsId, wsId),
+    db.prepare(`SELECT * FROM workspace_subscriptions WHERE workspace_id = ? LIMIT 1`).bind(wsId),
+    db
+      .prepare(`SELECT * FROM subscription_transfer_requests WHERE workspace_id = ? ORDER BY created_at DESC`)
+      .bind(wsId),
+    db
+      .prepare(`SELECT * FROM treatment_catalog WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY name ASC`)
+      .bind(wsId),
+    db
+      .prepare(
+        `SELECT * FROM referral_commissions
+         WHERE owner_workspace_id = ? OR recipient_workspace_id = ?
+         ORDER BY created_at DESC`
+      )
+      .bind(wsId, wsId),
+  ]);
+
+  const recordingQuota = await getWorkspaceRecordingQuota(db, wsId);
+
+  const patientShares = sharesRes.results.map(mapShareRow);
+  const acceptedIncomingShares = patientShares.filter(
+    (s) => s.status === 'accepted' && s.recipientWorkspaceId === wsId && s.ownerWorkspaceId !== wsId
+  );
+
+  const ownPatients = ownPatientsRes.results.map(mapPatientRow);
+  const ownPatientIds = new Set(ownPatients.map((p) => p.id));
+
+  let sharedPatients: ReturnType<typeof mapPatientRow>[] = [];
+  let sharedEvolutions: ReturnType<typeof mapEvolutionRow>[] = [];
+  let sharedOdontograms: ReturnType<typeof mapOdontogramRow>[] = [];
+  let sharedPeriodontograms: ReturnType<typeof mapPeriodontogramRow>[] = [];
+  let sharedFiles: ReturnType<typeof mapPatientFileRow>[] = [];
+
+  if (acceptedIncomingShares.length > 0) {
+    const sharedPatientIds = Array.from(
+      new Set(acceptedIncomingShares.map((s) => s.patientId).filter((id) => !ownPatientIds.has(id)))
+    );
+    if (sharedPatientIds.length > 0) {
+      const placeholders = sharedPatientIds.map(() => '?').join(', ');
+      const [spRes, seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>([
+        db
+          .prepare(`SELECT * FROM patients WHERE id IN (${placeholders}) AND deleted_at IS NULL`)
+          .bind(...sharedPatientIds),
+        db
+          .prepare(`SELECT * FROM clinical_evolutions WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`)
+          .bind(...sharedPatientIds),
+        db
+          .prepare(`SELECT * FROM odontograms WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`)
+          .bind(...sharedPatientIds),
+        db
+          .prepare(`SELECT * FROM periodontograms WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`)
+          .bind(...sharedPatientIds),
+        db
+          .prepare(`SELECT * FROM patient_files WHERE patient_id IN (${placeholders}) ORDER BY created_at DESC`)
+          .bind(...sharedPatientIds),
+      ]);
+      sharedPatients = spRes.results.map(mapPatientRow);
+      sharedEvolutions = seRes.results.map(mapEvolutionRow);
+      sharedOdontograms = soRes.results.map(mapOdontogramRow);
+      sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
+      sharedFiles = sfRes.results.map(mapPatientFileRow);
+    }
+  }
+
+  const dedupeById = <T extends { id: string }>(arr: T[]): T[] => {
+    const seen = new Set<string>();
+    const out: T[] = [];
+    for (const item of arr) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        out.push(item);
+      }
+    }
+    return out;
+  };
+
+  return json({
+    ok: true,
+    user: bundle.user,
+    workspace: bundle.workspace,
+    profile: bundle.profile,
+    settings: settingsRes.results[0]
+      ? mapSettingsRow(settingsRes.results[0])
+      : {
+          id: wsId,
+          workspaceId: wsId,
+          noiseSuppression: true,
+          requireConsent: true,
+          autoTranscribeOnStop: true,
+          transcriptionMode: 'dental',
+          theme: 'system',
+          currency: 'UYU',
+          showCurrencyCode: false,
+          audioCloudTier: 'free',
+          audioCloudAutoSync: false,
+          usdExchangeRate: DEFAULT_USD_EXCHANGE_RATE,
+          updatedAt: Date.now(),
+        },
+    glossary: glossaryRes.results.map(mapGlossaryRow),
+    patients: dedupeById([...ownPatients, ...sharedPatients]),
+    providers: providersRes.results.map(mapProviderRow),
+    appointments: appointmentsRes.results.map(mapAppointmentRow),
+    sessions: sessionsRes.results.map(mapSessionRow),
+    transcriptSegments: segmentsRes.results.map(mapTranscriptSegmentRow),
+    activityLog: activityRes.results.map(mapActivityLogRow),
+    professionals: professionalsRes.results.map(mapProfessionalRow),
+    clinicalEvolutions: dedupeById([...evolutionsRes.results.map(mapEvolutionRow), ...sharedEvolutions]),
+    odontograms: dedupeById([...odontogramsRes.results.map(mapOdontogramRow), ...sharedOdontograms]),
+    periodontograms: dedupeById([
+      ...periodontogramsRes.results.map(mapPeriodontogramRow),
+      ...sharedPeriodontograms,
+    ]),
+    treatmentPlans: plansRes.results.map(mapTreatmentPlanRow),
+    financialTransactions: transactionsRes.results.map(mapTransactionRow),
+    labOrders: labOrdersRes.results.map(mapLabOrderRow),
+    patientFiles: dedupeById([...filesRes.results.map(mapPatientFileRow), ...sharedFiles]),
+    patientShares,
+    subscription: subscriptionRes.results[0]
+      ? mapSubscriptionRow(subscriptionRes.results[0])
+      : null,
+    transferRequests: transfersRes.results.map(mapTransferRequestRow),
+    treatmentCatalog: catalogRes.results.map(mapTreatmentCatalogRow),
+    referralCommissions: commissionsRes.results.map(mapReferralCommissionRow),
+    recordingQuota,
+  });
+}
+
+async function handleSoftDeleteById(
+  db: D1Database,
+  table: string,
+  workspaceId: string,
+  id: string
+): Promise<Response> {
+  const now = Date.now();
+  await db
+    .prepare(`UPDATE ${table} SET deleted_at = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`)
+    .bind(now, now, id, workspaceId)
+    .run();
+  return json({ ok: true });
+}
+
+export async function handleWorkerRequest(request: Request, env: WorkerEnv): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method.toUpperCase();
+
+  if (method === 'OPTIONS') {
+    return new Response(null, { status: 204 });
+  }
+
+  // Public health check
+  if (path === '/api/health') {
+    return handleHealth(env);
+  }
+
+  // Ensure schema & clean seed exist
+  await ensureDatabaseReady(env.DB);
+
+  // Public token-authenticated ICS calendar feed
+  if (path === '/api/agenda-feed.ics' && method === 'GET') {
+    const token = url.searchParams.get('token')?.trim() || '';
+    if (!isValidCalendarFeedToken(token)) {
+      return new Response('Invalid feed token', { status: 400 });
+    }
+    const settingRow = await env.DB
+      .prepare(`SELECT workspace_id FROM settings WHERE calendar_feed_token = ? LIMIT 1`)
+      .bind(token)
+      .first<{ workspace_id: string }>();
+    if (!settingRow) {
+      return new Response('Calendar feed not found', { status: 404 });
+    }
+    const [wsRow, apptsRes] = await env.DB.batch<Record<string, unknown>>([
+      env.DB.prepare(`SELECT name FROM workspaces WHERE id = ? LIMIT 1`).bind(settingRow.workspace_id),
+      env.DB
+        .prepare(
+          `SELECT * FROM appointments WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date ASC, start_time ASC`
+        )
+        .bind(settingRow.workspace_id),
+    ]);
+    const clinicName = String(wsRow.results[0]?.name || 'OdontoHelper');
+    const ics = buildWorkspaceCalendarFeedIcs(apptsRes.results.map(mapAppointmentRow), clinicName);
+    return new Response(ics, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/calendar; charset=utf-8',
+        'Content-Disposition': 'inline; filename="odontohelper-agenda.ics"',
+        'Cache-Control': 'no-cache, max-age=0',
+      },
+    });
+  }
+
+  // Groq transcription proxy (enforces session auth if GROQ_PROXY_REQUIRE_AUTH=1)
+  if (path === '/api/groq-transcribe') {
+    return handleGroqTranscribe(request, env);
+  }
+
+  // Public promo availability (Founding 5: 1 month free + 1h/day recording quota)
+  if (path === '/api/promo-status' && method === 'GET') {
+    const promo = await getFoundingPromoStatus(env.DB);
+    return json({ ok: true, ...promo });
+  }
+
+  // Auth routes
+  if (path === '/api/auth/register' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const fullName = asOptStr(body.fullName) || 'Odontólogo';
+    const clinicName = asOptStr(body.clinicName) || `Consultorio ${fullName}`;
+    const email = (asOptStr(body.email) || '').toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const intendedPlan = asOptStr(body.intendedPlan) || undefined;
+    const intendedCycle = asOptStr(body.intendedCycle) || undefined;
+
+    if (!email || !email.includes('@')) {
+      return errorJson('Ingresá un email válido.');
+    }
+    if (password.length < 6) {
+      return errorJson('La contraseña debe tener al menos 6 caracteres.');
+    }
+
+    const existing = await env.DB
+      .prepare(`SELECT id FROM users WHERE lower(email) = ? LIMIT 1`)
+      .bind(email)
+      .first();
+    if (existing) {
+      return errorJson('Ya existe una cuenta registrada con ese correo electrónico.', 409);
+    }
+
+    const promoRow = await env.DB
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COALESCE(MAX(founding_slot), 0) AS max_slot
+         FROM users
+         WHERE founding_slot IS NOT NULL AND id != ?`
+      )
+      .bind(DEMO_USER_ID)
+      .first<{ cnt: number; max_slot: number }>();
+
+    const usedSlots = Number(promoRow?.cnt || 0);
+    const maxSlot = Number(promoRow?.max_slot || 0);
+    const foundingSlot =
+      usedSlots < FOUNDING_PROMO_MAX_SLOTS
+        ? Math.min(FOUNDING_PROMO_MAX_SLOTS, Math.max(usedSlots + 1, maxSlot + 1))
+        : null;
+
+    const now = Date.now();
+    const userId = generateRecordId('usr');
+    const workspaceId = generateRecordId('ws');
+    const ownerProfId = generateRecordId('prof');
+    const passwordHash = await hashPassword(password);
+
+    await env.DB
+      .prepare(
+        `INSERT INTO users (id, email, username, password_hash, full_name, default_workspace_id, founding_slot, created_at, updated_at)
+         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`
+      )
+      .bind(userId, email, passwordHash, fullName, workspaceId, foundingSlot, now, now)
+      .run();
+
+    await provisionWorkspaceDefaults(env.DB, {
+      workspaceId,
+      workspaceName: clinicName,
+      ownerUserId: userId,
+      ownerFullName: fullName,
+      ownerEmail: email,
+      ownerProfessionalId: ownerProfId,
+      isDemoWorkspace: false,
+      foundingSlot,
+      intendedPlan,
+      intendedCycle,
+      now,
+    });
+
+    const token = await createAuthSession(env.DB, userId, workspaceId);
+    const bundle = await loadUserWorkspaceBundle(env.DB, userId, workspaceId);
+    const recordingQuota = await getWorkspaceRecordingQuota(env.DB, workspaceId, now);
+    return json(
+      { ok: true, token, ...bundle, recordingQuota, foundingSlot },
+      201,
+      { 'Set-Cookie': buildSessionCookieHeader(request, token, Math.floor(SESSION_TTL_MS / 1000)) }
+    );
+  }
+
+  if (path === '/api/auth/login' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const identifier = (asOptStr(body.identifier) || asOptStr(body.email) || '').toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!identifier || !password) {
+      return errorJson('Ingresá tu usuario/email y contraseña.');
+    }
+
+    const userRow = await env.DB
+      .prepare(
+        `SELECT id, password_hash, default_workspace_id FROM users
+         WHERE lower(email) = ? OR lower(username) = ?
+         LIMIT 1`
+      )
+      .bind(identifier, identifier)
+      .first<{ id: string; password_hash: string; default_workspace_id: string }>();
+
+    if (!userRow || !(await verifyPassword(password, userRow.password_hash))) {
+      return errorJson('Credenciales incorrectas. Revisá tu email/usuario y contraseña.', 401);
+    }
+
+    const token = await createAuthSession(env.DB, userRow.id, userRow.default_workspace_id);
+    const bundle = await loadUserWorkspaceBundle(env.DB, userRow.id, userRow.default_workspace_id);
+    return json(
+      { ok: true, token, ...bundle },
+      200,
+      { 'Set-Cookie': buildSessionCookieHeader(request, token, Math.floor(SESSION_TTL_MS / 1000)) }
+    );
+  }
+
+  if (path === '/api/auth/demo' && method === 'POST') {
+    const demoUser = await env.DB
+      .prepare(`SELECT id, default_workspace_id FROM users WHERE id = ? LIMIT 1`)
+      .bind(DEMO_USER_ID)
+      .first<{ id: string; default_workspace_id: string }>();
+    if (!demoUser) {
+      return errorJson('La cuenta demo no está disponible.', 500);
+    }
+    const token = await createAuthSession(env.DB, demoUser.id, demoUser.default_workspace_id);
+    const bundle = await loadUserWorkspaceBundle(env.DB, demoUser.id, demoUser.default_workspace_id);
+    return json(
+      { ok: true, token, ...bundle },
+      200,
+      { 'Set-Cookie': buildSessionCookieHeader(request, token, Math.floor(SESSION_TTL_MS / 1000)) }
+    );
+  }
+
+  if (path === '/api/auth/logout' && method === 'POST') {
+    const auth = await resolveAuth(request, env.DB);
+    if (auth) {
+      const tokenHash = await sha256Hex(auth.token);
+      await env.DB.prepare(`DELETE FROM auth_sessions WHERE token_hash = ?`).bind(tokenHash).run();
+    }
+    return json(
+      { ok: true },
+      200,
+      { 'Set-Cookie': buildSessionCookieHeader(request, '', 0) }
+    );
+  }
+
+  // Protected API routes below require authentication
+  const auth = await resolveAuth(request, env.DB);
+  if (!auth) {
+    return errorJson('Sesión no iniciada o expirada.', 401);
+  }
+  const wsId = auth.workspaceId;
+
+  if (path === '/api/auth/me' && method === 'GET') {
+    const bundle = await loadUserWorkspaceBundle(env.DB, auth.userId, wsId);
+    return json({ ok: true, authenticated: true, ...bundle });
+  }
+
+  if (path === '/api/auth/change-password' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    if (newPassword.length < 6) {
+      return errorJson('La nueva contraseña debe tener al menos 6 caracteres.');
+    }
+    const row = await env.DB
+      .prepare(`SELECT password_hash FROM users WHERE id = ? LIMIT 1`)
+      .bind(auth.userId)
+      .first<{ password_hash: string }>();
+    if (!row || !(await verifyPassword(currentPassword, row.password_hash))) {
+      return errorJson('La contraseña actual es incorrecta.', 401);
+    }
+    const nextHash = await hashPassword(newPassword);
+    await env.DB
+      .prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`)
+      .bind(nextHash, Date.now(), auth.userId)
+      .run();
+    return json({ ok: true });
+  }
+
+  if (path === '/api/bootstrap' && method === 'GET') {
+    return handleBootstrap(env.DB, auth);
+  }
+
+  // Workspace update
+  if (path === '/api/workspace' && method === 'PATCH') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const name = asOptStr(body.name);
+    if (!name) return errorJson('El nombre de la clínica es obligatorio.');
+    const now = Date.now();
+    await env.DB
+      .prepare(`UPDATE workspaces SET name = ?, slug = ?, updated_at = ? WHERE id = ?`)
+      .bind(name, slugifyWorkspaceName(name, wsId), now, wsId)
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM workspaces WHERE id = ?`).bind(wsId).first();
+    return json({ ok: true, workspace: row ? mapWorkspaceRow(row) : null });
+  }
+
+  // Settings
+  if (path === '/api/settings') {
+    if (method === 'GET') {
+      const row = await env.DB.prepare(`SELECT * FROM settings WHERE workspace_id = ?`).bind(wsId).first();
+      return json({ ok: true, settings: row ? mapSettingsRow(row) : null });
+    }
+    if (method === 'PATCH') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const existing = await env.DB
+        .prepare(`SELECT * FROM settings WHERE workspace_id = ?`)
+        .bind(wsId)
+        .first<Record<string, unknown>>();
+      const current = existing ? mapSettingsRow(existing) : null;
+      const now = Date.now();
+      const theme = asOptStr(body.theme) || current?.theme || 'system';
+      const transcriptionMode =
+        asOptStr(body.transcriptionMode) || current?.transcriptionMode || 'dental';
+      const currency = asOptStr(body.currency) || current?.currency || 'UYU';
+      const showCurrencyCode =
+        typeof body.showCurrencyCode === 'boolean'
+          ? body.showCurrencyCode
+          : (current?.showCurrencyCode ?? false);
+      const noiseSuppression =
+        typeof body.noiseSuppression === 'boolean'
+          ? body.noiseSuppression
+          : (current?.noiseSuppression ?? true);
+      const selectedAudioDeviceId =
+        'selectedAudioDeviceId' in body
+          ? asOptStr(body.selectedAudioDeviceId)
+          : (current?.selectedAudioDeviceId ?? null);
+      const requireConsent =
+        typeof body.requireConsent === 'boolean'
+          ? body.requireConsent
+          : (current?.requireConsent ?? true);
+      const autoTranscribe =
+        typeof body.autoTranscribeOnStop === 'boolean'
+          ? body.autoTranscribeOnStop
+          : (current?.autoTranscribeOnStop ?? true);
+      const audioCloudTier =
+        asOptStr(body.audioCloudTier) || current?.audioCloudTier || 'free';
+      const audioCloudAutoSync =
+        typeof body.audioCloudAutoSync === 'boolean'
+          ? body.audioCloudAutoSync
+          : (current?.audioCloudAutoSync ?? false);
+      const calendarFeedToken =
+        'calendarFeedToken' in body
+          ? asOptStr(body.calendarFeedToken)
+          : (current?.calendarFeedToken ?? null);
+      const rawUsdRate = asOptNum(body.usdExchangeRate);
+      const usdExchangeRate =
+        rawUsdRate && rawUsdRate > 0
+          ? rawUsdRate
+          : (current?.usdExchangeRate ?? DEFAULT_USD_EXCHANGE_RATE);
+
+      await env.DB
+        .prepare(
+          `UPDATE settings SET
+             theme = ?, transcription_mode = ?, currency_display = ?, show_currency_code = ?,
+             noise_suppression = ?, selected_audio_device_id = ?, require_consent = ?,
+             auto_transcribe = ?, audio_cloud_tier = ?, audio_cloud_auto_sync = ?,
+             calendar_feed_token = ?, usd_exchange_rate = ?, updated_at = ?
+           WHERE workspace_id = ?`
+        )
+        .bind(
+          theme,
+          transcriptionMode,
+          currency,
+          showCurrencyCode ? 1 : 0,
+          noiseSuppression ? 1 : 0,
+          selectedAudioDeviceId,
+          requireConsent ? 1 : 0,
+          autoTranscribe ? 1 : 0,
+          audioCloudTier,
+          audioCloudAutoSync ? 1 : 0,
+          calendarFeedToken,
+          usdExchangeRate,
+          now,
+          wsId
+        )
+        .run();
+
+      const updated = await env.DB.prepare(`SELECT * FROM settings WHERE workspace_id = ?`).bind(wsId).first();
+      return json({ ok: true, settings: updated ? mapSettingsRow(updated) : null });
+    }
+  }
+
+  // Recording Quota (Founding 5 Promo 1h/day limit)
+  if (path === '/api/recording-quota' && method === 'GET') {
+    const quota = await getWorkspaceRecordingQuota(env.DB, wsId);
+    return json({ ok: true, recordingQuota: quota });
+  }
+
+  if (path === '/api/recording-quota/consume' && method === 'POST') {
+    const body = await readJsonBody(request);
+    const seconds = asOptNum(body?.seconds) ?? 0;
+    const result = await consumeWorkspaceRecordingSeconds(env.DB, wsId, seconds);
+    if (result.limitExceeded && seconds > 0 && result.acceptedSeconds === 0) {
+      return json(
+        {
+          ok: false,
+          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
+          error:
+            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
+          recordingQuota: result.quota,
+        },
+        429
+      );
+    }
+    return json({
+      ok: true,
+      acceptedSeconds: result.acceptedSeconds,
+      recordingQuota: result.quota,
+    });
+  }
+
+  // Treatment Catalog (doctor-managed preloaded treatments & prices)
+  if (path === '/api/treatment-catalog') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM treatment_catalog WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY name ASC`
+        )
+        .bind(wsId)
+        .all();
+      return json({ ok: true, items: res.results.map(mapTreatmentCatalogRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const name = asOptStr(body.name);
+      const defaultPrice = asOptNum(body.defaultPrice) ?? 0;
+      if (!name) return errorJson('El nombre del tratamiento es obligatorio.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('tcat');
+      await env.DB
+        .prepare(
+          `INSERT INTO treatment_catalog (
+             id, workspace_id, code, name, category, default_price, currency,
+             default_duration_min, is_active, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          asOptStr(body.code),
+          name,
+          asOptStr(body.category) || 'General',
+          Math.max(0, defaultPrice),
+          asOptStr(body.currency) || 'UYU',
+          asOptNum(body.defaultDurationMin),
+          body.isActive === false ? 0 : 1,
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM treatment_catalog WHERE id = ?`).bind(id).first();
+      return json({ ok: true, item: row ? mapTreatmentCatalogRow(row) : null }, 201);
+    }
+  }
+
+  const catalogMatch = /^\/api\/treatment-catalog\/([^/]+)$/.exec(path);
+  if (catalogMatch) {
+    const id = decodeURIComponent(catalogMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM treatment_catalog WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Tratamiento no encontrado en tu arancel.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapTreatmentCatalogRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE treatment_catalog SET
+             code = ?, name = ?, category = ?, default_price = ?, currency = ?,
+             default_duration_min = ?, is_active = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          asOptStr(merged.code),
+          merged.name,
+          asOptStr(merged.category) || 'General',
+          Math.max(0, Number(merged.defaultPrice) || 0),
+          merged.currency || 'UYU',
+          asOptNum(merged.defaultDurationMin),
+          merged.isActive ? 1 : 0,
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM treatment_catalog WHERE id = ?`).bind(id).first();
+      return json({ ok: true, item: updated ? mapTreatmentCatalogRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'treatment_catalog', wsId, id);
+    }
+  }
+
+  // Referral Commissions
+  if (path === '/api/commissions' && method === 'GET') {
+    const res = await env.DB
+      .prepare(
+        `SELECT * FROM referral_commissions
+         WHERE owner_workspace_id = ? OR recipient_workspace_id = ?
+         ORDER BY created_at DESC`
+      )
+      .bind(wsId, wsId)
+      .all();
+    return json({ ok: true, commissions: res.results.map(mapReferralCommissionRow) });
+  }
+
+  if (path === '/api/settings/regenerate-feed-token' && method === 'POST') {
+    const newToken = `ohcal_${generateOpaqueToken(18)}`;
+    const now = Date.now();
+    await env.DB
+      .prepare(`UPDATE settings SET calendar_feed_token = ?, updated_at = ? WHERE workspace_id = ?`)
+      .bind(newToken, now, wsId)
+      .run();
+    return json({ ok: true, token: newToken });
+  }
+
+  // Glossary
+  if (path === '/api/glossary') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(`SELECT * FROM glossary_entries WHERE workspace_id = ? ORDER BY created_at ASC`)
+        .bind(wsId)
+        .all();
+      return json({ ok: true, entries: res.results.map(mapGlossaryRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const incorrect = asOptStr(body.incorrect);
+      const correct = asOptStr(body.correct);
+      if (!incorrect || !correct) return errorJson('Completá término incorrecto y correcto.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('glo');
+      await env.DB
+        .prepare(
+          `INSERT INTO glossary_entries (id, workspace_id, incorrect, correct, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(id, wsId, incorrect, correct, asOptNum(body.createdAt) || now, now)
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM glossary_entries WHERE id = ?`).bind(id).first();
+      return json({ ok: true, entry: row ? mapGlossaryRow(row) : null }, 201);
+    }
+  }
+
+  const glossaryMatch = /^\/api\/glossary\/([^/]+)$/.exec(path);
+  if (glossaryMatch) {
+    const id = decodeURIComponent(glossaryMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const incorrect = asOptStr(body.incorrect);
+      const correct = asOptStr(body.correct);
+      if (!incorrect || !correct) return errorJson('Completá ambos campos.');
+      await env.DB
+        .prepare(
+          `UPDATE glossary_entries SET incorrect = ?, correct = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(incorrect, correct, Date.now(), id, wsId)
+        .run();
+      return json({ ok: true });
+    }
+    if (method === 'DELETE') {
+      await env.DB
+        .prepare(`DELETE FROM glossary_entries WHERE id = ? AND workspace_id = ?`)
+        .bind(id, wsId)
+        .run();
+      return json({ ok: true });
+    }
+  }
+
+  // Patients
+  if (path === '/api/patients/bulk-delete' && method === 'POST') {
+    const body = await readJsonBody(request);
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : [];
+    if (ids.length === 0) return json({ ok: true, deleted: 0 });
+    const now = Date.now();
+    const placeholders = ids.map(() => '?').join(', ');
+    await env.DB
+      .prepare(
+        `UPDATE patients SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders})`
+      )
+      .bind(now, now, wsId, ...ids)
+      .run();
+    return json({ ok: true, deleted: ids.length });
+  }
+
+  if (path === '/api/patients') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(`SELECT * FROM patients WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`)
+        .bind(wsId)
+        .all();
+      return json({ ok: true, patients: res.results.map(mapPatientRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const fullName = asOptStr(body.fullName);
+      if (!fullName) return errorJson('El nombre del paciente es obligatorio.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('pat');
+      await env.DB
+        .prepare(
+          `INSERT INTO patients (
+             id, workspace_id, full_name, dni, birth_date, age, gender, phone, secondary_phone,
+             email, address, group_tag, photo_data_url, insurance_provider, insurance_number,
+             document_type, occupation, marital_status, emergency_contact_name, emergency_contact_phone,
+             allergies, medical_history, chief_complaint, notes, next_control_date, next_control_note,
+             anamnesis_json, physical_exam_json, source_session_id, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          fullName,
+          asOptStr(body.dni),
+          asOptStr(body.birthDate),
+          asOptStr(body.age),
+          asOptStr(body.gender),
+          asOptStr(body.phone),
+          asOptStr(body.secondaryPhone),
+          asOptStr(body.email),
+          asOptStr(body.address),
+          asOptStr(body.groupTag),
+          asOptStr(body.photoDataUrl),
+          asOptStr(body.insuranceProvider),
+          asOptStr(body.insuranceNumber),
+          asOptStr(body.documentType),
+          asOptStr(body.occupation),
+          asOptStr(body.maritalStatus),
+          asOptStr(body.emergencyContactName),
+          asOptStr(body.emergencyContactPhone),
+          asOptStr(body.allergies),
+          asOptStr(body.medicalHistory),
+          asOptStr(body.chiefComplaint),
+          asOptStr(body.notes),
+          asOptStr(body.nextControlDate),
+          asOptStr(body.nextControlNote),
+          JSON.stringify(body.anamnesis && typeof body.anamnesis === 'object' ? body.anamnesis : {}),
+          JSON.stringify(
+            body.physicalExam && typeof body.physicalExam === 'object' ? body.physicalExam : {}
+          ),
+          asOptStr(body.sourceSessionId),
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM patients WHERE id = ?`).bind(id).first();
+      return json({ ok: true, patient: row ? mapPatientRow(row) : null }, 201);
+    }
+  }
+
+  const patientMatch = /^\/api\/patients\/([^/]+)$/.exec(path);
+  if (patientMatch) {
+    const id = decodeURIComponent(patientMatch[1]);
+    if (method === 'GET') {
+      const row = await env.DB
+        .prepare(`SELECT * FROM patients WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!row) return errorJson('Paciente no encontrado en tu clínica.', 404);
+      return json({ ok: true, patient: mapPatientRow(row) });
+    }
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM patients WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Paciente no encontrado en tu clínica.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapPatientRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE patients SET
+             full_name = ?, dni = ?, birth_date = ?, age = ?, gender = ?, phone = ?, secondary_phone = ?,
+             email = ?, address = ?, group_tag = ?, photo_data_url = ?, insurance_provider = ?,
+             insurance_number = ?, document_type = ?, occupation = ?, marital_status = ?,
+             emergency_contact_name = ?, emergency_contact_phone = ?, allergies = ?, medical_history = ?,
+             chief_complaint = ?, notes = ?, next_control_date = ?, next_control_note = ?,
+             anamnesis_json = ?, physical_exam_json = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.fullName,
+          asOptStr(merged.dni),
+          asOptStr(merged.birthDate),
+          asOptStr(merged.age),
+          asOptStr(merged.gender),
+          asOptStr(merged.phone),
+          asOptStr(merged.secondaryPhone),
+          asOptStr(merged.email),
+          asOptStr(merged.address),
+          asOptStr(merged.groupTag),
+          asOptStr(merged.photoDataUrl),
+          asOptStr(merged.insuranceProvider),
+          asOptStr(merged.insuranceNumber),
+          asOptStr(merged.documentType),
+          asOptStr(merged.occupation),
+          asOptStr(merged.maritalStatus),
+          asOptStr(merged.emergencyContactName),
+          asOptStr(merged.emergencyContactPhone),
+          asOptStr(merged.allergies),
+          asOptStr(merged.medicalHistory),
+          asOptStr(merged.chiefComplaint),
+          asOptStr(merged.notes),
+          asOptStr(merged.nextControlDate),
+          asOptStr(merged.nextControlNote),
+          JSON.stringify(merged.anamnesis || {}),
+          JSON.stringify(merged.physicalExam || {}),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM patients WHERE id = ?`).bind(id).first();
+      return json({ ok: true, patient: updated ? mapPatientRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'patients', wsId, id);
+    }
+  }
+
+  // Providers
+  if (path === '/api/providers/bulk-delete' && method === 'POST') {
+    const body = await readJsonBody(request);
+    const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : [];
+    if (ids.length === 0) return json({ ok: true, deleted: 0 });
+    const now = Date.now();
+    const placeholders = ids.map(() => '?').join(', ');
+    await env.DB
+      .prepare(
+        `UPDATE providers SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders})`
+      )
+      .bind(now, now, wsId, ...ids)
+      .run();
+    return json({ ok: true, deleted: ids.length });
+  }
+
+  if (path === '/api/providers') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(`SELECT * FROM providers WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY name ASC`)
+        .bind(wsId)
+        .all();
+      return json({ ok: true, providers: res.results.map(mapProviderRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const name = asOptStr(body.name);
+      if (!name) return errorJson('El nombre del proveedor es obligatorio.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('prov');
+      await env.DB
+        .prepare(
+          `INSERT INTO providers (
+             id, workspace_id, name, category, contact_name, tax_id, phone, email, address,
+             specialty_or_products, payment_terms, notes, source_session_id, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          name,
+          asOptStr(body.category) || 'otro',
+          asOptStr(body.contactName),
+          asOptStr(body.taxId),
+          asOptStr(body.phone),
+          asOptStr(body.email),
+          asOptStr(body.address),
+          asOptStr(body.specialtyOrProducts),
+          asOptStr(body.paymentTerms),
+          asOptStr(body.notes),
+          asOptStr(body.sourceSessionId),
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM providers WHERE id = ?`).bind(id).first();
+      return json({ ok: true, provider: row ? mapProviderRow(row) : null }, 201);
+    }
+  }
+
+  const providerMatch = /^\/api\/providers\/([^/]+)$/.exec(path);
+  if (providerMatch) {
+    const id = decodeURIComponent(providerMatch[1]);
+    if (method === 'GET') {
+      const row = await env.DB
+        .prepare(`SELECT * FROM providers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!row) return errorJson('Proveedor no encontrado en tu clínica.', 404);
+      return json({ ok: true, provider: mapProviderRow(row) });
+    }
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM providers WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Proveedor no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapProviderRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE providers SET
+             name = ?, category = ?, contact_name = ?, tax_id = ?, phone = ?, email = ?,
+             address = ?, specialty_or_products = ?, payment_terms = ?, notes = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.name,
+          merged.category,
+          asOptStr(merged.contactName),
+          asOptStr(merged.taxId),
+          asOptStr(merged.phone),
+          asOptStr(merged.email),
+          asOptStr(merged.address),
+          asOptStr(merged.specialtyOrProducts),
+          asOptStr(merged.paymentTerms),
+          asOptStr(merged.notes),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM providers WHERE id = ?`).bind(id).first();
+      return json({ ok: true, provider: updated ? mapProviderRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'providers', wsId, id);
+    }
+  }
+
+  // Appointments
+  if (path === '/api/appointments') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM appointments WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date ASC, start_time ASC`
+        )
+        .bind(wsId)
+        .all();
+      return json({ ok: true, appointments: res.results.map(mapAppointmentRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const patientName = asOptStr(body.patientName);
+      const date = asOptStr(body.date);
+      if (!patientName || !date) return errorJson('Paciente y fecha son obligatorios.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('apt');
+      await env.DB
+        .prepare(
+          `INSERT INTO appointments (
+             id, workspace_id, patient_id, patient_name, provider_id, provider_name,
+             professional_id, professional_name, date, start_time, duration_min, procedure,
+             status, notes, source_session_id, auto_captured, google_event_id, google_synced_at,
+             created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          asOptStr(body.patientId),
+          patientName,
+          asOptStr(body.providerId),
+          asOptStr(body.providerName),
+          asOptStr(body.professionalId),
+          asOptStr(body.professionalName),
+          date,
+          asOptStr(body.startTime) || '09:00',
+          asOptNum(body.durationMin) ?? 30,
+          asOptStr(body.procedure) || 'Consulta',
+          asOptStr(body.status) || 'pending',
+          asOptStr(body.notes),
+          asOptStr(body.sourceSessionId),
+          body.autoCaptured ? 1 : 0,
+          asOptStr(body.googleEventId),
+          asOptNum(body.googleSyncedAt),
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(id).first();
+      return json({ ok: true, appointment: row ? mapAppointmentRow(row) : null }, 201);
+    }
+  }
+
+  const appointmentMatch = /^\/api\/appointments\/([^/]+)$/.exec(path);
+  if (appointmentMatch) {
+    const id = decodeURIComponent(appointmentMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM appointments WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Turno no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapAppointmentRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE appointments SET
+             patient_id = ?, patient_name = ?, provider_id = ?, provider_name = ?,
+             professional_id = ?, professional_name = ?, date = ?, start_time = ?,
+             duration_min = ?, procedure = ?, status = ?, notes = ?,
+             google_event_id = ?, google_synced_at = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          asOptStr(merged.patientId),
+          merged.patientName,
+          asOptStr(merged.providerId),
+          asOptStr(merged.providerName),
+          asOptStr(merged.professionalId),
+          asOptStr(merged.professionalName),
+          merged.date,
+          merged.startTime,
+          merged.durationMin,
+          merged.procedure,
+          merged.status,
+          asOptStr(merged.notes),
+          asOptStr(merged.googleEventId),
+          asOptNum(merged.googleSyncedAt),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM appointments WHERE id = ?`).bind(id).first();
+      return json({ ok: true, appointment: updated ? mapAppointmentRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'appointments', wsId, id);
+    }
+  }
+
+  // Sessions & Transcripts
+  if (path === '/api/sessions') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(`SELECT * FROM sessions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`)
+        .bind(wsId)
+        .all();
+      return json({ ok: true, sessions: res.results.map(mapSessionRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('ses');
+      await env.DB
+        .prepare(
+          `INSERT INTO sessions (
+             id, workspace_id, title, reference, patient_id, intake_target, status, transcription_mode,
+             duration_sec, consent_given, clinical_note_json, audio_file_name, recorded_device_id,
+             recorded_device_label, audio_deleted, audio_cloud_status, audio_cloud_key, audio_cloud_bytes,
+             audio_cloud_codec, audio_cloud_duration_sec, error, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          asOptStr(body.title) || 'Consulta odontológica',
+          asOptStr(body.reference),
+          asOptStr(body.patientId),
+          asOptStr(body.intakeTarget),
+          asOptStr(body.status) || 'recorded',
+          asOptStr(body.transcriptionMode) || 'dental',
+          asOptNum(body.durationSec) ?? 0,
+          body.consentGiven ? 1 : 0,
+          body.clinicalNote ? JSON.stringify(body.clinicalNote) : null,
+          asOptStr(body.audioFileName),
+          asOptStr(body.recordedDeviceId),
+          asOptStr(body.recordedDeviceLabel),
+          body.audioDeleted ? 1 : 0,
+          asOptStr(body.audioCloudStatus),
+          asOptStr(body.audioCloudKey),
+          asOptNum(body.audioCloudBytes),
+          asOptStr(body.audioCloudCodec),
+          asOptNum(body.audioCloudDurationSec),
+          asOptStr(body.error),
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`).bind(id).first();
+      return json({ ok: true, session: row ? mapSessionRow(row) : null }, 201);
+    }
+  }
+
+  const sessionTranscriptsMatch = /^\/api\/sessions\/([^/]+)\/transcripts$/.exec(path);
+  if (sessionTranscriptsMatch) {
+    const sessionId = decodeURIComponent(sessionTranscriptsMatch[1]);
+    const ownSession = await env.DB
+      .prepare(`SELECT id FROM sessions WHERE id = ? AND workspace_id = ? LIMIT 1`)
+      .bind(sessionId, wsId)
+      .first();
+    if (!ownSession) return errorJson('Sesión no encontrada.', 404);
+
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM transcript_segments WHERE session_id = ? AND workspace_id = ? ORDER BY start_sec ASC`
+        )
+        .bind(sessionId, wsId)
+        .all();
+      return json({ ok: true, segments: res.results.map(mapTranscriptSegmentRow) });
+    }
+    if (method === 'POST' || method === 'PUT') {
+      const body = await readJsonBody(request);
+      const rawList = Array.isArray(body?.segments)
+        ? body.segments
+        : body && typeof body.text === 'string'
+        ? [body]
+        : [];
+      const statements = [];
+      if (method === 'PUT' || body?.replace === true) {
+        statements.push(
+          env.DB
+            .prepare(`DELETE FROM transcript_segments WHERE session_id = ? AND workspace_id = ?`)
+            .bind(sessionId, wsId)
+        );
+      }
+      const now = Date.now();
+      for (const item of rawList) {
+        const seg = item as JsonObject;
+        statements.push(
+          env.DB
+            .prepare(
+              `INSERT OR REPLACE INTO transcript_segments (
+                 id, workspace_id, session_id, start_sec, end_sec, text, original_text, speaker, edited, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              asOptStr(seg.id) || generateRecordId('seg'),
+              wsId,
+              sessionId,
+              asOptNum(seg.start) ?? 0,
+              asOptNum(seg.end) ?? 0,
+              String(seg.text || ''),
+              String(seg.originalText || seg.text || ''),
+              asOptStr(seg.speaker),
+              seg.edited ? 1 : 0,
+              asOptNum(seg.createdAt) || now,
+              asOptNum(seg.updatedAt) || now
+            )
+        );
+      }
+      if (statements.length > 0) {
+        await env.DB.batch(statements);
+      }
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM transcript_segments WHERE session_id = ? AND workspace_id = ? ORDER BY start_sec ASC`
+        )
+        .bind(sessionId, wsId)
+        .all();
+      return json({ ok: true, segments: res.results.map(mapTranscriptSegmentRow) });
+    }
+    if (method === 'DELETE') {
+      await env.DB
+        .prepare(`DELETE FROM transcript_segments WHERE session_id = ? AND workspace_id = ?`)
+        .bind(sessionId, wsId)
+        .run();
+      return json({ ok: true });
+    }
+  }
+
+  const sessionMatch = /^\/api\/sessions\/([^/]+)$/.exec(path);
+  if (sessionMatch) {
+    const id = decodeURIComponent(sessionMatch[1]);
+    if (method === 'GET') {
+      const row = await env.DB
+        .prepare(`SELECT * FROM sessions WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first();
+      if (!row) return errorJson('Sesión no encontrada.', 404);
+      return json({ ok: true, session: mapSessionRow(row) });
+    }
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM sessions WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Sesión no encontrada.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapSessionRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE sessions SET
+             title = ?, reference = ?, patient_id = ?, intake_target = ?, status = ?,
+             duration_sec = ?, consent_given = ?, clinical_note_json = ?, audio_file_name = ?,
+             recorded_device_id = ?, recorded_device_label = ?, audio_deleted = ?,
+             audio_cloud_status = ?, audio_cloud_key = ?, audio_cloud_bytes = ?,
+             audio_cloud_codec = ?, audio_cloud_duration_sec = ?, error = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.title,
+          asOptStr(merged.reference),
+          asOptStr(merged.patientId),
+          asOptStr(merged.intakeTarget),
+          merged.status,
+          merged.durationSec,
+          merged.consentGiven ? 1 : 0,
+          merged.clinicalNote ? JSON.stringify(merged.clinicalNote) : null,
+          asOptStr(merged.audioFileName),
+          asOptStr(merged.recordedDeviceId),
+          asOptStr(merged.recordedDeviceLabel),
+          merged.audioDeleted ? 1 : 0,
+          asOptStr(merged.audioCloudStatus),
+          asOptStr(merged.audioCloudKey),
+          asOptNum(merged.audioCloudBytes),
+          asOptStr(merged.audioCloudCodec),
+          asOptNum(merged.audioCloudDurationSec),
+          asOptStr(merged.error),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`).bind(id).first();
+      return json({ ok: true, session: updated ? mapSessionRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'sessions', wsId, id);
+    }
+  }
+
+  const transcriptMatch = /^\/api\/transcripts\/([^/]+)$/.exec(path);
+  if (transcriptMatch) {
+    const id = decodeURIComponent(transcriptMatch[1]);
+    if (method === 'PATCH') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const now = Date.now();
+      if (typeof body.text === 'string') {
+        await env.DB
+          .prepare(
+            `UPDATE transcript_segments SET text = ?, edited = 1, updated_at = ? WHERE id = ? AND workspace_id = ?`
+          )
+          .bind(body.text, now, id, wsId)
+          .run();
+      }
+      if ('speaker' in body) {
+        await env.DB
+          .prepare(
+            `UPDATE transcript_segments SET speaker = ?, updated_at = ? WHERE id = ? AND workspace_id = ?`
+          )
+          .bind(asOptStr(body.speaker), now, id, wsId)
+          .run();
+      }
+      return json({ ok: true });
+    }
+    if (method === 'DELETE') {
+      await env.DB
+        .prepare(`DELETE FROM transcript_segments WHERE id = ? AND workspace_id = ?`)
+        .bind(id, wsId)
+        .run();
+      return json({ ok: true });
+    }
+  }
+
+  // Clinic Professionals
+  if (path === '/api/professionals') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM clinic_professionals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`
+        )
+        .bind(wsId)
+        .all();
+      return json({ ok: true, professionals: res.results.map(mapProfessionalRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const fullName = asOptStr(body.fullName);
+      if (!fullName) return errorJson('El nombre del profesional es obligatorio.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('prof');
+      await env.DB
+        .prepare(
+          `INSERT INTO clinic_professionals (
+             id, workspace_id, name, specialty, license_number, role, email, phone, color,
+             can_view_finance, active, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          fullName,
+          asOptStr(body.specialty),
+          asOptStr(body.licenseNumber),
+          asOptStr(body.role) || 'odontologo',
+          asOptStr(body.email),
+          asOptStr(body.phone),
+          asOptStr(body.agendaColor) || '#0d9488',
+          body.canViewFinance ? 1 : 0,
+          body.active === false ? 0 : 1,
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM clinic_professionals WHERE id = ?`).bind(id).first();
+      return json({ ok: true, professional: row ? mapProfessionalRow(row) : null }, 201);
+    }
+  }
+
+  const professionalMatch = /^\/api\/professionals\/([^/]+)$/.exec(path);
+  if (professionalMatch) {
+    const id = decodeURIComponent(professionalMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM clinic_professionals WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Profesional no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapProfessionalRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE clinic_professionals SET
+             name = ?, specialty = ?, license_number = ?, role = ?, email = ?, phone = ?,
+             color = ?, can_view_finance = ?, active = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.fullName,
+          asOptStr(merged.specialty),
+          asOptStr(merged.licenseNumber),
+          merged.role,
+          asOptStr(merged.email),
+          asOptStr(merged.phone),
+          merged.agendaColor,
+          merged.canViewFinance ? 1 : 0,
+          merged.active ? 1 : 0,
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB
+        .prepare(`SELECT * FROM clinic_professionals WHERE id = ?`)
+        .bind(id)
+        .first();
+      return json({ ok: true, professional: updated ? mapProfessionalRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'clinic_professionals', wsId, id);
+    }
+  }
+
+  // Clinical Evolutions (shared-patient writable)
+  if (path === '/api/evolutions' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const patientId = asOptStr(body.patientId);
+    const procedure = asOptStr(body.procedure);
+    if (!patientId || !procedure) return errorJson('Paciente y procedimiento son obligatorios.');
+    const access = await hasPatientAccess(env.DB, wsId, patientId);
+    if (!access.allowed) return errorJson('No tenés acceso a este paciente.', 403);
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('evo');
+    await env.DB
+      .prepare(
+        `INSERT INTO clinical_evolutions (
+           id, workspace_id, patient_id, date, tooth_fdi, procedure, description,
+           highlight_color, professional_id, professional_name, author_user_id, author_workspace_id,
+           session_id, source_treatment_plan_id, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        patientId,
+        asOptStr(body.date) || new Date().toISOString().slice(0, 10),
+        asOptStr(body.toothFdi),
+        procedure,
+        String(body.description || ''),
+        asOptStr(body.highlightColor) || 'default',
+        asOptStr(body.professionalId),
+        asOptStr(body.professionalName) || auth.fullName,
+        auth.userId,
+        wsId,
+        asOptStr(body.sourceSessionId),
+        asOptStr(body.sourceTreatmentPlanId),
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM clinical_evolutions WHERE id = ?`).bind(id).first();
+    return json({ ok: true, evolution: row ? mapEvolutionRow(row) : null }, 201);
+  }
+
+  const evolutionMatch = /^\/api\/evolutions\/([^/]+)$/.exec(path);
+  if (evolutionMatch) {
+    const id = decodeURIComponent(evolutionMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM clinical_evolutions WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Evolución no encontrada.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapEvolutionRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE clinical_evolutions SET
+             date = ?, tooth_fdi = ?, procedure = ?, description = ?, highlight_color = ?,
+             professional_id = ?, professional_name = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.date,
+          asOptStr(merged.toothFdi),
+          merged.procedure,
+          merged.description,
+          merged.highlightColor,
+          asOptStr(merged.professionalId),
+          asOptStr(merged.professionalName),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM clinical_evolutions WHERE id = ?`).bind(id).first();
+      return json({ ok: true, evolution: updated ? mapEvolutionRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'clinical_evolutions', wsId, id);
+    }
+  }
+
+  // Odontograms
+  if (path === '/api/odontograms' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const patientId = asOptStr(body.patientId);
+    if (!patientId) return errorJson('Falta el paciente.');
+    const access = await hasPatientAccess(env.DB, wsId, patientId);
+    if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('odo');
+    await env.DB
+      .prepare(
+        `INSERT INTO odontograms (
+           id, workspace_id, patient_id, label, dentition, teeth_json, notes,
+           created_by, author_user_id, author_workspace_id, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        patientId,
+        asOptStr(body.label) || 'Odontograma',
+        asOptStr(body.dentition) || 'adulto',
+        JSON.stringify(body.teeth && typeof body.teeth === 'object' ? body.teeth : {}),
+        asOptStr(body.notes),
+        asOptStr(body.createdBy) || auth.fullName,
+        auth.userId,
+        wsId,
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM odontograms WHERE id = ?`).bind(id).first();
+    return json({ ok: true, odontogram: row ? mapOdontogramRow(row) : null }, 201);
+  }
+
+  const odontogramMatch = /^\/api\/odontograms\/([^/]+)$/.exec(path);
+  if (odontogramMatch) {
+    const id = decodeURIComponent(odontogramMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM odontograms WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Odontograma no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapOdontogramRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE odontograms SET label = ?, dentition = ?, teeth_json = ?, notes = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.label,
+          merged.dentition,
+          JSON.stringify(merged.teeth || {}),
+          asOptStr(merged.notes),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM odontograms WHERE id = ?`).bind(id).first();
+      return json({ ok: true, odontogram: updated ? mapOdontogramRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'odontograms', wsId, id);
+    }
+  }
+
+  // Periodontograms
+  if (path === '/api/periodontograms' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const patientId = asOptStr(body.patientId);
+    if (!patientId) return errorJson('Falta el paciente.');
+    const access = await hasPatientAccess(env.DB, wsId, patientId);
+    if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('perio');
+    await env.DB
+      .prepare(
+        `INSERT INTO periodontograms (
+           id, workspace_id, patient_id, label, sites_json, notes,
+           created_by, author_user_id, author_workspace_id, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        patientId,
+        asOptStr(body.label) || 'Periodontograma',
+        JSON.stringify(body.teeth && typeof body.teeth === 'object' ? body.teeth : {}),
+        asOptStr(body.notes),
+        asOptStr(body.createdBy) || auth.fullName,
+        auth.userId,
+        wsId,
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM periodontograms WHERE id = ?`).bind(id).first();
+    return json({ ok: true, periodontogram: row ? mapPeriodontogramRow(row) : null }, 201);
+  }
+
+  const periodontogramMatch = /^\/api\/periodontograms\/([^/]+)$/.exec(path);
+  if (periodontogramMatch) {
+    const id = decodeURIComponent(periodontogramMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM periodontograms WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Periodontograma no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapPeriodontogramRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE periodontograms SET label = ?, sites_json = ?, notes = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.label,
+          JSON.stringify(merged.teeth || {}),
+          asOptStr(merged.notes),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM periodontograms WHERE id = ?`).bind(id).first();
+      return json({ ok: true, periodontogram: updated ? mapPeriodontogramRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'periodontograms', wsId, id);
+    }
+  }
+
+  // Treatment plans
+  if (path === '/api/treatment-plans' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const patientId = asOptStr(body.patientId);
+    const title = asOptStr(body.title);
+    if (!patientId || !title) return errorJson('Paciente y título son obligatorios.');
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('plan');
+    await env.DB
+      .prepare(
+        `INSERT INTO treatment_plans (
+           id, workspace_id, patient_id, patient_name, title, items_json, currency,
+           status, professional_id, professional_name, notes, valid_until, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        patientId,
+        asOptStr(body.patientName) || 'Paciente',
+        title,
+        JSON.stringify(Array.isArray(body.items) ? body.items : []),
+        asOptStr(body.currency) || 'UYU',
+        asOptStr(body.status) || 'borrador',
+        asOptStr(body.professionalId),
+        asOptStr(body.professionalName),
+        asOptStr(body.notes),
+        asOptStr(body.validUntil),
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM treatment_plans WHERE id = ?`).bind(id).first();
+    return json({ ok: true, plan: row ? mapTreatmentPlanRow(row) : null }, 201);
+  }
+
+  const planMatch = /^\/api\/treatment-plans\/([^/]+)$/.exec(path);
+  if (planMatch) {
+    const id = decodeURIComponent(planMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM treatment_plans WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Presupuesto no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapTreatmentPlanRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE treatment_plans SET
+             patient_name = ?, title = ?, items_json = ?, currency = ?, status = ?,
+             professional_id = ?, professional_name = ?, notes = ?, valid_until = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.patientName,
+          merged.title,
+          JSON.stringify(merged.items || []),
+          merged.currency,
+          merged.status,
+          asOptStr(merged.professionalId),
+          asOptStr(merged.professionalName),
+          asOptStr(merged.notes),
+          asOptStr(merged.validUntil),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM treatment_plans WHERE id = ?`).bind(id).first();
+      return json({ ok: true, plan: updated ? mapTreatmentPlanRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'treatment_plans', wsId, id);
+    }
+  }
+
+  // Financial transactions (accrues 10% capped at USD 100 for future treatments on delegated patients)
+  if (path === '/api/transactions' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const concept = asOptStr(body.concept);
+    const amount = asOptNum(body.amount);
+    if (!concept || amount === null) return errorJson('Concepto y monto son obligatorios.');
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('tx');
+    const txType = asOptStr(body.type) || 'payment';
+    const txCurrency = asOptStr(body.currency) || 'UYU';
+    const patientId = asOptStr(body.patientId);
+
+    await env.DB
+      .prepare(
+        `INSERT INTO financial_transactions (
+           id, workspace_id, date, type, concept, amount, currency, payment_method,
+           patient_id, patient_name, receipt_number, treatment_plan_id, source_treatment_item_id,
+           professional_id, professional_name, notes, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        asOptStr(body.date) || new Date().toISOString().slice(0, 10),
+        txType,
+        concept,
+        amount,
+        txCurrency,
+        asOptStr(body.paymentMethod) || 'efectivo',
+        patientId,
+        asOptStr(body.patientName),
+        asOptStr(body.receiptNumber),
+        asOptStr(body.sourceTreatmentPlanId),
+        asOptStr(body.sourceTreatmentItemId),
+        asOptStr(body.professionalId),
+        asOptStr(body.professionalName),
+        asOptStr(body.notes),
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+
+    let accruedResult: { commission: ReferralCommission; share: PatientShareLink } | null = null;
+    if (txType === 'charge' && patientId && amount > 0) {
+      accruedResult = await accrueDelegationCommissionIfEligible(env.DB, {
+        recipientWorkspaceId: wsId,
+        patientId,
+        sourceType: 'transaction',
+        sourceId: id,
+        treatmentConcept: concept,
+        amount,
+        currency: txCurrency,
+        now,
+      });
+    }
+
+    const row = await env.DB.prepare(`SELECT * FROM financial_transactions WHERE id = ?`).bind(id).first();
+    return json(
+      {
+        ok: true,
+        transaction: row ? mapTransactionRow(row) : null,
+        accruedCommission: accruedResult?.commission || null,
+        updatedShare: accruedResult?.share || null,
+      },
+      201
+    );
+  }
+
+  const txMatch = /^\/api\/transactions\/([^/]+)$/.exec(path);
+  if (txMatch) {
+    const id = decodeURIComponent(txMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM financial_transactions WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Movimiento no encontrado.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapTransactionRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE financial_transactions SET
+             date = ?, type = ?, concept = ?, amount = ?, currency = ?, payment_method = ?,
+             patient_id = ?, patient_name = ?, receipt_number = ?, professional_id = ?,
+             professional_name = ?, notes = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          merged.date,
+          merged.type,
+          merged.concept,
+          merged.amount,
+          merged.currency,
+          merged.paymentMethod,
+          asOptStr(merged.patientId),
+          asOptStr(merged.patientName),
+          asOptStr(merged.receiptNumber),
+          asOptStr(merged.professionalId),
+          asOptStr(merged.professionalName),
+          asOptStr(merged.notes),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM financial_transactions WHERE id = ?`).bind(id).first();
+      return json({ ok: true, transaction: updated ? mapTransactionRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'financial_transactions', wsId, id);
+    }
+  }
+
+  // Lab orders
+  if (path === '/api/lab-orders' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const patientName = asOptStr(body.patientName);
+    const workType = asOptStr(body.workType);
+    if (!patientName || !workType) return errorJson('Paciente y trabajo son obligatorios.');
+    const now = Date.now();
+    const id = asOptStr(body.id) || generateRecordId('lab');
+    await env.DB
+      .prepare(
+        `INSERT INTO lab_orders (
+           id, workspace_id, patient_id, patient_name, provider_id, provider_name,
+           work_type, tooth_fdi, shade, status, sent_date, due_date, received_date,
+           cost, currency, notes, created_at, updated_at, deleted_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+      )
+      .bind(
+        id,
+        wsId,
+        asOptStr(body.patientId),
+        patientName,
+        asOptStr(body.providerId),
+        asOptStr(body.providerName),
+        workType,
+        asOptStr(body.toothFdi),
+        asOptStr(body.shade),
+        asOptStr(body.status) || 'sin_enviar',
+        asOptStr(body.sentDate),
+        asOptStr(body.dueDate),
+        asOptStr(body.receivedDate),
+        asOptNum(body.cost),
+        asOptStr(body.currency) || 'UYU',
+        asOptStr(body.notes),
+        asOptNum(body.createdAt) || now,
+        now
+      )
+      .run();
+    const row = await env.DB.prepare(`SELECT * FROM lab_orders WHERE id = ?`).bind(id).first();
+    return json({ ok: true, order: row ? mapLabOrderRow(row) : null }, 201);
+  }
+
+  const labMatch = /^\/api\/lab-orders\/([^/]+)$/.exec(path);
+  if (labMatch) {
+    const id = decodeURIComponent(labMatch[1]);
+    if (method === 'PATCH') {
+      const existingRow = await env.DB
+        .prepare(`SELECT * FROM lab_orders WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(id, wsId)
+        .first<Record<string, unknown>>();
+      if (!existingRow) return errorJson('Orden de laboratorio no encontrada.', 404);
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const curr = mapLabOrderRow(existingRow);
+      const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      await env.DB
+        .prepare(
+          `UPDATE lab_orders SET
+             patient_id = ?, patient_name = ?, provider_id = ?, provider_name = ?,
+             work_type = ?, tooth_fdi = ?, shade = ?, status = ?, sent_date = ?,
+             due_date = ?, received_date = ?, cost = ?, currency = ?, notes = ?, updated_at = ?
+           WHERE id = ? AND workspace_id = ?`
+        )
+        .bind(
+          asOptStr(merged.patientId),
+          merged.patientName,
+          asOptStr(merged.providerId),
+          asOptStr(merged.providerName),
+          merged.workType,
+          asOptStr(merged.toothFdi),
+          asOptStr(merged.shade),
+          merged.status,
+          asOptStr(merged.sentDate),
+          asOptStr(merged.dueDate),
+          asOptStr(merged.receivedDate),
+          asOptNum(merged.cost),
+          merged.currency,
+          asOptStr(merged.notes),
+          merged.updatedAt,
+          id,
+          wsId
+        )
+        .run();
+      const updated = await env.DB.prepare(`SELECT * FROM lab_orders WHERE id = ?`).bind(id).first();
+      return json({ ok: true, order: updated ? mapLabOrderRow(updated) : null });
+    }
+    if (method === 'DELETE') {
+      return handleSoftDeleteById(env.DB, 'lab_orders', wsId, id);
+    }
+  }
+
+  // Patient files
+  if (path === '/api/patient-files') {
+    if (method === 'GET') {
+      const patientId = url.searchParams.get('patientId')?.trim();
+      if (patientId) {
+        const access = await hasPatientAccess(env.DB, wsId, patientId);
+        if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+        const res = await env.DB
+          .prepare(`SELECT * FROM patient_files WHERE patient_id = ? ORDER BY created_at DESC`)
+          .bind(patientId)
+          .all();
+        return json({ ok: true, files: res.results.map(mapPatientFileRow) });
+      }
+      const res = await env.DB
+        .prepare(`SELECT * FROM patient_files WHERE workspace_id = ? ORDER BY created_at DESC`)
+        .bind(wsId)
+        .all();
+      return json({ ok: true, files: res.results.map(mapPatientFileRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const patientId = asOptStr(body.patientId);
+      const name = asOptStr(body.name);
+      const dataUrl = asOptStr(body.dataUrl);
+      if (!patientId || !name || !dataUrl) {
+        return errorJson('Faltan datos obligatorios del archivo.');
+      }
+      const access = await hasPatientAccess(env.DB, wsId, patientId);
+      if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('pfile');
+      let r2Key: string | null = null;
+      let storedDataUrl: string | null = dataUrl;
+
+      if (env.FILES_BUCKET) {
+        const decoded = decodeDataUrlToBytes(dataUrl);
+        if (decoded) {
+          r2Key = `${wsId}/${patientId}/${id}`;
+          await env.FILES_BUCKET.put(r2Key, decoded.bytes, {
+            httpMetadata: { contentType: decoded.mimeType },
+          });
+          storedDataUrl = null;
+        }
+      }
+
+      await env.DB
+        .prepare(
+          `INSERT INTO patient_files (
+             id, workspace_id, patient_id, name, mime_type, size_bytes, category,
+             captured_at, data_url, r2_key, notes, uploaded_by, author_user_id,
+             author_workspace_id, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          wsId,
+          patientId,
+          name,
+          asOptStr(body.mimeType) || 'application/octet-stream',
+          asOptNum(body.sizeBytes) ?? dataUrl.length,
+          asOptStr(body.category) || 'documento',
+          asOptStr(body.capturedAt) || new Date().toISOString().slice(0, 10),
+          storedDataUrl,
+          r2Key,
+          asOptStr(body.notes),
+          asOptStr(body.uploadedBy) || auth.fullName,
+          auth.userId,
+          wsId,
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM patient_files WHERE id = ?`).bind(id).first();
+      return json({ ok: true, file: row ? mapPatientFileRow(row) : null }, 201);
+    }
+  }
+
+  const fileContentMatch = /^\/api\/patient-files\/([^/]+)\/content$/.exec(path);
+  if (fileContentMatch && method === 'GET') {
+    const id = decodeURIComponent(fileContentMatch[1]);
+    const row = await env.DB
+      .prepare(`SELECT * FROM patient_files WHERE id = ? LIMIT 1`)
+      .bind(id)
+      .first<Record<string, unknown>>();
+    if (!row) return errorJson('Archivo no encontrado.', 404);
+    const access = await hasPatientAccess(env.DB, wsId, String(row.patient_id));
+    if (!access.allowed && String(row.workspace_id) !== wsId) {
+      return errorJson('Sin permiso para ver este archivo.', 403);
+    }
+    if (env.FILES_BUCKET && row.r2_key) {
+      const obj = await env.FILES_BUCKET.get(String(row.r2_key));
+      if (obj) {
+        const bytes = await obj.arrayBuffer();
+        return new Response(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': obj.httpMetadata?.contentType || String(row.mime_type || 'application/octet-stream'),
+            'Cache-Control': 'private, max-age=3600',
+          },
+        });
+      }
+    }
+    if (typeof row.data_url === 'string') {
+      const decoded = decodeDataUrlToBytes(row.data_url);
+      if (decoded) {
+        return new Response(decoded.bytes as unknown as BodyInit, {
+          status: 200,
+          headers: { 'Content-Type': decoded.mimeType },
+        });
+      }
+    }
+    return errorJson('Contenido no disponible.', 404);
+  }
+
+  const fileMatch = /^\/api\/patient-files\/([^/]+)$/.exec(path);
+  if (fileMatch && method === 'DELETE') {
+    const id = decodeURIComponent(fileMatch[1]);
+    const row = await env.DB
+      .prepare(`SELECT workspace_id, r2_key FROM patient_files WHERE id = ? LIMIT 1`)
+      .bind(id)
+      .first<{ workspace_id: string; r2_key: string | null }>();
+    if (!row || row.workspace_id !== wsId) {
+      return errorJson('Archivo no encontrado o sin permiso.', 404);
+    }
+    if (env.FILES_BUCKET && row.r2_key) {
+      await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
+    }
+    await env.DB
+      .prepare(`DELETE FROM patient_files WHERE id = ? AND workspace_id = ?`)
+      .bind(id, wsId)
+      .run();
+    return json({ ok: true });
+  }
+
+  // Patient shares
+  const sharePreviewMatch = /^\/api\/shares\/preview\/([^/]+)$/.exec(path);
+  if (sharePreviewMatch && method === 'GET') {
+    const token = decodeURIComponent(sharePreviewMatch[1]);
+    const row = await env.DB
+      .prepare(`SELECT * FROM patient_shares WHERE invite_token = ? LIMIT 1`)
+      .bind(token)
+      .first<Record<string, unknown>>();
+    if (!row) return errorJson('La invitación no existe o expiró.', 404);
+    const s = mapShareRow(row);
+    return json({
+      ok: true,
+      preview: {
+        id: s.id,
+        ownerName: s.ownerName,
+        ownerSpecialty: s.ownerSpecialty,
+        ownerLicense: s.ownerLicense,
+        patientId: s.patientId,
+        patientNameSnapshot: s.patientNameSnapshot,
+        referralNote: s.referralNote,
+        status: s.status,
+        commissionPct: DEFAULT_REFERRAL_COMMISSION_PCT,
+        commissionCapUsd: DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+        commissionEarnedUsd: s.commissionEarnedUsd ?? 0,
+        createdAt: s.createdAt,
+        isOwnShare: s.ownerWorkspaceId === wsId,
+      },
+    });
+  }
+
+  if (path === '/api/shares/accept' && method === 'POST') {
+    const body = await readJsonBody(request);
+    const token = asOptStr(body?.token);
+    if (!token) return errorJson('Token de invitación faltante.');
+    const row = await env.DB
+      .prepare(`SELECT * FROM patient_shares WHERE invite_token = ? LIMIT 1`)
+      .bind(token)
+      .first<Record<string, unknown>>();
+    if (!row) return errorJson('Invitación no encontrada.', 404);
+    const share = mapShareRow(row);
+    if (share.ownerWorkspaceId === wsId) {
+      return errorJson('No podés aceptar tu propia invitación desde el mismo consultorio.');
+    }
+    if (share.status === 'revoked') {
+      return errorJson('Esta invitación fue revocada por el colega.');
+    }
+    if (share.status === 'accepted' && share.recipientWorkspaceId !== wsId) {
+      return errorJson('Esta invitación ya fue aceptada por otro profesional.');
+    }
+    const now = Date.now();
+    await env.DB
+      .prepare(
+        `UPDATE patient_shares SET
+           status = 'accepted',
+           recipient_workspace_id = ?,
+           recipient_user_id = ?,
+           recipient_name = ?,
+           recipient_specialty = ?,
+           recipient_license = ?,
+           accepted_at = ?,
+           updated_at = ?
+         WHERE id = ?`
+      )
+      .bind(
+        wsId,
+        auth.userId,
+        asOptStr(body?.recipientName) || auth.fullName,
+        asOptStr(body?.recipientSpecialty),
+        asOptStr(body?.recipientLicense),
+        share.acceptedAt || now,
+        now,
+        share.id
+      )
+      .run();
+    const updated = await env.DB.prepare(`SELECT * FROM patient_shares WHERE id = ?`).bind(share.id).first();
+    return json({ ok: true, share: updated ? mapShareRow(updated) : share });
+  }
+
+  if (path === '/api/shares') {
+    if (method === 'GET') {
+      const res = await env.DB
+        .prepare(
+          `SELECT * FROM patient_shares
+           WHERE owner_workspace_id = ? OR recipient_workspace_id = ?
+           ORDER BY created_at DESC`
+        )
+        .bind(wsId, wsId)
+        .all();
+      return json({ ok: true, shares: res.results.map(mapShareRow) });
+    }
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const patientId = asOptStr(body.patientId);
+      if (!patientId) return errorJson('Falta el paciente.');
+      const ownPatient = await env.DB
+        .prepare(`SELECT id, full_name FROM patients WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL LIMIT 1`)
+        .bind(patientId, wsId)
+        .first<{ id: string; full_name: string }>();
+      if (!ownPatient) return errorJson('Solo podés compartir pacientes creados en tu consultorio.', 403);
+      const now = Date.now();
+      const id = generateRecordId('share');
+      const inviteToken = generateOpaqueToken(18);
+      await env.DB
+        .prepare(
+          `INSERT INTO patient_shares (
+             id, owner_workspace_id, owner_user_id, owner_name, owner_specialty, owner_license,
+             patient_id, patient_name_snapshot, invite_token, status, referral_note,
+             commission_pct, commission_cap_usd, commission_earned_usd,
+             created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, 0, ?, ?)`
+        )
+        .bind(
+          id,
+          wsId,
+          auth.userId,
+          asOptStr(body.ownerName) || auth.fullName,
+          asOptStr(body.ownerSpecialty),
+          asOptStr(body.ownerLicense),
+          ownPatient.id,
+          ownPatient.full_name,
+          inviteToken,
+          asOptStr(body.referralNote),
+          DEFAULT_REFERRAL_COMMISSION_PCT,
+          DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+          now,
+          now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM patient_shares WHERE id = ?`).bind(id).first();
+      return json({ ok: true, share: row ? mapShareRow(row) : null }, 201);
+    }
+  }
+
+  const shareMatch = /^\/api\/shares\/([^/]+)$/.exec(path);
+  if (shareMatch && method === 'DELETE') {
+    const id = decodeURIComponent(shareMatch[1]);
+    const row = await env.DB
+      .prepare(`SELECT * FROM patient_shares WHERE id = ? LIMIT 1`)
+      .bind(id)
+      .first<Record<string, unknown>>();
+    if (!row) return errorJson('Vínculo no encontrado.', 404);
+    if (row.owner_workspace_id !== wsId && row.recipient_workspace_id !== wsId) {
+      return errorJson('Sin permiso.', 403);
+    }
+    const now = Date.now();
+    await env.DB
+      .prepare(`UPDATE patient_shares SET status = 'revoked', revoked_at = ?, updated_at = ? WHERE id = ?`)
+      .bind(now, now, id)
+      .run();
+    return json({ ok: true });
+  }
+
+  // Activity Log
+  if (path === '/api/activity') {
+    if (method === 'POST') {
+      const body = await readJsonBody(request);
+      if (!body) return errorJson('Datos inválidos.');
+      const now = Date.now();
+      const id = asOptStr(body.id) || generateRecordId('act');
+      await env.DB
+        .prepare(
+          `INSERT INTO activity_logs (id, workspace_id, action_type, entity_type, entity_id, summary, details, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .bind(
+          id,
+          wsId,
+          asOptStr(body.actionType) || 'updated',
+          asOptStr(body.entityType) || 'system',
+          asOptStr(body.entityId),
+          asOptStr(body.summary) || 'Actividad registrada',
+          asOptStr(body.details),
+          asOptNum(body.createdAt) || now
+        )
+        .run();
+      const row = await env.DB.prepare(`SELECT * FROM activity_logs WHERE id = ?`).bind(id).first();
+      return json({ ok: true, entry: row ? mapActivityLogRow(row) : null }, 201);
+    }
+    if (method === 'DELETE') {
+      await env.DB.prepare(`DELETE FROM activity_logs WHERE workspace_id = ?`).bind(wsId).run();
+      return json({ ok: true });
+    }
+  }
+
+  // Subscription transfer payment request
+  if (path === '/api/subscriptions/transfer' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const requestedTier = asOptStr(body.requestedTier);
+    const payerName = asOptStr(body.payerName);
+    const bankName = asOptStr(body.bankName);
+    const transferReference = asOptStr(body.transferReference);
+    const amountUsd = asOptNum(body.amountUsd);
+    if (!requestedTier || !payerName || !bankName || !transferReference || amountUsd === null) {
+      return errorJson('Completá todos los campos del comprobante de transferencia.');
+    }
+    const now = Date.now();
+    const id = generateRecordId('trreq');
+    await env.DB.batch([
+      env.DB
+        .prepare(
+          `INSERT INTO subscription_transfer_requests (
+             id, workspace_id, user_id, requested_tier, billing_cycle, amount_usd,
+             payer_name, bank_name, transfer_reference, notes, status, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
+        )
+        .bind(
+          id,
+          wsId,
+          auth.userId,
+          requestedTier,
+          asOptStr(body.billingCycle) || 'monthly',
+          amountUsd,
+          payerName,
+          bankName,
+          transferReference,
+          asOptStr(body.notes),
+          now,
+          now
+        ),
+      env.DB
+        .prepare(
+          `UPDATE workspace_subscriptions SET pending_transfer_id = ?, updated_at = ? WHERE workspace_id = ?`
+        )
+        .bind(id, now, wsId),
+    ]);
+    const [reqRes, subRes] = await env.DB.batch<Record<string, unknown>>([
+      env.DB.prepare(`SELECT * FROM subscription_transfer_requests WHERE id = ?`).bind(id),
+      env.DB.prepare(`SELECT * FROM workspace_subscriptions WHERE workspace_id = ?`).bind(wsId),
+    ]);
+    return json(
+      {
+        ok: true,
+        transferRequest: reqRes.results[0] ? mapTransferRequestRow(reqRes.results[0]) : null,
+        subscription: subRes.results[0] ? mapSubscriptionRow(subRes.results[0]) : null,
+      },
+      201
+    );
+  }
+
+  return errorJson(`Ruta de API no encontrada: ${path}`, 404);
+}

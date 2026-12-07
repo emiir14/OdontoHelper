@@ -2,12 +2,11 @@ import {
   AppSettings,
   AudioChunk,
   GlossaryEntry,
-  ModelTier,
   PatientFileAttachment,
   Profile,
   Session,
   TranscriptSegment,
-  Workspace
+  Workspace,
 } from './types';
 
 export interface ISessionRepository {
@@ -65,34 +64,4 @@ export interface ISettingsRepository {
 export interface IAuthProvider {
   getCurrentWorkspace(): Promise<Workspace>;
   getCurrentProfile(): Promise<Profile>;
-}
-
-export interface TranscriptionResult {
-  text: string;
-  chunks: Array<{
-    timestamp: [number, number];
-    text: string;
-  }>;
-}
-
-export interface ITranscriptionEngine {
-  load(
-    tier: ModelTier,
-    onProgress?: (progress: { status: string; progress?: number; file?: string }) => void
-  ): Promise<void>;
-  transcribe(
-    audio: Float32Array,
-    options?: {
-      language?: string;
-      initialPrompt?: string;
-      segmentIndex?: number;
-      startSec?: number;
-      endSec?: number;
-    }
-  ): Promise<TranscriptionResult>;
-  dispose(): Promise<void>;
-  isReady(): boolean;
-  getActiveTier(): ModelTier;
-  getBackend(): 'webgpu' | 'wasm';
-  getActiveBackend(): 'webgpu' | 'wasm';
 }

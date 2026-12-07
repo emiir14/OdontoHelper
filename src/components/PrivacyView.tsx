@@ -1,4 +1,4 @@
-import { ShieldCheck, HardDrive, Cpu, WifiOff, FileLock2 } from 'lucide-react';
+import { ShieldCheck, HardDrive, Cpu, Database, FileLock2 } from 'lucide-react';
 
 export const PrivacyView: React.FC = () => {
   return (
@@ -12,7 +12,7 @@ export const PrivacyView: React.FC = () => {
           Arquitectura de privacidad y datos
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-          OdontoHelper puede transcribir el audio en tu navegador (motor local) o en la nube con tu consentimiento. Las fichas clínicas, pacientes, proveedores y agenda se sincronizan con tu base de datos Supabase.
+          OdontoHelper transcribe el audio en la nube con Groq previa aceptación del consentimiento y sincroniza fichas clínicas, odontogramas, pacientes, proveedores y agenda en Cloudflare Workers y Cloudflare D1.
         </p>
       </div>
 
@@ -22,10 +22,10 @@ export const PrivacyView: React.FC = () => {
             <HardDrive className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            1. Audio bajo tu control
+            1. Audio en memoria bajo tu control
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Las grabaciones se convierten en bloques PCM locales en IndexedDB. Si activás la transcripción en la nube, el audio se envía únicamente para generar el texto y no se almacena en el servidor de OdontoHelper.
+            Las grabaciones se capturan como bloques PCM en la memoria del navegador para reproducirlas o descargarlas en .wav sin almacenar audio crudo en servidores ni en bases locales del navegador.
           </p>
         </div>
 
@@ -34,22 +34,22 @@ export const PrivacyView: React.FC = () => {
             <Cpu className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            2. Transcripción local o en la nube
+            2. Transcripción exclusiva con Groq
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Con el aviso de privacidad aceptado, la app usa la nube para transcribir más rápido. Si la nube falla o la desactivás, el motor Whisper local se ejecuta en el procesador (WASM) o en la tarjeta gráfica (WebGPU) de tu dispositivo.
+            Con el aviso de privacidad aceptado, el Worker de Cloudflare reenvía el audio al endpoint de Groq usando el secreto del servidor (GROQ_API_KEY) sin persistir la grabación en disco.
           </p>
         </div>
 
         <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
           <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <WifiOff className="w-5 h-5" />
+            <Database className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            3. Modelo cacheado + base estructurada
+            3. Base multi-tenant en Cloudflare D1
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Los pesos de Whisper se descargan una sola vez en la caché de tu navegador. Los registros clínicos en texto, pacientes, proveedores y agenda viven en tu proyecto Supabase protegido por RLS.
+            Los registros clínicos, evoluciones, odontogramas, pacientes, proveedores y agenda se almacenan en Cloudflare D1 aislados por consultorio (workspace_id) con sesiones autenticadas mediante cookies HttpOnly.
           </p>
         </div>
 
@@ -61,7 +61,7 @@ export const PrivacyView: React.FC = () => {
             4. Control total y eliminación de datos
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            La profesional de la salud tiene el control absoluto: puede borrar selectivamente el archivo de audio tras la transcripción para liberar memoria, exportar el texto o purgar por completo la base de datos local en cualquier momento.
+            El profesional conserva el control absoluto: puede liberar el audio en memoria tras transcribir, exportar textos o respaldos en .wav, y eliminar consultas o registros clínicos en cualquier momento.
           </p>
         </div>
       </div>

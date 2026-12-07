@@ -9,8 +9,6 @@ import { OdontoHelperLogo, Sidebar } from './Sidebar';
 import { SubscriptionBanner } from './SubscriptionBanner';
 import { Toast } from './Toast';
 import { TransferPaymentModal } from './TransferPaymentModal';
-import { isTestAuthActive } from '../core/auth/testAuth';
-import { getSupabaseClient, isSupabaseConfigured } from '../adapters/supabase/supabaseClient';
 import { resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
 import { REPORT_DEFINITIONS } from '../core/clinic/reportEngine';
 import {
@@ -79,7 +77,6 @@ const VIEW_TITLES: Record<AppView, string> = {
   home: 'Dictar historia clínica',
   recording: 'Grabación en curso',
   detail: 'Dictar historia clínica / Detalle de sesión',
-  downloads: 'Dictar historia clínica / Descargas nativas',
   privacy: 'Dictar historia clínica / Privacidad',
   'patients-search': 'Pacientes',
   'patient-new': 'Nuevo Paciente',
@@ -97,7 +94,7 @@ const VIEW_TITLES: Record<AppView, string> = {
   settings: 'Herramientas / Configuración',
 };
 
-const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'downloads', 'privacy'];
+const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'privacy'];
 
 interface AuthenticatedAppProps {
   onSignedOut: () => void;
@@ -181,9 +178,11 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
 
     const handlePopState = () => {
       const parsed = parseAppLocation(window.location.pathname, window.location.search);
-      if (parsed.isLoginRoute && !isTestAuthActive() && !isSupabaseConfigured()) {
+      if (parsed.isLoginRoute) {
         if (parsed.nextPath) setPostLoginRedirect(parsed.nextPath);
-        onSignedOut();
+        if (useAppStore.getState().authRequired) {
+          onSignedOut();
+        }
         return;
       }
       if (useAppStore.getState().authRequired && !parsed.isLoginRoute) {
@@ -205,18 +204,8 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
 
     window.addEventListener('popstate', handlePopState);
 
-    const supabase = getSupabaseClient();
-    const authSub = supabase?.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_OUT') {
-        onSignedOut();
-      } else if (event === 'SIGNED_IN') {
-        init();
-      }
-    });
-
     return () => {
       window.removeEventListener('popstate', handlePopState);
-      authSub?.data.subscription.unsubscribe();
     };
   }, [init, applyParsedRoute, setPostLoginRedirect, onSignedOut]);
 

@@ -8,6 +8,5 @@ coverage/
 !.env.example
 firebase-applet-config.json
 firebase-debug.log
-src-tauri/target/
-src-tauri/gen/
-.vercel
+.data/
+.wrangler/

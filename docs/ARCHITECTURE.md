@@ -1,6 +1,6 @@
-# Arquitectura del Sistema - Escriba
+# Arquitectura del Sistema - OdontoHelper
 
-Escriba está construida bajo los principios de **Clean Architecture** (Arquitectura Limpia) y **Privacy by Design** (Privacidad por Diseño). La lógica de negocio y las entidades de dominio son completamente agnósticas respecto al almacenamiento o la infraestructura subyacente.
+**OdontoHelper** está construida bajo principios de **Clean Architecture** y ejecutada íntegramente en **Cloudflare Workers + Static Assets + Cloudflare D1**, con **Groq** como único proveedor de transcripción de voz.
 
 ---
 
@@ -9,87 +9,47 @@ Escriba está construida bajo los principios de **Clean Architecture** (Arquitec
 ```
 ┌──────────────────────────────────────────────────────────┐
 │                     UI & VISTAS                          │
-│   (HomeView, RecordingView, DetailView, SettingsView)    │
+│  (React 19 + Vite + Tailwind · Landing, EMR, Dictado)    │
 └────────────────────────────┬─────────────────────────────┘
                              │
 ┌────────────────────────────▼─────────────────────────────┐
 │                 GESTOR DE ESTADO (Zustand)               │
-│                    useAppStore.ts                        │
+│   useAppStore.ts (Bootstrap único + índices incrementales)│
 └──────────────┬─────────────────────────────┬─────────────┘
                │                             │
 ┌──────────────▼─────────────┐ ┌─────────────▼─────────────┐
-│    CONTROLADOR DE AUDIO    │ │   PIPELINE TRANSCRIPCIÓN   │
-│   RecordingController.ts   │ │   TranscriptionPipeline   │
-│   (AudioWorklet + PCM 16k) │ │   (VAD + Whisper Worker)  │
+│    AUDIO EN RAM DE SESIÓN  │ │   TRANSCRIPCIÓN EN NUBE   │
+│   RecordingController.ts   │ │   GroqClient / Pipeline   │
+│   MemoryAudioStore.ts      │ │   (Bloques ≤ 2 min)       │
 └──────────────┬─────────────┘ └─────────────┬─────────────┘
                │                             │
-┌──────────────▼─────────────────────────────▼─────────────┐
-│                   INTERFACES DE DOMINIO                  │
-│  ISessionRepository, ITranscriptRepository, IAudioStore  │
-│          IAuthProvider, IGlossaryRepository              │
-└──────────────┬─────────────────────────────┬─────────────┘
-               │                             │
-┌──────────────▼─────────────┐ ┌─────────────▼─────────────┐
-│       ADAPTADOR LOCAL      │ │     ADAPTADOR SUPABASE    │
-│       (ACTIVO POR DEFECTO) │ │         (ESQUELETO)       │
-│      Dexie.js (IndexedDB)  │ │      Solo texto y meta    │
-│    (Audio + Texto + Config)│ │       (CERO AUDIO)        │
-└────────────────────────────┘ └───────────────────────────┘
+               └──────────────┬──────────────┘
+                              │
+┌─────────────────────────────▼────────────────────────────┐
+│         CLOUDFLARE WORKER (/worker/router.ts)            │
+│   Auth PBKDF2 + Cookies HttpOnly · API REST · Groq Proxy │
+└─────────────────────────────┬────────────────────────────┘
+                              │
+┌─────────────────────────────▼────────────────────────────┐
+│              CLOUDFLARE D1 (Multi-Tenant SQLite)         │
+│   Tablas aisladas por workspace_id (/migrations/*.sql)   │
+└──────────────────────────────────────────────────────────┘
 ```
 
 ---
 
-## 2. Descripción de Capas
+## 2. Descripción de Componentes
 
-### A. Capa de Dominio (`src/core/`)
-- **`types.ts`:** Entidades centrales: `Workspace`, `Profile`, `Session`, `AudioChunk`, `TranscriptSegment`, `AppSettings`, `GlossaryEntry`.
-- **`interfaces.ts`:** Contratos de repositorios y servicios (`ISessionRepository`, `ITranscriptRepository`, `IAudioStore`, `IAuthProvider`, `ITranscriptionEngine`).
-- **`export/`:** Exportadores a formatos estándar (`txt`, `md`, `srt`, `json`, y contexto formateado para LLMs).
+### A. Backend Unificado (`/worker/`)
+- **`index.ts`:** Entrada de Cloudflare Worker que atiende `/api/*` y sirve los archivos estáticos de `dist/` mediante el binding `ASSETS` con fallback SPA.
+- **`router.ts`:** Router HTTP único utilizado tanto por Cloudflare Workers en producción como por Vite/Express (`node:sqlite` via `nodeSqliteD1.ts`) en desarrollo y tests.
+- **`crypto.ts`:** Hash de contraseñas PBKDF2-SHA256 con salt aleatorio (Web Crypto API estándar compatible con Workers y Node) y verificación en tiempo constante.
+- **`schema.ts` & `/migrations/`:** Esquema completo D1 (`0001_init.sql`) y seed inicial (`0002_seed.sql`) con usuario demo (`drtest`), 2 pacientes completos y 1 proveedor.
 
-### B. Capa de Audio y Transcripción (`src/core/audio/` y `src/core/transcription/`)
-- **`recordingController.ts`:** Orquesta la captura mediante `AudioWorklet`, administra el Screen Wake Lock, calcula métricas VU y guarda bloques PCM cada 30 segundos en IndexedDB.
-- **`vad.ts`:** Segmentador de voz clínico con estimación dinámica del piso de ruido (aislando ruidos continuos de eyector de saliva).
-- **`whisperWorker.ts`:** Web Worker que ejecuta `@huggingface/transformers` en WebGPU o WASM sin bloquear la interfaz.
-- **`corruptionHeuristics.ts`:** Detección de fallos en GPU y reinicio automático en WASM.
+### B. Adaptadores y Estado (`/src/adapters/` y `/src/store/`)
+- **`CloudflareClient.ts` & `CloudflareRepositories.ts`:** Cliente REST autenticado por cookie `HttpOnly` + Bearer fallback para sesiones en iframes. Carga todo el consultorio en una única llamada `GET /api/bootstrap`.
+- **`MemoryAudioStore.ts`:** Almacena PCM 16 kHz Int16 únicamente en memoria RAM durante la sesión para reproducción, exportación `.wav` y envío a Groq sin persistir bases de datos locales en el navegador.
 
-### C. Capa de Adaptadores (`src/adapters/`)
-- **`local/`:** Implementación activa basada en Dexie.js (IndexedDB). Almacena tanto el audio fragmentado como las notas y configuración.
-- **`supabase/`:** Esqueleto preparado para multi-consultorio y sincronización en la nube exclusivamente para textos y metadatos. **El audio nunca se sincroniza**.
-
----
-
-## 3. Modelo de Datos Multi-Consultorio
-
-Aunque hoy la aplicación funciona en modo local monousuario:
-1. Todos los registros contienen `workspaceId`, `createdAt`, `updatedAt` y `deletedAt` (borrado lógico).
-2. El acceso a datos nunca presupone usuario único: siempre consulta `authProvider.getCurrentWorkspace()`.
-3. Esto permite transformar Escriba en una plataforma multi-clínica SaaS sin refactorizar los repositorios ni la interfaz de usuario.
-
----
-
-## 4. Guía Paso a Paso para Activar la Nube (Supabase)
-
-Para habilitar sincronización en la nube entre múltiples terminales de un consultorio:
-
-1. **Paso 1: Aplicar la migración SQL en Supabase**
-   - Ejecutar el script provisto en `supabase/migrations/0001_init.sql`.
-   - Este script crea las tablas `workspaces`, `memberships` (roles: `owner`, `dentist`, `assistant`), `sessions`, `transcript_segments` y `glossary_entries`, configurando Row Level Security (RLS) estricto por pertenencia al workspace.
-   - **Nota de seguridad:** El script no contiene ninguna tabla ni bucket para audio.
-
-2. **Paso 2: Conectar el cliente de Supabase**
-   - Configurar en `.env`:
-     ```bash
-     VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
-     VITE_SUPABASE_ANON_KEY=tu-anon-key
-     VITE_MODE=cloud
-     ```
-   - Instalar `@supabase/supabase-js`.
-
-3. **Paso 3: Conmutar el contenedor de dependencias**
-   - En `src/store/useAppStore.ts`, conmutar la instanciación de los repositorios según `import.meta.env.VITE_MODE`:
-     - Si `VITE_MODE === 'cloud'`: usar `SupabaseSessionRepository` y `SupabaseTranscriptRepository`.
-     - `audioStore` permanece **siempre** asignado a `LocalAudioStore` (el audio permanece local).
-
-4. **Paso 4: Habilitar autenticación de operadores**
-   - Implementar la pantalla de inicio de sesión de Supabase Auth conectada a `SupabaseAuthProvider`.
-   - Los odontólogos y asistentes verán únicamente las sesiones pertenecientes a su `workspaceId`.
+### C. Dominio Clínico (`/src/core/`)
+- **`clinic/`:** Helpers unificados (moneda, fechas locales `toLocalIsoDate`, indexación incremental `buildClinicPatientIndexes`, planes y feeds ICS).
+- **`transcription/groq/`:** Codificación WAV, recorte en bloques de hasta 120 s, glosario odontológico y filtro de alucinaciones.

@@ -5,14 +5,14 @@ import {
   MIME_TYPES,
   resolveServerRequestAction,
 } from './src/core/routing/spaFallback.ts';
+import { forwardNodeRequestToWorker } from './worker/nodeHttpBridge.ts';
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
 function applySecurityHeaders(res: http.ServerResponse) {
-  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-  res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'microphone=(self)');
 }
@@ -43,14 +43,14 @@ const server = http.createServer((req, res) => {
   const decision = resolveServerRequestAction(method, rawUrl, accept);
 
   if (decision.action === 'api') {
-    res.statusCode = 404;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.end(
-      JSON.stringify({
-        ok: false,
-        error: 'API route not handled by static SPA server.',
-      })
-    );
+    void forwardNodeRequestToWorker(req, res).catch((err) => {
+      console.error('Server API error:', err);
+      if (!res.headersSent) {
+        res.statusCode = 500;
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.end(JSON.stringify({ ok: false, error: 'Error interno en el servidor.' }));
+      }
+    });
     return;
   }
 
@@ -64,7 +64,6 @@ const server = http.createServer((req, res) => {
   const relativePath = decision.normalizedPath.replace(/^\/+/, '');
   const resolvedCandidate = path.resolve(DIST_DIR, relativePath || 'index.html');
 
-  // Guard against path traversal outside DIST_DIR
   if (!resolvedCandidate.startsWith(DIST_DIR)) {
     res.statusCode = 403;
     res.end('Forbidden');
@@ -82,7 +81,6 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // SPA route -> serve exact static match if any, otherwise fallback to dist/index.html
   if (
     relativePath &&
     fs.existsSync(resolvedCandidate) &&
@@ -104,5 +102,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`OdontoHelper SPA server listening on http://${HOST}:${PORT}`);
+  console.log(`OdontoHelper server listening on http://${HOST}:${PORT}`);
 });

@@ -1,9 +1,7 @@
 /**
  * Core Domain Entities for OdontoHelper
- * Prepared for local-first clinical records & voice transcription.
+ * Cloudflare Workers + D1 multi-tenant clinical records & Groq voice transcription.
  */
-
-export type ModelTier = 'auto' | 'fast' | 'balanced' | 'max';
 
 export type TranscriptionMode = 'dental' | 'general';
 
@@ -65,8 +63,6 @@ export interface ClinicalNotePatient {
 
 /**
  * Ficha clínica odontológica (Uruguay).
- * Los campos originales se mantienen por compatibilidad con fichas ya guardadas.
- * Los campos nuevos son opcionales para no romper registros previos.
  */
 export interface ClinicalNote {
   templateId: ClinicalTemplateId;
@@ -119,7 +115,6 @@ export interface Session {
   status: SessionStatus;
   durationSec: number;
   consentGiven: boolean;
-  modelTierUsed?: ModelTier;
   audioDeleted: boolean;
   audioFileName?: string;
   recordedDeviceId?: string;
@@ -137,8 +132,7 @@ export interface Session {
 }
 
 /**
- * AudioChunk stores 16kHz Int16 PCM chunks directly in local IndexedDB.
- * NEVER synchronized to any cloud server.
+ * AudioChunk buffers 16kHz Int16 PCM audio in memory during capture/transcription.
  */
 export interface AudioChunk {
   id: string;
@@ -159,7 +153,7 @@ export interface TranscriptSegment {
   end: number;   // in seconds
   text: string;
   originalText: string;
-  speaker?: string; // Optional speaker identifier for future diarization
+  speaker?: string;
   edited: boolean;
   createdAt: number;
   updatedAt: number;
@@ -177,12 +171,10 @@ export interface GlossaryEntry {
 export interface AppSettings {
   id: string;
   workspaceId: string;
-  modelTier: ModelTier;
   noiseSuppression: boolean;
   selectedAudioDeviceId?: string;
   requireConsent: boolean;
   autoTranscribeOnStop: boolean;
-  progressiveTranscription: boolean; // Transcribes chunks in background during recording for instant results
   transcriptionMode?: TranscriptionMode; // 'dental' uses dental prompt + glossary; 'general' avoids dental bias
   theme: 'light' | 'dark' | 'system';
   currency?: CurrencyCode;
@@ -190,6 +182,7 @@ export interface AppSettings {
   audioCloudTier?: 'free' | 'premium_audio';
   audioCloudAutoSync?: boolean;
   calendarFeedToken?: string;
+  usdExchangeRate?: number;
   updatedAt: number;
 }
 
@@ -508,6 +501,9 @@ export interface PatientShareLink {
   recipientName?: string;
   recipientSpecialty?: string;
   recipientLicense?: string;
+  commissionPct?: number;
+  commissionCapUsd?: number;
+  commissionEarnedUsd?: number;
   acceptedAt?: number;
   revokedAt?: number;
   createdAt: number;
@@ -523,8 +519,33 @@ export interface PatientSharePreview {
   patientNameSnapshot: string;
   referralNote?: string;
   status: PatientShareStatus;
+  commissionPct?: number;
+  commissionCapUsd?: number;
+  commissionEarnedUsd?: number;
   createdAt: number;
   isOwnShare: boolean;
+}
+
+export interface ReferralCommission {
+  id: string;
+  shareId: string;
+  patientId: string;
+  patientName: string;
+  ownerWorkspaceId: string;
+  ownerName?: string;
+  recipientWorkspaceId: string;
+  recipientName?: string;
+  sourceType: 'transaction' | 'treatment_item';
+  sourceId: string;
+  treatmentConcept: string;
+  originalAmount: number;
+  originalCurrency: CurrencyCode;
+  exchangeRateUsed: number;
+  usdAmount: number;
+  commissionPct: number;
+  commissionUsd: number;
+  status: 'accrued' | 'settled';
+  createdAt: number;
 }
 
 /* ---- Treatment Plans / Budgets ---- */
@@ -553,12 +574,35 @@ export type TreatmentPlanStatus =
   | 'en_curso'
   | 'finalizado';
 
+export interface TreatmentCatalogItem {
+  id: string;
+  workspaceId: string;
+  code?: string;
+  name: string;
+  category?: string;
+  defaultPrice: number;
+  currency: CurrencyCode;
+  defaultDurationMin?: number;
+  isActive: boolean;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number | null;
+}
+
+export type TreatmentCatalogDraftInput = Omit<
+  TreatmentCatalogItem,
+  'id' | 'workspaceId' | 'createdAt' | 'updatedAt' | 'deletedAt'
+>;
+
 export interface TreatmentItem {
   id: string;
   procedure: string;
   toothFdi?: string;
   quantity: number;
   unitPrice: number;
+  currency?: CurrencyCode;
+  date?: string; // YYYY-MM-DD
+  catalogId?: string;
   discountPct?: number;
   completed: boolean;
   completedAt?: number;
@@ -718,11 +762,34 @@ export interface WorkspaceSubscription {
   currentPeriodStart?: number;
   currentPeriodEnd?: number;
   isIndefinite?: boolean;
+  isFoundingPromo?: boolean;
+  foundingSlot?: number | null;
+  dailyRecordingLimitSec?: number | null;
   lastPaymentMethod: 'bank_transfer';
   pendingTransferId?: string;
   notes?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface RecordingQuotaStatus {
+  workspaceId: string;
+  dayKey: string;
+  isFoundingPromo: boolean;
+  foundingSlot: number | null;
+  dailyLimitSec: number | null;
+  usedSecondsToday: number;
+  remainingSecondsToday: number | null;
+  blocked: boolean;
+  resetsAtIso: string;
+}
+
+export interface FoundingPromoStatus {
+  slotsTotal: number;
+  slotsUsed: number;
+  slotsRemaining: number;
+  freeDays: number;
+  dailyLimitSec: number;
 }
 
 export type TransferRequestStatus = 'pending' | 'approved' | 'rejected';

@@ -61,7 +61,7 @@ export const VoiceIntakePanel: React.FC<VoiceIntakePanelProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Carga inteligente por voz (100% local)
+            Carga inteligente por voz
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-2xl">
             Dicta los datos en voz alta o reutiliza una transcripción del grabador para completar automáticamente todos los campos de esta ficha.

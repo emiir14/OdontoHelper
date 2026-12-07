@@ -11,8 +11,8 @@ import {
 } from '../src/core/clinic/subscriptionPlans';
 import { isPublicMarketingPath, parseAppLocation } from '../src/core/routing/appRoutes';
 import {
-  CANONICAL_ORIGIN,
   PUBLIC_SEO_MAP,
+  getCanonicalOrigin,
   getPublicSeoSpec,
   URUGUAY_LANDING_FAQS,
 } from '../src/core/seo/seoManager';
@@ -146,80 +146,46 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     expect(CLOUD_AUDIO_TARGET_BITRATE_BPS).toBe(24_000);
   });
 
-  it('keeps Dr. Test (drtest) on an indefinite base plan that never expires', async () => {
-    const { clearTestAuthSession, signInWithTestCredentials } = await import(
-      '../src/core/auth/testAuth'
-    );
-    const { getOrCreateLocalSubscription } = await import(
-      '../src/core/clinic/localSubscriptionStore'
-    );
-
-    const store: Record<string, string> = {};
-    const origWindow = (globalThis as { window?: unknown }).window;
-    (globalThis as { window?: unknown }).window = {
-      localStorage: {
-        getItem: (k: string) => store[k] ?? null,
-        setItem: (k: string, v: string) => {
-          store[k] = v;
-        },
-        removeItem: (k: string) => {
-          delete store[k];
-        },
-      },
+  it('keeps Dr. Test (drtest) and indefinite D1 subscriptions active forever without expiration', () => {
+    const past = Date.now() - 30 * DAY_MS;
+    const drTestSub: WorkspaceSubscription = {
+      workspaceId: 'ws_demo_odonto',
+      planTier: 'base',
+      billingCycle: 'monthly',
+      status: 'active',
+      trialStartsAt: past - 7 * DAY_MS,
+      trialEndsAt: past,
+      isIndefinite: true,
+      lastPaymentMethod: 'bank_transfer',
+      createdAt: past,
+      updatedAt: past,
     };
 
-    try {
-      clearTestAuthSession();
-      // Simulate an old expired trial cached before drtest sign-in
-      const past = Date.now() - 30 * DAY_MS;
-      store['odontohelper_local_subscription_ws_local_consultorio_1'] = JSON.stringify({
-        workspaceId: 'ws_local_consultorio_1',
-        planTier: 'trial',
-        billingCycle: 'monthly',
-        status: 'expired',
-        trialStartsAt: past - 7 * DAY_MS,
-        trialEndsAt: past,
-        lastPaymentMethod: 'bank_transfer',
-        createdAt: past,
-        updatedAt: past,
-      });
+    const tenYearsLater = Date.now() + 3650 * DAY_MS;
+    const evalResult = evaluateSubscriptionStatus(drTestSub, tenYearsLater);
+    expect(evalResult.tier).toBe('base');
+    expect(evalResult.isIndefinite).toBe(true);
+    expect(evalResult.isExpired).toBe(false);
+    expect(evalResult.alertLevel).toBe('ok');
+    expect(evalResult.headline).toContain('Sin vencimiento');
 
-      expect(signInWithTestCredentials('drtest', 'test')).toBe(true);
-      const drTestSub = getOrCreateLocalSubscription('ws_local_consultorio_1');
-      expect(drTestSub.planTier).toBe('base');
-      expect(drTestSub.status).toBe('active');
-      expect(drTestSub.isIndefinite).toBe(true);
-      expect(drTestSub.currentPeriodEnd).toBeUndefined();
-
-      // Even 10 years after trialEndsAt, Dr. Test's base plan remains active & never expires
-      const tenYearsLater = Date.now() + 3650 * DAY_MS;
-      const evalResult = evaluateSubscriptionStatus(drTestSub, tenYearsLater);
-      expect(evalResult.tier).toBe('base');
-      expect(evalResult.isIndefinite).toBe(true);
-      expect(evalResult.isExpired).toBe(false);
-      expect(evalResult.alertLevel).toBe('ok');
-      expect(evalResult.headline).toContain('Sin vencimiento');
-
-      // Also supports Supabase active base rows where currentPeriodEnd is null/undefined
-      const supaIndefinite: WorkspaceSubscription = {
-        workspaceId: 'ws_supa_test',
-        planTier: 'base',
-        billingCycle: 'annual',
-        status: 'active',
-        trialStartsAt: past - 7 * DAY_MS,
-        trialEndsAt: past,
-        currentPeriodEnd: undefined,
-        lastPaymentMethod: 'bank_transfer',
-        createdAt: past,
-        updatedAt: past,
-      };
-      const evalSupa = evaluateSubscriptionStatus(supaIndefinite, tenYearsLater);
-      expect(evalSupa.isIndefinite).toBe(true);
-      expect(evalSupa.isExpired).toBe(false);
-      expect(evalSupa.alertLevel).toBe('ok');
-    } finally {
-      (globalThis as { window?: unknown }).window = origWindow;
-    }
+    // Also supports Cloudflare D1 active base rows where currentPeriodEnd is null/undefined
+    const cloudIndefinite: WorkspaceSubscription = {
+      workspaceId: 'ws_d1_test',
+      planTier: 'base',
+      billingCycle: 'annual',
+      status: 'active',
+      trialStartsAt: past - 7 * DAY_MS,
+      trialEndsAt: past,
+      currentPeriodEnd: undefined,
+      lastPaymentMethod: 'bank_transfer',
+      createdAt: past,
+      updatedAt: past,
+    };
+    const evalCloud = evaluateSubscriptionStatus(cloudIndefinite, tenYearsLater);
+    expect(evalCloud.isIndefinite).toBe(true);
+    expect(evalCloud.isExpired).toBe(false);
+    expect(evalCloud.alertLevel).toBe('ok');
   });
 });
 
@@ -245,7 +211,7 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
   });
 
   it('provides localized Uruguay SEO specifications, valid title/description lengths, and FAQs', () => {
-    expect(CANONICAL_ORIGIN).toBe('https://odontohelper.com.uy');
+    expect(getCanonicalOrigin()).toMatch(/^https?:\/\//);
 
     const landingSeo = getPublicSeoSpec('landing');
     expect(landingSeo.title).toContain('Uruguay');

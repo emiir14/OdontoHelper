@@ -5,7 +5,10 @@
 
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { RotateCw } from 'lucide-react';
-import { isTestAuthActive } from './core/auth/testAuth';
+import {
+  getCloudflareAuthToken,
+  setCloudflareAuthToken,
+} from './adapters/cloudflare/CloudflareClient';
 import {
   DEFAULT_AUTHENTICATED_ROUTE,
   LOGIN_ROUTE,
@@ -28,8 +31,8 @@ import type {
 const LandingPage = lazy(() =>
   import('./components/landing/LandingPage').then((m) => ({ default: m.LandingPage }))
 );
-const SupabaseAuthView = lazy(() =>
-  import('./components/SupabaseAuthView').then((m) => ({ default: m.SupabaseAuthView }))
+const CloudflareAuthView = lazy(() =>
+  import('./components/CloudflareAuthView').then((m) => ({ default: m.CloudflareAuthView }))
 );
 const AuthenticatedApp = lazy(() =>
   import('./components/AuthenticatedApp').then((m) => ({ default: m.AuthenticatedApp }))
@@ -47,10 +50,6 @@ const ShellLoadingFallback: React.FC = () => (
   </div>
 );
 
-function hasEnvSupabaseConfig(): boolean {
-  return Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
-}
-
 function getMarketingPathForRoute(route: PublicMarketingRoute): string {
   return route === 'landing' ? '/' : `/${route}`;
 }
@@ -59,54 +58,40 @@ export default function App() {
   const [urlKey, setUrlKey] = useState(() =>
     typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/'
   );
-  const [hasActiveSession, setHasActiveSession] = useState<boolean>(() => isTestAuthActive());
-  const [checkingSupabaseSession, setCheckingSupabaseSession] = useState<boolean>(() =>
-    !isTestAuthActive() && hasEnvSupabaseConfig()
-  );
+  const [hasActiveSession, setHasActiveSession] = useState<boolean>(false);
+  const [checkingAuthSession, setCheckingAuthSession] = useState<boolean>(true);
 
-  // Check Supabase session dynamically ONLY when Supabase env vars are configured
   useEffect(() => {
-    if (isTestAuthActive()) {
-      setHasActiveSession(true);
-      setCheckingSupabaseSession(false);
-      return;
-    }
-
-    if (!hasEnvSupabaseConfig()) {
-      setHasActiveSession(false);
-      setCheckingSupabaseSession(false);
-      return;
-    }
-
     let cancelled = false;
-    let unsub: (() => void) | undefined;
+    const token = getCloudflareAuthToken();
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
 
-    import('./adapters/supabase/supabaseClient')
-      .then(async ({ getSupabaseClient }) => {
-        const supabase = getSupabaseClient();
-        if (!supabase || cancelled) {
-          if (!cancelled) setCheckingSupabaseSession(false);
-          return;
+    fetch('/api/auth/me', {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          if (token) setCloudflareAuthToken(null);
+          return false;
         }
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (!cancelled) {
-          setHasActiveSession(Boolean(session));
-          setCheckingSupabaseSession(false);
-        }
-        const sub = supabase.auth.onAuthStateChange((_event, nextSession) => {
-          setHasActiveSession(Boolean(nextSession) || isTestAuthActive());
-        });
-        unsub = () => sub.data.subscription.unsubscribe();
+        const data = (await res.json().catch(() => null)) as { authenticated?: boolean } | null;
+        return Boolean(data?.authenticated);
       })
-      .catch(() => {
-        if (!cancelled) setCheckingSupabaseSession(false);
+      .catch(() => false)
+      .then((authenticated) => {
+        if (!cancelled) {
+          setHasActiveSession(authenticated);
+          setCheckingAuthSession(false);
+        }
       });
 
     return () => {
       cancelled = true;
-      unsub?.();
     };
   }, []);
 
@@ -231,8 +216,8 @@ export default function App() {
     );
   }
 
-  // Show lightweight spinner only when checking an existing Supabase session on a non-public route
-  if (checkingSupabaseSession) {
+  // Show lightweight spinner only while checking the Cloudflare session on a non-public route
+  if (checkingAuthSession) {
     return <ShellLoadingFallback />;
   }
 
@@ -250,7 +235,7 @@ export default function App() {
 
   return (
     <Suspense fallback={<ShellLoadingFallback />}>
-      <SupabaseAuthView
+      <CloudflareAuthView
         onAuthenticated={handleAuthenticated}
         initialMode={parsed.isSignupRoute ? 'signup' : 'login'}
         initialPlan={parsed.requestedPlan}

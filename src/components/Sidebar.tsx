@@ -46,7 +46,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
-const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'downloads', 'privacy'];
+const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'privacy'];
 
 const REPORT_ICONS: Record<ReportTypeId, React.ComponentType<{ className?: string }>> = {
   caja: Wallet,

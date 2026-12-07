@@ -1,10 +1,9 @@
 /**
- * Orquestador de transcripción en la nube.
+ * Orquestador de transcripción en la nube (Groq).
  *
- * Toma el audio completo de la consulta, lo recorta, lo parte en bloques y lo
- * envía a Groq. A diferencia del motor local (que transcribe fragmentos de VAD
- * de 24 s), acá Whisper recibe hasta 10 minutos seguidos de contexto, lo que
- * mejora la puntuación y la coherencia del texto clínico.
+ * Toma el audio completo de la consulta, lo recorta, lo parte en bloques de
+ * hasta 10 minutos y lo envía a Groq para maximizar la puntuación y la
+ * coherencia del texto clínico odontológico.
  */
 
 import { GroqModelId } from './groqConfig';
@@ -74,7 +73,7 @@ export class CloudTranscriptionCancelledError extends Error {
 
 /**
  * El audio no llega al mínimo para transcribir en la nube. No es un fallo del
- * servicio: se avisa al usuario y no se gasta cupo ni se carga el motor local.
+ * servicio: se avisa al usuario y no se consume cupo en Groq.
  */
 export class CloudAudioTooShortError extends Error {
   constructor(message: string) {
@@ -121,8 +120,7 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * Transcribe el audio completo con Groq.
- * Lanza GroqApiError si Groq rechaza la solicitud, para que el llamador decida
- * si cae al motor local.
+ * Lanza GroqApiError si Groq rechaza la solicitud.
  */
 export async function transcribeInCloud(
   params: CloudTranscriptionParams

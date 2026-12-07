@@ -7,6 +7,9 @@ import {
 } from '../types';
 
 export const FREE_TRIAL_DAYS = 7;
+export const FOUNDING_PROMO_MAX_SLOTS = 5;
+export const FOUNDING_PROMO_FREE_DAYS = 30;
+export const FOUNDING_PROMO_DAILY_RECORDING_SEC = 3600;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 export const EXPIRATION_WARNING_DAYS = 5;
 export const EXPIRATION_CRITICAL_DAYS = 1;
@@ -63,17 +66,17 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
   {
     id: 'base',
     name: 'Plan Profesional',
-    tagline: 'Todo lo necesario para ordenar tu consultorio y dictar tus historias clínicas sin escribir de más.',
+    tagline: 'Todo lo necesario para ordenar tu consultorio y dictar tus historias clínicas con Groq sin escribir de más.',
     monthlyUsd: 40,
     highlighted: true,
     available: true,
     availabilityLabel: 'Disponible ahora · 7 días gratis',
     cloudAudioStorage: false,
-    cloudAudioProcessing: false,
+    cloudAudioProcessing: true,
     features: [
       'Historias clínicas completas, odontograma y control de encías para todos tus pacientes',
-      'Hablás al micrófono al terminar la consulta y el sistema escribe la evolución por vos',
-      'Tus grabaciones quedan privadas dentro de la computadora o celular donde las grabaste',
+      'Hablás al micrófono al terminar la consulta y Groq transcribe la evolución por vos al instante',
+      'Tus audios no quedan archivados en la nube: solo se guardan las historias clínicas en Cloudflare D1',
       'Agenda ordenada con avisos por WhatsApp, presupuestos y caja en pesos o dólares',
       'Compartí una ficha clínica por WhatsApp con otro colega sin mostrar tus presupuestos ni tu caja',
       'Subí radiografías, fotos y generá reportes listos para imprimir o guardar',
@@ -82,23 +85,23 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
   {
     id: 'extra',
     name: 'Plan Extra',
-    tagline: 'Pensado para quienes atienden desde varios equipos y quieren guardar sus grabaciones en la nube.',
+    tagline: 'Pensado para quienes atienden desde varios equipos y quieren guardar sus grabaciones en Cloudflare R2.',
     monthlyUsd: 59,
     available: true,
-    availabilityLabel: 'Con respaldo de grabaciones en la nube',
+    availabilityLabel: 'Con respaldo de grabaciones en R2',
     cloudAudioStorage: true,
-    cloudAudioProcessing: false,
+    cloudAudioProcessing: true,
     features: [
       'Todo lo incluido en el Plan Profesional',
       'Grabá y transcribí consultas completas (incluso de 1 hora o más) y guardá el audio en la nube',
       'Volvé a escuchar o descargá cualquier grabación desde otra computadora, tablet o celular',
-      'Uso razonable amplio por consultorio: hasta 1.800 horas (~20 GB comprimidos) de audio guardado en la nube',
+      'Uso razonable amplio por consultorio: hasta 1.800 horas (~20 GB comprimidos) de audio guardado en Cloudflare R2',
     ],
   },
   {
     id: 'mega',
     name: 'Mega Plan',
-    tagline: 'Transcripción de grabaciones desde servidores rápidos para cualquier celular, en preparación.',
+    tagline: 'Capacidad ampliada multi-sillón y procesamiento prioritario para clínicas de alto volumen, en preparación.',
     monthlyUsd: 89,
     available: false,
     availabilityLabel: 'No disponible por el momento',
@@ -106,8 +109,8 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     cloudAudioProcessing: true,
     features: [
       'Todo lo incluido en el Plan Extra',
-      'Pasaje de voz a texto en servidores externos sin exigir potencia en tu celular',
-      'Pensado para clínicas con gran volumen diario de consultas',
+      'Mayor concurrencia multi-profesional para clínicas con gran volumen diario de consultas',
+      'Soporte prioritario y reportes consolidados por profesional',
     ],
   },
 ];
@@ -184,6 +187,9 @@ export interface SubscriptionEvaluation {
   tierLabel: string;
   billingCycle: SubscriptionBillingCycle;
   isTrial: boolean;
+  isFoundingPromo: boolean;
+  foundingSlot: number | null;
+  dailyRecordingLimitSec: number | null;
   isIndefinite: boolean;
   isExpired: boolean;
   expiresAt: number;
@@ -206,6 +212,9 @@ export function evaluateSubscriptionStatus(
       tierLabel: getTierDisplayLabel('trial'),
       billingCycle: 'monthly',
       isTrial: true,
+      isFoundingPromo: false,
+      foundingSlot: null,
+      dailyRecordingLimitSec: null,
       isIndefinite: false,
       isExpired: false,
       expiresAt: fallbackEnd,
@@ -219,8 +228,23 @@ export function evaluateSubscriptionStatus(
   }
 
   const tier = sub.planTier;
-  const tierLabel = getTierDisplayLabel(tier);
   const isTrial = tier === 'trial';
+  const isFoundingPromo = Boolean(sub.isFoundingPromo || (sub.foundingSlot && sub.foundingSlot > 0));
+  const foundingSlot = typeof sub.foundingSlot === 'number' && sub.foundingSlot > 0 ? sub.foundingSlot : null;
+  const dailyRecordingLimitSec =
+    typeof sub.dailyRecordingLimitSec === 'number' && sub.dailyRecordingLimitSec > 0
+      ? sub.dailyRecordingLimitSec
+      : isFoundingPromo && isTrial
+      ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+      : null;
+
+  const tierLabel =
+    isTrial && isFoundingPromo
+      ? foundingSlot
+        ? `Mes gratis Fundador #${foundingSlot}/5`
+        : 'Mes gratis promocional (1 h/día)'
+      : getTierDisplayLabel(tier);
+
   const isIndefinite = Boolean(
     sub.isIndefinite || (!isTrial && sub.status === 'active' && sub.currentPeriodEnd == null)
   );
@@ -231,6 +255,9 @@ export function evaluateSubscriptionStatus(
       tierLabel,
       billingCycle: sub.billingCycle,
       isTrial: false,
+      isFoundingPromo,
+      foundingSlot,
+      dailyRecordingLimitSec,
       isIndefinite: true,
       isExpired: false,
       expiresAt: Number.MAX_SAFE_INTEGER,
@@ -261,7 +288,11 @@ export function evaluateSubscriptionStatus(
     alertLevel = 'warning';
   }
 
-  const targetPlanForCopy = isTrial ? 'tu prueba gratuita de 7 días' : `tu ${tierLabel}`;
+  const targetPlanForCopy = isTrial
+    ? isFoundingPromo
+      ? 'tu mes gratis promocional'
+      : 'tu prueba gratuita de 7 días'
+    : `tu ${tierLabel}`;
   const formattedDate = new Intl.DateTimeFormat('es-UY', {
     day: '2-digit',
     month: 'short',
@@ -273,7 +304,9 @@ export function evaluateSubscriptionStatus(
 
   if (alertLevel === 'expired') {
     headline = isTrial
-      ? 'Finalizó tu prueba gratuita de 7 días'
+      ? isFoundingPromo
+        ? 'Finalizó tu mes gratis promocional'
+        : 'Finalizó tu prueba gratuita de 7 días'
       : `Venció la vigencia de ${tierLabel}`;
     description =
       'Tus historias clínicas, odontogramas y pacientes siguen guardados de forma segura. Informá tu transferencia en USD para renovar o activar el plan.';
@@ -282,14 +315,18 @@ export function evaluateSubscriptionStatus(
       hoursRemaining <= 24
         ? `Atención: ${targetPlanForCopy} vence en ${hoursRemaining} h (${formattedDate})`
         : `Atención: ${targetPlanForCopy} vence mañana (${formattedDate})`;
-    description =
-      'Realizá e informá tu transferencia bancaria en USD para evitar interrupciones en la agenda y el registro clínico.';
+    description = isFoundingPromo && isTrial
+      ? 'Tenés hasta 1 hora/día de grabación y transcripción. Informá tu transferencia bancaria en USD para continuar sin tope diario al finalizar el mes gratis.'
+      : 'Realizá e informá tu transferencia bancaria en USD para evitar interrupciones en la agenda y el registro clínico.';
   } else if (alertLevel === 'warning') {
     headline = `Aviso de vencimiento: quedan ${daysRemaining} ${daysRemaining === 1 ? 'día' : 'días'} en ${targetPlanForCopy}`;
     description = `Vigencia hasta el ${formattedDate}. Podés renovar por transferencia en USD con descuento trimestral (-15%) o anual (-25%).`;
   } else {
     headline = `${tierLabel} activo · ${daysRemaining} ${daysRemaining === 1 ? 'día restante' : 'días restantes'}`;
-    description = `Vigencia actual hasta el ${formattedDate} (${getCycleDisplayLabel(sub.billingCycle)}).`;
+    description =
+      isTrial && isFoundingPromo
+        ? `Mes gratis hasta el ${formattedDate} con tope de 1 hora diaria de grabación (${FOUNDING_PROMO_DAILY_RECORDING_SEC / 60} min/día).`
+        : `Vigencia actual hasta el ${formattedDate} (${getCycleDisplayLabel(sub.billingCycle)}).`;
   }
 
   return {
@@ -297,6 +334,9 @@ export function evaluateSubscriptionStatus(
     tierLabel,
     billingCycle: sub.billingCycle,
     isTrial,
+    isFoundingPromo,
+    foundingSlot,
+    dailyRecordingLimitSec,
     isIndefinite: false,
     isExpired,
     expiresAt,

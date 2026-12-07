@@ -165,7 +165,7 @@ describe('groqAudio', () => {
     expect(totalSamples).toBe(audio.length);
   });
 
-  it('usa bloques de 2 minutos que entran en el límite del proxy de Vercel', async () => {
+  it('usa bloques de 2 minutos que entran en el límite del proxy de Cloudflare', async () => {
     const audio = makeTone(300); // 5 minutos
     const chunks = splitAudioForUpload(audio, GROQ_SAMPLE_RATE, GROQ_PROXY_MAX_CHUNK_SECONDS);
 
@@ -374,7 +374,7 @@ describe('groqConfig', () => {
 
   it('normaliza configuraciones parciales o inválidas', () => {
     expect(normalizeGroqConfig(null)).toMatchObject({
-      enabled: false,
+      enabled: true,
       model: 'whisper-large-v3-turbo',
       consentAccepted: false,
     });

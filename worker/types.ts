@@ -1,0 +1,74 @@
+export interface D1Meta {
+  changes?: number;
+  duration?: number;
+  last_row_id?: number;
+  rows_read?: number;
+  rows_written?: number;
+}
+
+export interface D1Result<T = Record<string, unknown>> {
+  results: T[];
+  success: boolean;
+  meta: D1Meta;
+}
+
+export interface D1ExecResult {
+  count: number;
+  duration: number;
+}
+
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = Record<string, unknown>>(colName?: string): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+  run<T = Record<string, unknown>>(): Promise<D1Result<T>>;
+}
+
+export interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+  batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  exec(query: string): Promise<D1ExecResult>;
+}
+
+export interface R2ObjectBody {
+  arrayBuffer(): Promise<ArrayBuffer>;
+  httpMetadata?: {
+    contentType?: string;
+  };
+}
+
+export interface R2Bucket {
+  get(key: string): Promise<R2ObjectBody | null>;
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array | string,
+    options?: { httpMetadata?: { contentType?: string } }
+  ): Promise<unknown>;
+  delete(key: string): Promise<void>;
+}
+
+export interface AssetsFetcher {
+  fetch(request: Request): Promise<Response>;
+}
+
+export interface WorkerEnv {
+  DB: D1Database;
+  ASSETS?: AssetsFetcher;
+  FILES_BUCKET?: R2Bucket;
+  GROQ_API_KEY?: string;
+  GROQ_PROXY_REQUIRE_AUTH?: string;
+  AUTH_SECRET?: string;
+  SITE_URL?: string;
+}
+
+export interface AuthenticatedContext {
+  userId: string;
+  email: string;
+  username: string | null;
+  fullName: string;
+  workspaceId: string;
+  workspaceName: string;
+  role: string;
+  authMethod: 'bearer' | 'cookie';
+  token: string;
+}

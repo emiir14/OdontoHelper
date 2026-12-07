@@ -1,20 +1,20 @@
 # OdontoHelper Uruguay
 
-> Software odontológico integral pensado para clínicas y consultorios odontológicos en Uruguay: historia clínica digital, odontograma FDI, periodontograma, agenda con WhatsApp y calendarios, presupuestos, caja diaria en pesos uruguayos ($ UYU) y dólares (USD), laboratorio y dictado clínico por voz 100% local en el dispositivo.
+> Software odontológico integral multi-consultorio desplegado 100% en Cloudflare Workers y Cloudflare D1: historia clínica digital, odontograma FDI, periodontograma, agenda con WhatsApp y calendarios, presupuestos, caja diaria en pesos uruguayos ($ UYU) y dólares (USD), laboratorio y dictado clínico por voz en la nube con Groq.
 
 ## Páginas públicas principales
 
-- [Inicio](https://odontohelper.com.uy/): Presentación general, prueba gratis de 7 días sin tarjeta y resumen del flujo clínico.
-- [Funciones clínicas](https://odontohelper.com.uy/funciones): Odontograma FDI interactivo, periodontograma, fichas compartidas de un clic para especialistas, caja diaria en $ UYU / USD y seguimiento de laboratorio.
-- [Dictado por voz odontológico](https://odontohelper.com.uy/dictado-por-voz): Captura de voz local en el dispositivo con Whisper (navegador, Windows .exe con Vulkan/CPU y Android .apk), reconocimiento de piezas FDI y agendamiento rápido de próximo control.
-- [Planes y precios en Uruguay](https://odontohelper.com.uy/planes): Prueba gratuita de 7 días; Plan Profesional a USD 40/mes (15% OFF trimestral, 25% OFF anual); Plan Extra a USD 59/mes; pago por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex y OCA Blue).
-- [Preguntas frecuentes](https://odontohelper.com.uy/preguntas-frecuentes): Privacidad del audio, funcionamiento offline, monedas ($ UYU y USD), resguardo de datos y derivación segura a colegas.
+- [Inicio](/): Presentación general, prueba gratis de 7 días sin tarjeta y resumen del flujo clínico.
+- [Funciones clínicas](/funciones): Odontograma FDI interactivo, periodontograma, fichas compartidas de un clic para especialistas, caja diaria en $ UYU / USD y seguimiento de laboratorio.
+- [Dictado por voz odontológico](/dictado-por-voz): Captura de voz en navegador con transcripción rápida vía Groq (`whisper-large-v3-turbo`), reconocimiento de piezas FDI y agendamiento rápido de próximo control.
+- [Planes y precios en Uruguay](/planes): Prueba gratuita de 7 días; Plan Profesional a USD 40/mes (15% OFF trimestral, 25% OFF anual); Plan Extra a USD 59/mes con respaldo de audio en Cloudflare R2; pago por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex y OCA Blue).
+- [Preguntas frecuentes](/preguntas-frecuentes): Privacidad del audio y datos clínicos, monedas ($ UYU y USD), resguardo en Cloudflare D1 y derivación segura a colegas.
 
-## Privacidad y cookies
+## Privacidad y arquitectura en Cloudflare
 
-- En el Plan Profesional y la prueba de 7 días, el audio de las consultas y la transcripción con Whisper se procesan localmente en el dispositivo sin subir grabaciones a servidores externos.
-- Las historias clínicas, odontogramas y agenda se almacenan en Supabase con aislamiento por consultorio (Row-Level Security).
-- La aplicación web no utiliza cookies de seguimiento ni publicidad de terceros.
+- Las historias clínicas, odontogramas, agenda, pacientes y glosario se almacenan en Cloudflare D1 con aislamiento estricto por consultorio (`workspace_id`).
+- El dictado por voz captura el audio temporalmente en memoria RAM del navegador y lo envía de forma segura a través del Worker a Groq solo para transcribirlo a texto.
+- La aplicación web usa cookies `HttpOnly` de sesión exclusivamente para autenticación y no incluye rastreadores ni publicidad de terceros.
 
 ## Rutas privadas (no indexables)
 

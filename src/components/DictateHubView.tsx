@@ -1,9 +1,7 @@
 import React from 'react';
-import { Mic, Shield, Download } from 'lucide-react';
-import { shouldShowDownloadsTab } from '../core/runtime/platform';
+import { Mic, Shield } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { DetailView } from './DetailView';
-import { DownloadsView } from './DownloadsView';
 import { HomeView } from './HomeView';
 import { PrivacyView } from './PrivacyView';
 import { RecordingView } from './RecordingView';
@@ -11,11 +9,20 @@ import { RecordingView } from './RecordingView';
 import { segmentedTabClass, segmentedTrackClass } from './ui/uiClasses';
 
 export const DictateHubView: React.FC = () => {
-  const { currentView, setView } = useAppStore();
-  const showDownloads = shouldShowDownloadsTab();
+  const { currentView, setView, recordingQuota } = useAppStore();
 
-  const showSubTabs =
-    currentView === 'home' || currentView === 'privacy' || currentView === 'downloads';
+  const showSubTabs = currentView === 'home' || currentView === 'privacy';
+  const hasDailyLimit = Boolean(
+    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
+  );
+  const limitMin =
+    recordingQuota?.dailyLimitSec != null
+      ? Math.round(recordingQuota.dailyLimitSec / 60)
+      : 60;
+  const remainingMin =
+    recordingQuota?.remainingSecondsToday != null
+      ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
+      : limitMin;
 
   return (
     <div className="flex flex-col h-full">
@@ -40,21 +47,14 @@ export const DictateHubView: React.FC = () => {
                 <Shield className="w-3.5 h-3.5" />
                 <span>Privacidad</span>
               </button>
-
-              {showDownloads && (
-                <button
-                  type="button"
-                  onClick={() => setView('downloads')}
-                  className={`inline-flex items-center gap-1.5 ${segmentedTabClass(currentView === 'downloads')}`}
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Descargas nativas</span>
-                </button>
-              )}
             </div>
 
-            <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline">
-              Transcripción local o en la nube según tu configuración
+            <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline font-mono tabular-nums">
+              {hasDailyLimit
+                ? recordingQuota?.blocked
+                  ? `Cupo diario agotado (${limitMin} min/día)`
+                  : `Groq · Restan ${remainingMin} / ${limitMin} min hoy`
+                : 'Transcripción por voz en la nube con Groq'}
             </span>
           </div>
         </div>
@@ -65,7 +65,6 @@ export const DictateHubView: React.FC = () => {
         {currentView === 'recording' && <RecordingView />}
         {currentView === 'detail' && <DetailView />}
         {currentView === 'privacy' && <PrivacyView />}
-        {currentView === 'downloads' && (showDownloads ? <DownloadsView /> : <HomeView />)}
       </div>
     </div>
   );

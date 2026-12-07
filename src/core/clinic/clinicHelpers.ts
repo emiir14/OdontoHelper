@@ -203,6 +203,110 @@ export interface CurrencyBalance {
   balance: number; // positive means patient owes money
 }
 
+export const DEFAULT_USD_EXCHANGE_RATE = 42;
+export const DEFAULT_REFERRAL_COMMISSION_PCT = 10;
+export const DEFAULT_REFERRAL_COMMISSION_CAP_USD = 100;
+
+const FALLBACK_UNITS_PER_USD: Record<CurrencyCode, number> = {
+  USD: 1,
+  UYU: 42,
+  ARS: 1050,
+  BRL: 5.8,
+  CLP: 960,
+  COP: 4300,
+  MXN: 20,
+  PEN: 3.75,
+  PYG: 7800,
+  BOB: 6.9,
+  CRC: 510,
+  DOP: 60,
+  GTQ: 7.7,
+  PAB: 1,
+  VES: 48,
+};
+
+function round2(n: number): number {
+  return Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+}
+
+export function resolveUsdExchangeRate(
+  currency: CurrencyCode | string = DEFAULT_CURRENCY,
+  configuredUsdRate?: number | null,
+  workspaceCurrency?: CurrencyCode
+): number {
+  const code = (String(currency || DEFAULT_CURRENCY).toUpperCase() as CurrencyCode);
+  if (code === 'USD' || code === 'PAB') return 1;
+  const validConfigured =
+    typeof configuredUsdRate === 'number' && Number.isFinite(configuredUsdRate) && configuredUsdRate > 0
+      ? configuredUsdRate
+      : null;
+  if (validConfigured && ((workspaceCurrency && code === workspaceCurrency) || code === 'UYU')) {
+    return validConfigured;
+  }
+  return FALLBACK_UNITS_PER_USD[code] || validConfigured || DEFAULT_USD_EXCHANGE_RATE;
+}
+
+export function convertAmountToUsd(
+  amount: number,
+  currency: CurrencyCode | string = DEFAULT_CURRENCY,
+  configuredUsdRate?: number | null,
+  workspaceCurrency?: CurrencyCode
+): { usdAmount: number; exchangeRateUsed: number } {
+  const safeAmount = Math.max(0, Number(amount) || 0);
+  const exchangeRateUsed = resolveUsdExchangeRate(currency, configuredUsdRate, workspaceCurrency);
+  return {
+    usdAmount: round2(safeAmount / exchangeRateUsed),
+    exchangeRateUsed,
+  };
+}
+
+export function calculateDelegationCommissionUsd(params: {
+  amount: number;
+  currency?: CurrencyCode | string;
+  configuredUsdRate?: number | null;
+  workspaceCurrency?: CurrencyCode;
+  commissionPct?: number;
+  commissionCapUsd?: number;
+  alreadyEarnedUsd?: number;
+}): {
+  usdAmount: number;
+  exchangeRateUsed: number;
+  rawCommissionUsd: number;
+  commissionUsd: number;
+  nextEarnedUsd: number;
+  remainingCapUsd: number;
+} {
+  const pct =
+    typeof params.commissionPct === 'number' && params.commissionPct > 0
+      ? params.commissionPct
+      : DEFAULT_REFERRAL_COMMISSION_PCT;
+  const capUsd =
+    typeof params.commissionCapUsd === 'number' && params.commissionCapUsd > 0
+      ? params.commissionCapUsd
+      : DEFAULT_REFERRAL_COMMISSION_CAP_USD;
+  const alreadyEarned = Math.max(0, Number(params.alreadyEarnedUsd) || 0);
+  const { usdAmount, exchangeRateUsed } = convertAmountToUsd(
+    params.amount,
+    params.currency || DEFAULT_CURRENCY,
+    params.configuredUsdRate,
+    params.workspaceCurrency
+  );
+  const rawCommissionUsd = round2(usdAmount * (pct / 100));
+  const remainingBefore = Math.max(0, round2(capUsd - alreadyEarned));
+  const commissionUsd = Math.min(rawCommissionUsd, remainingBefore);
+  const nextEarnedUsd = round2(alreadyEarned + commissionUsd);
+  const remainingCapUsd = Math.max(0, round2(capUsd - nextEarnedUsd));
+
+  return {
+    usdAmount,
+    exchangeRateUsed,
+    rawCommissionUsd,
+    commissionUsd,
+    nextEarnedUsd,
+    remainingCapUsd,
+  };
+}
+
 export function calculateSingleCurrencyBalance(
   patientId: string,
   transactions: FinancialTransaction[]

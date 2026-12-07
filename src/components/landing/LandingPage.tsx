@@ -93,7 +93,7 @@ const CLINICAL_CAPABILITIES = [
   {
     icon: Mic,
     title: 'Dictado clínico por voz',
-    desc: 'Hablás al terminar de atender y la evolución queda redactada en la ficha. En el Plan Profesional los audios nunca salen de tu dispositivo.',
+    desc: 'Hablás al terminar de atender y la evolución queda redactada en segundos mediante transcripción en la nube con Groq previa aceptación del consentimiento.',
   },
   {
     icon: Calendar,
@@ -375,7 +375,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Check className="w-4 h-4 text-teal-600 shrink-0" />
-                    <span>Dictado por voz privado directo en tu computadora o celular</span>
+                    <span>Dictado clínico por voz en segundos desde computadora o celular</span>
                   </li>
                 </ul>
 
@@ -681,7 +681,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-4xl">
-              Cláusula de uso razonable (Plan Extra): admite grabaciones completas de consultas de 1 hora o más (transcripción íntegra en tu computadora o celular) con hasta 1.800 horas (~20 GB en formato liviano) de audio guardado en la nube por consultorio. Las historias clínicas escritas quedan guardadas siempre sin límite de tiempo.
+              Cláusula de uso razonable (Plan Extra): pensado para grabaciones extensas y respaldo organizado en la nube sobre infraestructura Cloudflare. Las historias clínicas escritas, odontogramas y evoluciones quedan guardadas siempre sin límite de tiempo.
             </p>
           </div>
         </section>
