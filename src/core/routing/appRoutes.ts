@@ -401,9 +401,11 @@ function sanitizeCycleParam(raw: string | null): SubscriptionBillingCycle | null
   if (!raw) return null;
   const val = raw.trim().toLowerCase();
   if (val === 'monthly' || val === 'quarterly' || val === 'annual') return val;
-  if (val === 'mensual') return 'monthly';
-  if (val === 'trimestral') return 'quarterly';
-  if (val === 'anual') return 'annual';
+  if (val === 'mensual' || val === 'mes' || val === '1mes') return 'monthly';
+  if (val === 'trimestral' || val === 'cuatrimestral' || val === '4meses' || val === '4_meses') {
+    return 'quarterly';
+  }
+  if (val === 'anual' || val === '12meses' || val === '12_meses') return 'annual';
   return null;
 }
 

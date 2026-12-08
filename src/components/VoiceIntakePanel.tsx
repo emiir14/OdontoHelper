@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Mic, FileAudio, Sparkles, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { revealExpandedSection } from '../core/utils/scrollReveal';
 import { transcriptRepo, useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
@@ -20,8 +21,12 @@ export const VoiceIntakePanel: React.FC<VoiceIntakePanelProps> = ({
     sessions,
     startIntakeRecording,
     voiceIntakeDraft,
+    recordingQuota,
     showToast,
   } = useAppStore();
+
+  const recordingBlocked = Boolean(recordingQuota?.blocked);
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
 
   const [selectedSessionId, setSelectedSessionId] = useState('');
   const [showManualText, setShowManualText] = useState(false);
@@ -72,10 +77,16 @@ export const VoiceIntakePanel: React.FC<VoiceIntakePanelProps> = ({
           <Button
             variant="primary"
             size="md"
+            disabled={recordingBlocked}
+            title={
+              recordingBlocked
+                ? quotaCopy.detail
+                : 'Grabar datos clínicos por voz'
+            }
             icon={<Mic className="w-4 h-4" />}
             onClick={() => startIntakeRecording(target)}
           >
-            Grabar datos por voz
+            {recordingBlocked ? quotaCopy.shortBadge : 'Grabar datos por voz'}
           </Button>
 
           <Button

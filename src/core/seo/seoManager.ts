@@ -17,17 +17,17 @@ export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> =
   {
     question: '¿Cuánto cuesta el sistema después de los 7 días y cómo se paga en Uruguay?',
     answer:
-      'El Plan Profesional cuesta $40 USD por mes, con descuento trimestral del 15% ($34 USD/mes) o anual del 25% ($30 USD/mes). Todos los abonos se pagan exclusivamente en dólares (USD) mediante transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue) informando el comprobante dentro del sistema o por WhatsApp.',
+      'El Plan Profesional (50 horas de grabación por mes) cuesta USD 20/mes contratando 12 meses (USD 240 total), USD 25/mes contratando 4 meses (USD 100 total) o USD 30 mes a mes. Todos los abonos se pagan exclusivamente en dólares (USD) por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue).',
   },
   {
-    question: '¿Cómo funciona la privacidad de mis grabaciones e historias clínicas en la nube?',
+    question: '¿Cómo funciona la privacidad de mis grabaciones e historias clínicas?',
     answer:
-      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, el audio se procesa en memoria y se envía de forma segura a Groq únicamente para convertir voz en texto, sin almacenar grabaciones de audio en servidores externos salvo que contrates el Plan Extra (USD 59/mes) con respaldo R2.',
+      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, los audios no quedan grabados en local ni archivados en servidores: se procesan temporalmente en sesión para convertir voz en texto con Groq y guardar únicamente la evolución clínica.',
   },
   {
-    question: '¿Puedo grabar y transcribir una consulta entera de una hora en el Plan Extra?',
+    question: '¿Cuál es la diferencia entre el Plan Profesional y el Plan Extra?',
     answer:
-      'Sí. Podés grabar consultas completas de 1 hora o más y el sistema transcribe la totalidad de la consulta con Groq. En el Plan Extra el respaldo en la nube comprime el audio de forma liviana y cuenta con una cláusula de uso razonable por consultorio de hasta 20 GB activos (más de 1.800 horas de grabación). Tus historias clínicas escritas y evoluciones quedan guardadas siempre sin límite.',
+      'La diferencia principal es la cantidad de horas de grabación y dictado permitidas al mes: el Plan Profesional incluye 50 horas mensuales y el Plan Extra amplía el cupo a 75 horas mensuales (+25 h/mes), sumando además puesta a punto prioritaria por WhatsApp de tu arancel de tratamientos y glosario clínico y soporte directo el mismo día.',
   },
   {
     question: '¿Puedo trabajar en Pesos Uruguayos ($ UYU) y en Dólares (USD) con mis pacientes?',
@@ -86,9 +86,9 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
     ogType: 'website',
   },
   planes: {
-    title: 'Planes OdontoHelper Uruguay · Desde $40 USD/mes',
+    title: 'Planes OdontoHelper Uruguay · Desde USD 20/mes',
     description:
-      'Plan Profesional a $40 USD/mes con 15% OFF trimestral y 25% anual. Transferencia bancaria en Uruguay (BROU, Itaú, Prex). 7 días gratis.',
+      'Plan Profesional 50 h/mes: USD 20/mes (12 meses), USD 25/mes (4 meses) o USD 30 mes a mes. Plan Extra 75 h/mes. 7 días gratis.',
     canonicalPath: '/planes',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'product',

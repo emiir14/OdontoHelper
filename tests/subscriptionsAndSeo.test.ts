@@ -8,6 +8,8 @@ import {
   buildWorkspaceTransferCode,
   calculatePlanPricing,
   evaluateSubscriptionStatus,
+  getMonthlyRecordingLimitSecForPlan,
+  getRecordingQuotaStatusCopy,
 } from '../src/core/clinic/subscriptionPlans';
 import { isPublicMarketingPath, parseAppLocation } from '../src/core/routing/appRoutes';
 import {
@@ -19,30 +21,41 @@ import {
 import { WorkspaceSubscription } from '../src/core/types';
 
 describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
-  it('calculates $40 USD base pricing with quarterly (-15%) and annual (-25%) discounts', () => {
+  it('calculates USD 30/25/20 base pricing and proportional 4-month (-17%) / 12-month (-33%) discounts', () => {
     const monthly = calculatePlanPricing('base', 'monthly');
-    expect(monthly.totalUsd).toBe(40);
-    expect(monthly.effectiveMonthlyUsd).toBe(40);
+    expect(monthly.totalUsd).toBe(30);
+    expect(monthly.effectiveMonthlyUsd).toBe(30);
     expect(monthly.savingsUsd).toBe(0);
 
     const quarterly = calculatePlanPricing('base', 'quarterly');
-    expect(quarterly.months).toBe(3);
-    expect(quarterly.discountPct).toBe(15);
-    expect(quarterly.totalUsd).toBe(102);
-    expect(quarterly.effectiveMonthlyUsd).toBe(34);
-    expect(quarterly.savingsUsd).toBe(18);
+    expect(quarterly.months).toBe(4);
+    expect(quarterly.discountPct).toBe(17);
+    expect(quarterly.totalUsd).toBe(100);
+    expect(quarterly.effectiveMonthlyUsd).toBe(25);
+    expect(quarterly.savingsUsd).toBe(20);
 
     const annual = calculatePlanPricing('base', 'annual');
     expect(annual.months).toBe(12);
-    expect(annual.discountPct).toBe(25);
-    expect(annual.totalUsd).toBe(360);
-    expect(annual.effectiveMonthlyUsd).toBe(30);
+    expect(annual.discountPct).toBe(33);
+    expect(annual.totalUsd).toBe(240);
+    expect(annual.effectiveMonthlyUsd).toBe(20);
     expect(annual.savingsUsd).toBe(120);
 
     const extraMonthly = calculatePlanPricing('extra', 'monthly');
+    const extraQuarterly = calculatePlanPricing('extra', 'quarterly');
+    const extraAnnual = calculatePlanPricing('extra', 'annual');
     const megaMonthly = calculatePlanPricing('mega', 'monthly');
-    expect(extraMonthly.totalUsd).toBe(59);
-    expect(megaMonthly.totalUsd).toBe(89);
+    expect(extraMonthly.totalUsd).toBe(42);
+    expect(extraQuarterly.effectiveMonthlyUsd).toBe(35);
+    expect(extraQuarterly.totalUsd).toBe(140);
+    expect(extraAnnual.effectiveMonthlyUsd).toBe(28);
+    expect(extraAnnual.totalUsd).toBe(336);
+    expect(megaMonthly.totalUsd).toBe(78);
+
+    expect(getMonthlyRecordingLimitSecForPlan('trial')).toBeNull();
+    expect(getMonthlyRecordingLimitSecForPlan('base')).toBe(50 * 3600);
+    expect(getMonthlyRecordingLimitSecForPlan('extra')).toBe(75 * 3600);
+    expect(getMonthlyRecordingLimitSecForPlan('mega')).toBe(200 * 3600);
   });
 
   it('evaluates expiration warnings across ALL tiers (trial, base, extra, mega)', () => {
@@ -99,16 +112,39 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
       workspaceId: 'ws_abc123xyz',
       planTier: 'base',
       billingCycle: 'annual',
-      amountUsd: 360,
+      amountUsd: 240,
       payerName: 'Dra. Lucía Rodríguez',
       bankName: 'BROU',
       transferReference: 'TRF-9012',
       email: 'lucia@clinica.uy',
     });
     expect(url).toContain('https://wa.me/');
-    expect(decodeURIComponent(url)).toContain('USD 360');
+    expect(decodeURIComponent(url)).toContain('USD 240');
     expect(decodeURIComponent(url)).toContain('TRF-9012');
     expect(decodeURIComponent(url)).toContain(code);
+  });
+
+  it('builds consistent status copy for daily Founding-5 and monthly 50h/75h recording quotas', () => {
+    const monthlyBlocked = getRecordingQuotaStatusCopy({
+      planTier: 'base',
+      dailyLimitSec: null,
+      monthlyLimitSec: 50 * 3600,
+      blocked: true,
+      blockedReason: 'monthly',
+    });
+    expect(monthlyBlocked.shortBadge).toBe('Cupo 50h/mes agotado');
+    expect(monthlyBlocked.headline).toContain('50 horas');
+    expect(monthlyBlocked.detail).toContain('75 h/mes');
+
+    const dailyBlocked = getRecordingQuotaStatusCopy({
+      planTier: 'trial',
+      dailyLimitSec: 3600,
+      monthlyLimitSec: null,
+      blocked: true,
+      blockedReason: 'daily',
+    });
+    expect(dailyBlocked.shortBadge).toBe('Cupo diario 1h agotado');
+    expect(dailyBlocked.headline).toContain('1 hora (60 min)');
   });
 
   it('marks Mega Plan as unavailable while keeping Base and Extra active and USD-only transfer instructions', () => {
@@ -124,6 +160,13 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     const bankDetails = URUGUAY_BANK_TRANSFER_INFO.banks.map((b) => b.detail).join(' ');
     expect(bankDetails).toContain('USD');
     expect(bankDetails).not.toContain('UYU');
+
+    const allPlanSelectionCopy = SUBSCRIPTION_PLANS.map(
+      (p) => `${p.name} ${p.tagline} ${p.availabilityLabel} ${p.features.join(' ')}`
+    )
+      .join(' ')
+      .toLowerCase();
+    expect(allPlanSelectionCopy).not.toMatch(/\bgroq\b|\bcloudflare\b|\bwhisper\b|\br2\b|\bd1\b/);
   });
 
   it('reserves browser audio compression and future cloud R2 backup strictly for advanced tiers (never Base or Trial)', async () => {
@@ -218,7 +261,9 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
     expect(landingSeo.robots).toContain('index');
 
     const pricingSeo = getPublicSeoSpec('planes');
-    expect(pricingSeo.title).toContain('$40 USD');
+    expect(pricingSeo.title).toContain('USD 20/mes');
+    expect(pricingSeo.description).toContain('50 h/mes');
+    expect(pricingSeo.description).toContain('75 h/mes');
     expect(pricingSeo.canonicalPath).toBe('/planes');
 
     for (const spec of Object.values(PUBLIC_SEO_MAP)) {
@@ -232,5 +277,9 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
     }
 
     expect(URUGUAY_LANDING_FAQS.length).toBeGreaterThanOrEqual(5);
+    const faqText = URUGUAY_LANDING_FAQS.map((f) => `${f.question} ${f.answer}`).join(' ');
+    expect(faqText).toContain('50 horas');
+    expect(faqText).toContain('75 horas');
+    expect(faqText).toContain('no quedan grabados en local');
   });
 });

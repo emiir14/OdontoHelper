@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Clock, Landmark, Mic, X } from 'lucide-react';
-import { evaluateSubscriptionStatus } from '../core/clinic/subscriptionPlans';
+import { evaluateSubscriptionStatus, getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 
 export const SubscriptionBanner: React.FC = () => {
@@ -16,7 +16,12 @@ export const SubscriptionBanner: React.FC = () => {
   const hasDailyLimit = Boolean(
     recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
   );
+  const hasMonthlyLimit = Boolean(
+    recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
+  );
   const quotaBlocked = Boolean(recordingQuota?.blocked);
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
+
   const limitMin =
     recordingQuota?.dailyLimitSec != null
       ? Math.round(recordingQuota.dailyLimitSec / 60)
@@ -26,7 +31,7 @@ export const SubscriptionBanner: React.FC = () => {
     recordingQuota?.remainingSecondsToday != null
       ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
       : limitMin;
-  const usedPct =
+  const usedDailyPct =
     recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
       ? Math.min(
           100,
@@ -34,11 +39,34 @@ export const SubscriptionBanner: React.FC = () => {
         )
       : 0;
 
+  const monthlyLimitHours =
+    recordingQuota?.monthlyLimitSec != null
+      ? Math.round(recordingQuota.monthlyLimitSec / 3600)
+      : 0;
+  const usedMonthHours =
+    recordingQuota?.usedSecondsThisMonth != null
+      ? Math.round((recordingQuota.usedSecondsThisMonth / 3600) * 10) / 10
+      : 0;
+  const remainingMonthHours =
+    recordingQuota?.remainingSecondsThisMonth != null
+      ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
+      : monthlyLimitHours;
+  const usedMonthPct =
+    recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
+      ? Math.min(
+          100,
+          Math.round(
+            ((recordingQuota.usedSecondsThisMonth ?? 0) / recordingQuota.monthlyLimitSec) * 100
+          )
+        )
+      : 0;
+
   // Show alert banners on ALL tiers when approaching expiration or expired,
-  // when Founding-5 daily recording cap is reached, or during active trial.
+  // when daily or monthly recording cap is reached (or >=85% monthly), or during active trial.
   const shouldShow =
     evaluation.alertLevel !== 'ok' ||
     quotaBlocked ||
+    (hasMonthlyLimit && usedMonthPct >= 85) ||
     (evaluation.isTrial && !dismissedOkTrial);
 
   if (!shouldShow) return null;
@@ -46,7 +74,7 @@ export const SubscriptionBanner: React.FC = () => {
   const toneClass =
     evaluation.alertLevel === 'expired' || quotaBlocked
       ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
-      : evaluation.alertLevel === 'critical' || evaluation.alertLevel === 'warning'
+      : evaluation.alertLevel === 'critical' || evaluation.alertLevel === 'warning' || (hasMonthlyLimit && usedMonthPct >= 85)
       ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-100'
       : 'bg-teal-50/80 dark:bg-teal-950/35 border-teal-200/80 dark:border-teal-900/60 text-teal-950 dark:text-teal-100';
 
@@ -70,16 +98,12 @@ export const SubscriptionBanner: React.FC = () => {
           <div className="min-w-0 space-y-1 flex-1">
             <div>
               <span className="font-semibold tabular-nums">
-                {quotaBlocked
-                  ? `Tope diario de 1 hora de grabación alcanzado (${usedMin}/${limitMin} min)`
-                  : evaluation.headline}
+                {quotaBlocked ? quotaCopy.headline : evaluation.headline}
               </span>
               <span className="hidden md:inline opacity-80">
                 {' '}
                 ·{' '}
-                {quotaBlocked
-                  ? 'La captura de audio queda bloqueada hasta mañana o al activar un plan pago.'
-                  : evaluation.description}
+                {quotaBlocked ? quotaCopy.detail : evaluation.description}
               </span>
               {hasPendingTransfer && (
                 <span className="block sm:inline sm:ml-2 font-medium underline underline-offset-2">
@@ -93,7 +117,7 @@ export const SubscriptionBanner: React.FC = () => {
                 <span className="inline-flex items-center gap-1 font-semibold">
                   <Mic className="w-3 h-3 shrink-0" />
                   <span>
-                    {quotaBlocked
+                    {quotaBlocked && recordingQuota?.blockedReason !== 'monthly'
                       ? `Cupo diario agotado (${usedMin}/${limitMin} min) · Renueva mañana`
                       : `Grabación diaria: ${usedMin}/${limitMin} min usados · Restan ${remainingMin} min hoy`}
                   </span>
@@ -103,11 +127,36 @@ export const SubscriptionBanner: React.FC = () => {
                     className={`h-full rounded-full transition-all ${
                       quotaBlocked
                         ? 'bg-rose-600'
-                        : usedPct >= 80
+                        : usedDailyPct >= 80
                         ? 'bg-amber-600'
                         : 'bg-teal-600'
                     }`}
-                    style={{ width: `${usedPct}%` }}
+                    style={{ width: `${usedDailyPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {!hasDailyLimit && hasMonthlyLimit && (
+              <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono tabular-nums">
+                <span className="inline-flex items-center gap-1 font-semibold">
+                  <Mic className="w-3 h-3 shrink-0" />
+                  <span>
+                    {quotaBlocked
+                      ? `Cupo mensual agotado (${usedMonthHours}/${monthlyLimitHours} h este mes)`
+                      : `Grabación mensual: ${usedMonthHours}/${monthlyLimitHours} h usadas · Restan ${remainingMonthHours} h`}
+                  </span>
+                </span>
+                <div className="w-28 h-1.5 rounded-full bg-black/10 dark:bg-white/15 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quotaBlocked
+                        ? 'bg-rose-600'
+                        : usedMonthPct >= 85
+                        ? 'bg-amber-600'
+                        : 'bg-teal-600'
+                    }`}
+                    style={{ width: `${usedMonthPct}%` }}
                   />
                 </div>
               </div>

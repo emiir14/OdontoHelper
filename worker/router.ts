@@ -12,6 +12,7 @@ import {
   FOUNDING_PROMO_DAILY_RECORDING_SEC,
   FOUNDING_PROMO_FREE_DAYS,
   FOUNDING_PROMO_MAX_SLOTS,
+  getMonthlyRecordingLimitSecForPlan,
 } from '../src/core/clinic/subscriptionPlans.ts';
 import type {
   CurrencyCode,
@@ -19,6 +20,7 @@ import type {
   PatientShareLink,
   RecordingQuotaStatus,
   ReferralCommission,
+  SubscriptionPlanTier,
 } from '../src/core/types.ts';
 import {
   generateOpaqueToken,
@@ -317,6 +319,39 @@ function getNextUtcMidnightIso(now = Date.now()): string {
   return new Date(next).toISOString();
 }
 
+function getUtcMonthKey(now = Date.now()): string {
+  return new Date(now).toISOString().slice(0, 7);
+}
+
+function getNextUtcMonthStartIso(now = Date.now()): string {
+  const d = new Date(now);
+  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0);
+  return new Date(next).toISOString();
+}
+
+function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
+  if (quota.blockedReason === 'monthly') {
+    const limitHours = Math.round((quota.monthlyLimitSec || 180_000) / 3600);
+    const upgradeHint =
+      quota.planTier === 'base'
+        ? ' Podés ampliar al Plan Extra (75 h/mes) desde Configuración o esperar al próximo mes.'
+        : ' El cupo mensual se renueva el próximo mes.';
+    return {
+      ok: false,
+      code: 'MONTHLY_RECORDING_QUOTA_EXCEEDED',
+      error: `Alcanzaste el tope mensual de ${limitHours} horas de grabación de tu plan actual.${upgradeHint}`,
+      recordingQuota: quota,
+    };
+  }
+  return {
+    ok: false,
+    code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
+    error:
+      'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
+    recordingQuota: quota,
+  };
+}
+
 async function getFoundingPromoStatus(db: D1Database): Promise<FoundingPromoStatus> {
   const row = await db
     .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE founding_slot IS NOT NULL AND id != ?`)
@@ -338,7 +373,8 @@ async function getWorkspaceRecordingQuota(
   now = Date.now()
 ): Promise<RecordingQuotaStatus> {
   const dayKey = getUtcDayKey(now);
-  const [subRes, usageRes] = await db.batch<Record<string, unknown>>([
+  const monthKey = getUtcMonthKey(now);
+  const [subRes, usageDayRes, usageMonthRes] = await db.batch<Record<string, unknown>>([
     db
       .prepare(
         `SELECT plan_tier, is_founding_promo, founding_slot, daily_recording_limit_sec
@@ -354,10 +390,21 @@ async function getWorkspaceRecordingQuota(
          LIMIT 1`
       )
       .bind(workspaceId, dayKey),
+    db
+      .prepare(
+        `SELECT COALESCE(SUM(used_seconds), 0) AS used_month
+         FROM recording_usage_daily
+         WHERE workspace_id = ? AND day_key LIKE ?`
+      )
+      .bind(workspaceId, `${monthKey}-%`),
   ]);
 
   const subRow = subRes.results[0];
-  const usageRow = usageRes.results[0];
+  const usageDayRow = usageDayRes.results[0];
+  const usageMonthRow = usageMonthRes.results[0];
+  const rawTier = String(subRow?.plan_tier || 'trial');
+  const planTier: SubscriptionPlanTier =
+    rawTier === 'base' || rawTier === 'extra' || rawTier === 'mega' ? rawTier : 'trial';
   const isFoundingPromo = Boolean(subRow && Number(subRow.is_founding_promo || 0) !== 0);
   const foundingSlot =
     subRow && subRow.founding_slot !== null && subRow.founding_slot !== undefined
@@ -370,24 +417,45 @@ async function getWorkspaceRecordingQuota(
   const dailyLimitSec =
     rawLimit && rawLimit > 0
       ? rawLimit
-      : isFoundingPromo && String(subRow?.plan_tier || '') === 'trial'
+      : isFoundingPromo && planTier === 'trial'
       ? FOUNDING_PROMO_DAILY_RECORDING_SEC
       : null;
 
-  const usedSecondsToday = Math.max(0, Math.round(Number(usageRow?.used_seconds || 0)));
+  const monthlyLimitSec = getMonthlyRecordingLimitSecForPlan(planTier);
+
+  const usedSecondsToday = Math.max(0, Math.round(Number(usageDayRow?.used_seconds || 0)));
   const remainingSecondsToday =
     dailyLimitSec !== null ? Math.max(0, dailyLimitSec - usedSecondsToday) : null;
+
+  const usedSecondsThisMonth = Math.max(
+    usedSecondsToday,
+    Math.round(Number(usageMonthRow?.used_month || 0))
+  );
+  const remainingSecondsThisMonth =
+    monthlyLimitSec !== null ? Math.max(0, monthlyLimitSec - usedSecondsThisMonth) : null;
+
+  const dailyBlocked = dailyLimitSec !== null && usedSecondsToday >= dailyLimitSec;
+  const monthlyBlocked = monthlyLimitSec !== null && usedSecondsThisMonth >= monthlyLimitSec;
+  const blocked = dailyBlocked || monthlyBlocked;
+  const blockedReason = dailyBlocked ? 'daily' : monthlyBlocked ? 'monthly' : null;
 
   return {
     workspaceId,
     dayKey,
+    monthKey,
+    planTier,
     isFoundingPromo,
     foundingSlot,
     dailyLimitSec,
     usedSecondsToday,
     remainingSecondsToday,
-    blocked: dailyLimitSec !== null && usedSecondsToday >= dailyLimitSec,
+    monthlyLimitSec,
+    usedSecondsThisMonth,
+    remainingSecondsThisMonth,
+    blockedReason,
+    blocked,
     resetsAtIso: getNextUtcMidnightIso(now),
+    resetsMonthAtIso: getNextUtcMonthStartIso(now),
   };
 }
 
@@ -404,15 +472,20 @@ async function consumeWorkspaceRecordingSeconds(
     return { quota: current, acceptedSeconds: 0, limitExceeded: current.blocked };
   }
 
-  if (current.dailyLimitSec !== null && current.usedSecondsToday >= current.dailyLimitSec) {
+  if (current.blocked) {
     return { quota: current, acceptedSeconds: 0, limitExceeded: true };
   }
 
-  const nextUsed =
-    current.dailyLimitSec !== null
-      ? Math.min(current.dailyLimitSec, current.usedSecondsToday + delta)
-      : current.usedSecondsToday + delta;
-  const acceptedSeconds = Math.max(0, nextUsed - current.usedSecondsToday);
+  let acceptedSeconds = delta;
+  if (typeof current.remainingSecondsToday === 'number') {
+    acceptedSeconds = Math.min(acceptedSeconds, current.remainingSecondsToday);
+  }
+  if (typeof current.remainingSecondsThisMonth === 'number') {
+    acceptedSeconds = Math.min(acceptedSeconds, current.remainingSecondsThisMonth);
+  }
+  acceptedSeconds = Math.max(0, acceptedSeconds);
+
+  const nextUsedToday = current.usedSecondsToday + acceptedSeconds;
 
   await db
     .prepare(
@@ -422,7 +495,7 @@ async function consumeWorkspaceRecordingSeconds(
          used_seconds = excluded.used_seconds,
          updated_at = excluded.updated_at`
     )
-    .bind(workspaceId, current.dayKey, nextUsed, now)
+    .bind(workspaceId, current.dayKey, nextUsedToday, now)
     .run();
 
   const updated = await getWorkspaceRecordingQuota(db, workspaceId, now);
@@ -676,22 +749,10 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
   const consumeSeconds =
     typeof consumeSecondsRaw === 'string' ? Math.max(0, Math.round(Number(consumeSecondsRaw) || 0)) : 0;
 
-  if (auth && consumeSeconds > 0) {
+  if (auth) {
     const quotaCheck = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
-    if (
-      quotaCheck.dailyLimitSec !== null &&
-      quotaCheck.usedSecondsToday >= quotaCheck.dailyLimitSec
-    ) {
-      return json(
-        {
-          ok: false,
-          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
-          error:
-            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
-          recordingQuota: quotaCheck,
-        },
-        429
-      );
+    if (quotaCheck.blocked) {
+      return json(buildRecordingQuotaBlockedPayload(quotaCheck), 429);
     }
   }
 
@@ -848,6 +909,13 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   const acceptedIncomingShares = patientShares.filter(
     (s) => s.status === 'accepted' && s.recipientWorkspaceId === wsId && s.ownerWorkspaceId !== wsId
   );
+  const acceptedOutgoingShares = patientShares.filter(
+    (s) =>
+      s.status === 'accepted' &&
+      s.ownerWorkspaceId === wsId &&
+      Boolean(s.recipientWorkspaceId) &&
+      s.recipientWorkspaceId !== wsId
+  );
 
   const ownPatients = ownPatientsRes.results.map(mapPatientRow);
   const ownPatientIds = new Set(ownPatients.map((p) => p.id));
@@ -858,30 +926,53 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   let sharedPeriodontograms: ReturnType<typeof mapPeriodontogramRow>[] = [];
   let sharedFiles: ReturnType<typeof mapPatientFileRow>[] = [];
 
-  if (acceptedIncomingShares.length > 0) {
-    const sharedPatientIds = Array.from(
-      new Set(acceptedIncomingShares.map((s) => s.patientId).filter((id) => !ownPatientIds.has(id)))
-    );
-    if (sharedPatientIds.length > 0) {
-      const placeholders = sharedPatientIds.map(() => '?').join(', ');
-      const [spRes, seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>([
+  const incomingPatientIds = Array.from(
+    new Set(acceptedIncomingShares.map((s) => s.patientId).filter((id) => !ownPatientIds.has(id)))
+  );
+  const bidirectionalSharedPatientIds = Array.from(
+    new Set([...incomingPatientIds, ...acceptedOutgoingShares.map((s) => s.patientId)])
+  );
+
+  if (bidirectionalSharedPatientIds.length > 0) {
+    const clinicalPlaceholders = bidirectionalSharedPatientIds.map(() => '?').join(', ');
+    const queries: ReturnType<D1Database['prepare']>[] = [
+      db
+        .prepare(
+          `SELECT * FROM clinical_evolutions WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`
+        )
+        .bind(...bidirectionalSharedPatientIds),
+      db
+        .prepare(
+          `SELECT * FROM odontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
+        )
+        .bind(...bidirectionalSharedPatientIds),
+      db
+        .prepare(
+          `SELECT * FROM periodontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
+        )
+        .bind(...bidirectionalSharedPatientIds),
+      db
+        .prepare(
+          `SELECT * FROM patient_files WHERE patient_id IN (${clinicalPlaceholders}) ORDER BY created_at DESC`
+        )
+        .bind(...bidirectionalSharedPatientIds),
+    ];
+
+    if (incomingPatientIds.length > 0) {
+      const patientPlaceholders = incomingPatientIds.map(() => '?').join(', ');
+      queries.unshift(
         db
-          .prepare(`SELECT * FROM patients WHERE id IN (${placeholders}) AND deleted_at IS NULL`)
-          .bind(...sharedPatientIds),
-        db
-          .prepare(`SELECT * FROM clinical_evolutions WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`)
-          .bind(...sharedPatientIds),
-        db
-          .prepare(`SELECT * FROM odontograms WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`)
-          .bind(...sharedPatientIds),
-        db
-          .prepare(`SELECT * FROM periodontograms WHERE patient_id IN (${placeholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`)
-          .bind(...sharedPatientIds),
-        db
-          .prepare(`SELECT * FROM patient_files WHERE patient_id IN (${placeholders}) ORDER BY created_at DESC`)
-          .bind(...sharedPatientIds),
-      ]);
+          .prepare(`SELECT * FROM patients WHERE id IN (${patientPlaceholders}) AND deleted_at IS NULL`)
+          .bind(...incomingPatientIds)
+      );
+      const [spRes, seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>(queries);
       sharedPatients = spRes.results.map(mapPatientRow);
+      sharedEvolutions = seRes.results.map(mapEvolutionRow);
+      sharedOdontograms = soRes.results.map(mapOdontogramRow);
+      sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
+      sharedFiles = sfRes.results.map(mapPatientFileRow);
+    } else {
+      const [seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>(queries);
       sharedEvolutions = seRes.results.map(mapEvolutionRow);
       sharedOdontograms = soRes.results.map(mapOdontogramRow);
       sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
@@ -1320,16 +1411,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const seconds = asOptNum(body?.seconds) ?? 0;
     const result = await consumeWorkspaceRecordingSeconds(env.DB, wsId, seconds);
     if (result.limitExceeded && seconds > 0 && result.acceptedSeconds === 0) {
-      return json(
-        {
-          ok: false,
-          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
-          error:
-            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
-          recordingQuota: result.quota,
-        },
-        429
-      );
+      return json(buildRecordingQuotaBlockedPayload(result.quota), 429);
     }
     return json({
       ok: true,
@@ -1927,6 +2009,20 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       const row = await env.DB.prepare(`SELECT * FROM sessions WHERE id = ?`).bind(id).first();
       return json({ ok: true, session: row ? mapSessionRow(row) : null }, 201);
     }
+  }
+
+  if (path === '/api/transcripts' && method === 'GET') {
+    const res = await env.DB
+      .prepare(
+        `SELECT ts.*
+         FROM transcript_segments ts
+         INNER JOIN sessions s ON s.id = ts.session_id
+         WHERE ts.workspace_id = ? AND s.workspace_id = ? AND s.deleted_at IS NULL
+         ORDER BY s.created_at DESC, ts.start_sec ASC`
+      )
+      .bind(wsId, wsId)
+      .all();
+    return json({ ok: true, segments: res.results.map(mapTranscriptSegmentRow) });
   }
 
   const sessionTranscriptsMatch = /^\/api\/sessions\/([^/]+)\/transcripts$/.exec(path);

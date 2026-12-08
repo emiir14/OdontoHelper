@@ -1,5 +1,6 @@
 import React from 'react';
 import { Mic, Shield } from 'lucide-react';
+import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 import { DetailView } from './DetailView';
 import { HomeView } from './HomeView';
@@ -15,6 +16,9 @@ export const DictateHubView: React.FC = () => {
   const hasDailyLimit = Boolean(
     recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
   );
+  const hasMonthlyLimit = Boolean(
+    recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
+  );
   const limitMin =
     recordingQuota?.dailyLimitSec != null
       ? Math.round(recordingQuota.dailyLimitSec / 60)
@@ -23,6 +27,15 @@ export const DictateHubView: React.FC = () => {
     recordingQuota?.remainingSecondsToday != null
       ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
       : limitMin;
+  const limitHours =
+    recordingQuota?.monthlyLimitSec != null
+      ? Math.round(recordingQuota.monthlyLimitSec / 3600)
+      : 0;
+  const remainingHours =
+    recordingQuota?.remainingSecondsThisMonth != null
+      ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
+      : limitHours;
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
 
   return (
     <div className="flex flex-col h-full">
@@ -52,8 +65,12 @@ export const DictateHubView: React.FC = () => {
             <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline font-mono tabular-nums">
               {hasDailyLimit
                 ? recordingQuota?.blocked
-                  ? `Cupo diario agotado (${limitMin} min/día)`
+                  ? quotaCopy.shortBadge
                   : `Groq · Restan ${remainingMin} / ${limitMin} min hoy`
+                : hasMonthlyLimit
+                ? recordingQuota?.blocked
+                  ? quotaCopy.shortBadge
+                  : `Groq · Restan ${remainingHours} / ${limitHours} h este mes`
                 : 'Transcripción por voz en la nube con Groq'}
             </span>
           </div>

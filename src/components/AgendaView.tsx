@@ -28,6 +28,7 @@ import {
   getUpcomingBirthdays,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
+import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { Appointment, AppointmentStatus } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { CalendarSyncModal } from './CalendarSyncModal';
@@ -64,6 +65,7 @@ export const AgendaView: React.FC = () => {
     deleteAppointment,
     captureAppointmentFromTranscript,
     startRecording,
+    recordingQuota,
     openConfirm,
     showToast,
     moduleQuery,
@@ -75,6 +77,9 @@ export const AgendaView: React.FC = () => {
     pushAppointmentToGoogleCalendar,
     removeAppointmentFromGoogleCalendar,
   } = useAppStore();
+
+  const recordingBlocked = Boolean(recordingQuota?.blocked);
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
 
   const today = new Date();
   const todayKey = toLocalIsoDate(today);
@@ -382,16 +387,22 @@ export const AgendaView: React.FC = () => {
 
           <button
             type="button"
+            disabled={recordingBlocked}
             onClick={() =>
               startRecording(appt.patientName, true, {
                 patientId: appt.patientId,
                 intakeTarget: 'consultation',
               })
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/70 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors"
+            title={
+              recordingBlocked
+                ? quotaCopy.detail
+                : 'Dictar evolución del turno'
+            }
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/70 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
           >
             <Mic className="w-3 h-3" />
-            <span>Dictar</span>
+            <span>{recordingBlocked ? quotaCopy.shortBadge : 'Dictar'}</span>
           </button>
 
           {waUrl && (
@@ -578,11 +589,17 @@ export const AgendaView: React.FC = () => {
         </div>
         <button
           type="button"
+          disabled={recordingBlocked}
           onClick={() => startRecording('', true, { intakeTarget: 'consultation' })}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors shrink-0"
+          title={
+            recordingBlocked
+              ? quotaCopy.detail
+              : 'Iniciar dictado inteligente por voz'
+          }
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/50 disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0"
         >
           <Mic className="w-3.5 h-3.5" />
-          <span>Dictar ahora</span>
+          <span>{recordingBlocked ? quotaCopy.shortBadge : 'Dictar ahora'}</span>
         </button>
       </div>
 

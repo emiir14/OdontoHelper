@@ -16,6 +16,7 @@ import {
 import {
   calculateAgeFromBirthDate,
   formatBirthDateDisplay,
+  getShareCommissionSummary,
   resolvePractitionerDisplay,
 } from '../core/clinic/clinicHelpers';
 import {
@@ -684,32 +685,25 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                   {incomingShare && (
                     <div className="space-y-3">
                       {(() => {
-                        const cap = incomingShare.commissionCapUsd ?? 100;
-                        const earned = incomingShare.commissionEarnedUsd ?? 0;
-                        const pct = incomingShare.commissionPct ?? 10;
-                        const remaining = Math.max(0, Math.round((cap - earned) * 100) / 100);
-                        const progressPct = Math.min(
-                          100,
-                          Math.round((earned / Math.max(1, cap)) * 100)
-                        );
+                        const commSummary = getShareCommissionSummary(incomingShare);
                         return (
                           <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/60 space-y-2 text-amber-950 dark:text-amber-100">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="font-semibold">
-                                Retribución al colega derivante ({pct}% hasta tope USD {cap})
+                                Retribución al colega derivante ({commSummary.pct}% hasta tope USD {commSummary.capUsd})
                               </span>
                               <span className="font-mono tabular-nums font-bold">
-                                USD {earned.toFixed(2)} / USD {cap.toFixed(0)}
+                                USD {commSummary.earnedUsd.toFixed(2)} / USD {commSummary.capUsd.toFixed(0)}
                               </span>
                             </div>
                             <div className="h-1.5 w-full rounded-full bg-amber-200/70 dark:bg-amber-900/60 overflow-hidden">
                               <div
                                 className="h-full bg-amber-600 dark:bg-amber-400 rounded-full transition-all"
-                                style={{ width: `${progressPct}%` }}
+                                style={{ width: `${commSummary.progressPct}%` }}
                               />
                             </div>
                             <div className="text-[11px] text-amber-900/90 dark:text-amber-200/90 font-mono tabular-nums">
-                              Quedan USD {remaining.toFixed(2)} disponibles hasta completar el tope de USD {cap.toFixed(0)}.
+                              Quedan USD {commSummary.remainingUsd.toFixed(2)} disponibles hasta completar el tope de USD {commSummary.capUsd.toFixed(0)}.
                             </div>
                           </div>
                         );
@@ -829,17 +823,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                       <div className="divide-y divide-slate-200/70 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                         {patientShareLinks.map((share) => {
                           const isAccepted = share.status === 'accepted';
-                          const shareEarned = share.commissionEarnedUsd ?? 0;
-                          const shareCap = share.commissionCapUsd ?? 100;
-                          const sharePct = share.commissionPct ?? 10;
-                          const shareRemaining = Math.max(
-                            0,
-                            Math.round((shareCap - shareEarned) * 100) / 100
-                          );
-                          const progressPct = Math.min(
-                            100,
-                            Math.round((shareEarned / Math.max(1, shareCap)) * 100)
-                          );
+                          const commSummary = getShareCommissionSummary(share);
                           const shareCommissions = referralCommissions
                             .filter((c) => c.shareId === share.id)
                             .slice(0, 3);
@@ -886,20 +870,20 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                                     Nota: {share.referralNote}
                                   </div>
                                 )}
-                                {(isAccepted || shareEarned > 0) && (
+                                {(isAccepted || commSummary.earnedUsd > 0) && (
                                   <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-1.5">
                                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                       <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                        Retribución {sharePct}%
+                                        Retribución {commSummary.pct}%
                                       </span>
                                       <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-300">
-                                        USD {shareEarned.toFixed(2)} / USD {shareCap.toFixed(0)} acumulados · Quedan USD {shareRemaining.toFixed(2)}
+                                        USD {commSummary.earnedUsd.toFixed(2)} / USD {commSummary.capUsd.toFixed(0)} acumulados · Quedan USD {commSummary.remainingUsd.toFixed(2)}
                                       </span>
                                     </div>
                                     <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
                                       <div
                                         className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all"
-                                        style={{ width: `${progressPct}%` }}
+                                        style={{ width: `${commSummary.progressPct}%` }}
                                       />
                                     </div>
                                     {shareCommissions.length > 0 && (

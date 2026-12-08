@@ -73,7 +73,7 @@ export const GroqSettingsCard: React.FC = () => {
 
   const handleResetCounter = () => {
     resetGroqQuota();
-    showToast('Contador local del cupo reiniciado', 'info');
+    showToast('Indicador visual de cuota reiniciado', 'info');
   };
 
   return (
@@ -331,7 +331,7 @@ export const GroqSettingsCard: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
               <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[280px] leading-relaxed">
                 La clave es compartida por toda la instalación: la barra por hora usa el dato real
-                del servicio en la nube y el total diario es una estimación de este dispositivo,
+                del servicio en la nube y el total diario es una estimación visual de esta sesión,
                 incluyendo el mínimo facturado de 10 s por envío.
               </p>
               <div className="flex items-center gap-1.5">
@@ -339,7 +339,7 @@ export const GroqSettingsCard: React.FC = () => {
                   type="button"
                   onClick={handleResetCounter}
                   className="px-2 py-1 rounded-lg text-[10px] font-medium text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors min-h-[28px]"
-                  title="Reinicia el contador local sin afectar tu cupo real en la nube"
+                  title="Reinicia el indicador visual sin afectar tu cupo real en la nube"
                 >
                   Reiniciar contador
                 </button>
@@ -361,10 +361,10 @@ export const GroqSettingsCard: React.FC = () => {
             <div className="flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <p className="text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed">
-                El audio de la consulta sale de este dispositivo, pasa por una función del servidor de
-                OdontoHelper que no lo almacena y se procesa en servidores del servicio en la nube en
-                Estados Unidos. El proveedor puede retener las entradas hasta 30 días salvo que actives
-                Zero Data Retention en su consola. Es dato sensible de salud: informá al paciente antes de grabar.
+                El audio temporal de la consulta se envía desde la sesión al Worker de OdontoHelper en
+                Cloudflare (que no lo almacena ni lo guarda en local) y se procesa en Groq. El proveedor
+                puede retener las entradas hasta 30 días salvo que actives Zero Data Retention en su consola.
+                Es dato sensible de salud: informá al paciente antes de grabar.
               </p>
             </div>
             <label className="flex items-start gap-2.5 cursor-pointer select-none">

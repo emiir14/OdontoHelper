@@ -22,10 +22,10 @@ export const PrivacyView: React.FC = () => {
             <HardDrive className="w-5 h-5" />
           </div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            1. Audio en memoria bajo tu control
+            1. Audio temporal en sesión (sin guardado en local)
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Las grabaciones se capturan como bloques PCM en la memoria del navegador para reproducirlas o descargarlas en .wav sin almacenar audio crudo en servidores ni en bases locales del navegador.
+            Los audios no quedan grabados en local ni archivados en servidores: solo se mantienen temporalmente en memoria mientras dura la sesión para transcribirlos con Groq o descargarlos en .wav antes de cerrar.
           </p>
         </div>
 
@@ -106,7 +106,7 @@ export const PrivacyView: React.FC = () => {
               4. Cierre y evolución médica
             </h3>
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              Al finalizar la atención, usá el botón <strong>«Copiar todo»</strong> o exportá el texto para pegarlo directamente en el software de gestión o historia clínica digital de tu clínica. Podés conservar el audio local o eliminarlo para liberar espacio.
+              Al finalizar la atención, usá el botón <strong>«Copiar todo»</strong> o guardá la evolución directo en la ficha clínica en Cloudflare D1. Una vez transcrita la consulta, el audio temporal se puede liberar al instante.
             </p>
           </div>
         </div>

@@ -12,7 +12,6 @@ import {
   cfFinancialTxRepo,
   cfLabOrderRepo,
   cfOdontogramRepo,
-  cfPeriodontogramRepo,
   cfProfessionalRepo,
   cfProviderRepo,
   cfPatientRepo,
@@ -20,7 +19,6 @@ import {
   cfTreatmentPlanRepo,
   CloudflareActivityRepository,
   CloudflareAuthProvider,
-  CloudflareCommissionRepository,
   CloudflareGlossaryRepository,
   CloudflarePatientFileStore,
   CloudflarePatientShareRepository,
@@ -40,8 +38,6 @@ export class CloudRequiredPatientFileError extends Error {
   }
 }
 
-export const isCloudflareConfigured = (): boolean => true;
-
 export const sharedAudioStore = new MemoryAudioStore();
 export const sharedAuthProvider: IAuthProvider = new CloudflareAuthProvider();
 export const sharedSessionRepo: ISessionRepository = new CloudflareSessionRepository();
@@ -57,11 +53,9 @@ export const sharedActivityRepo = new CloudflareActivityRepository();
 export const sharedProfessionalRepo = cfProfessionalRepo;
 export const sharedEvolutionRepo = cfEvolutionRepo;
 export const sharedOdontogramRepo = cfOdontogramRepo;
-export const sharedPeriodontogramRepo = cfPeriodontogramRepo;
 export const sharedTreatmentPlanRepo = cfTreatmentPlanRepo;
 export const sharedTreatmentCatalogRepo = cfTreatmentCatalogRepo;
 export const sharedFinancialTxRepo = cfFinancialTxRepo;
 export const sharedLabOrderRepo = cfLabOrderRepo;
 export const sharedPatientShareRepo = new CloudflarePatientShareRepository();
-export const sharedCommissionRepo = new CloudflareCommissionRepository();
 export const sharedSubscriptionRepo = new CloudflareSubscriptionRepository();

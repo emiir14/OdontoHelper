@@ -138,7 +138,7 @@ export function resolveCloudAudioCapability(
       canUpload: false,
       autoSyncEnabled: false,
       blockedReason:
-        'Plan gratuito: los audios permanecen exclusivamente en el dispositivo donde fueron grabados.',
+        'Los audios no quedan grabados en local ni archivados en la nube; solo se mantienen temporalmente en memoria durante la sesión para transcribir con Groq.',
     };
   }
 

@@ -307,6 +307,52 @@ export function calculateDelegationCommissionUsd(params: {
   };
 }
 
+export interface ShareCommissionSummary {
+  pct: number;
+  capUsd: number;
+  earnedUsd: number;
+  remainingUsd: number;
+  progressPct: number;
+}
+
+export function getShareCommissionSummary(share: {
+  commissionEarnedUsd?: number | null;
+}): ShareCommissionSummary {
+  const pct = DEFAULT_REFERRAL_COMMISSION_PCT;
+  const capUsd = DEFAULT_REFERRAL_COMMISSION_CAP_USD;
+  const earnedUsd = Math.max(0, round2(Number(share.commissionEarnedUsd) || 0));
+  const remainingUsd = Math.max(0, round2(capUsd - earnedUsd));
+  const progressPct = Math.min(100, Math.round((earnedUsd / Math.max(1, capUsd)) * 100));
+  return {
+    pct,
+    capUsd,
+    earnedUsd,
+    remainingUsd,
+    progressPct,
+  };
+}
+
+export function getSharesAggregateCommissionSummary(
+  shares: Array<{ commissionEarnedUsd?: number | null }>
+): ShareCommissionSummary {
+  const pct = DEFAULT_REFERRAL_COMMISSION_PCT;
+  const count = shares.length;
+  const capUsd = count > 0 ? count * DEFAULT_REFERRAL_COMMISSION_CAP_USD : DEFAULT_REFERRAL_COMMISSION_CAP_USD;
+  const earnedUsd = Math.max(
+    0,
+    round2(shares.reduce((sum, s) => sum + (Number(s.commissionEarnedUsd) || 0), 0))
+  );
+  const remainingUsd = Math.max(0, round2(capUsd - earnedUsd));
+  const progressPct = Math.min(100, Math.round((earnedUsd / Math.max(1, capUsd)) * 100));
+  return {
+    pct,
+    capUsd,
+    earnedUsd,
+    remainingUsd,
+    progressPct,
+  };
+}
+
 export function calculateSingleCurrencyBalance(
   patientId: string,
   transactions: FinancialTransaction[]
@@ -802,17 +848,25 @@ function escapeCsvCell(val?: string | number | null): string {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
+export function buildCsvString(
+  headers: string[],
+  rows: Array<Array<string | number | undefined | null>>,
+  includeBom = false
+): string {
+  const csv = [
+    headers.map((h) => escapeCsvCell(h)).join(','),
+    ...rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')),
+  ].join('\n');
+  return includeBom ? `\uFEFF${csv}` : csv;
+}
+
 export function downloadCsvFile(
   filename: string,
   headers: string[],
   rows: Array<Array<string | number | undefined | null>>,
   includeBom = false
 ): void {
-  const csv = [
-    headers.map((h) => escapeCsvCell(h)).join(','),
-    ...rows.map((row) => row.map((cell) => escapeCsvCell(cell)).join(',')),
-  ].join('\n');
-  const payload = includeBom ? `\uFEFF${csv}` : csv;
+  const payload = buildCsvString(headers, rows, includeBom);
   downloadTextFile(filename, payload, 'text/csv;charset=utf-8');
 }
 

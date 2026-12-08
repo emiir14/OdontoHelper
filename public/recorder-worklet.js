@@ -1,7 +1,7 @@
 /**
  * AudioWorkletProcessor for recording 16kHz Mono Int16 PCM chunks
  * Resamples on-the-fly to 16kHz if the input sample rate is different (e.g., 44.1kHz or 48kHz).
- * Automatically delivers ~30s chunks to the main thread to be saved directly to IndexedDB.
+ * Automatically delivers ~30s chunks to the main thread to be buffered in session memory.
  */
 class PcmRecorderProcessor extends AudioWorkletProcessor {
   constructor() {

@@ -84,7 +84,7 @@ export const ActivityLogView: React.FC = () => {
             Historial de actividad
           </h1>
           <p className={pageSubtitleClass}>
-            Registro local cronológico de altas, modificaciones, turnos agendados y transcripciones.
+            Registro cronológico en Cloudflare D1 de altas, modificaciones, turnos agendados y transcripciones.
           </p>
         </div>
 

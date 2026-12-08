@@ -76,9 +76,9 @@ const ROUTE_HERO_COPY: Record<
     primaryCta: 'Probar dictado gratis 7 días',
   },
   planes: {
-    heading: 'Planes claros desde USD 40/mes con descuento trimestral y anual.',
+    heading: 'Planes claros: USD 20/mes por 12 meses, USD 25 por 4 meses o USD 30 mes a mes.',
     subtitle:
-      'Probá 7 días gratis sin ingresar tarjeta. Luego elegí tu plan y aboná exclusivamente en dólares (USD) por transferencia bancaria en Uruguay.',
+      'Probá 7 días gratis sin ingresar tarjeta. Elegí entre Plan Profesional (50 h/mes) o Plan Extra (75 h/mes) y aboná en USD por transferencia bancaria en Uruguay.',
     primaryCta: 'Iniciar prueba de 7 días',
   },
   'preguntas-frecuentes': {
@@ -93,7 +93,7 @@ const CLINICAL_CAPABILITIES = [
   {
     icon: Mic,
     title: 'Dictado clínico por voz',
-    desc: 'Hablás al terminar de atender y la evolución queda redactada en segundos mediante transcripción en la nube con Groq previa aceptación del consentimiento.',
+    desc: 'Hablás al terminar de atender y la evolución queda redactada en segundos. Tus audios no quedan grabados en el dispositivo: solo se guarda la ficha clínica en tu consultorio.',
   },
   {
     icon: Calendar,
@@ -405,7 +405,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  Plan Profesional USD 40/mes · Descuento trimestral (-15%) y anual (-25%) · Sin tarjeta
+                  Plan Profesional: USD 20/mes (12 meses) · USD 25/mes (4 meses) · USD 30 mes a mes · Sin tarjeta
                 </p>
               </div>
 
@@ -608,8 +608,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           {isUnavailable
                             ? 'Disponible próximamente · Pago en USD'
                             : calc.months === 1
-                            ? 'Facturación mensual por transferencia en USD'
-                            : `Pago único de USD ${calc.totalUsd} cada ${calc.months} meses (ahorrás USD ${calc.savingsUsd})`}
+                            ? 'Facturación mes a mes por transferencia en USD'
+                            : `Pago único de USD ${calc.totalUsd} por ${calc.months} meses (ahorrás USD ${calc.savingsUsd})`}
                         </p>
                       </div>
 
@@ -681,7 +681,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
 
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-4xl">
-              Cláusula de uso razonable (Plan Extra): pensado para grabaciones extensas y respaldo organizado en la nube sobre infraestructura Cloudflare. Las historias clínicas escritas, odontogramas y evoluciones quedan guardadas siempre sin límite de tiempo.
+              Diferencia entre planes: el Plan Profesional incluye 50 horas de dictado al mes y el Plan Extra amplía tu cupo a 75 horas mensuales junto a puesta a punto prioritaria de tu arancel y atención directa por WhatsApp. Todos los planes cuentan con la misma velocidad y precisión de dictado; tus audios no quedan grabados en local ni archivados en servidores, sino que se procesan temporalmente durante la sesión para redactar y conservar tus historias clínicas, odontogramas y evoluciones sin límite de tiempo.
             </p>
           </div>
         </section>

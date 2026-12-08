@@ -204,6 +204,13 @@ export async function fetchCloudflareBootstrap(): Promise<BootstrapResponse> {
   return apiRequest<BootstrapResponse>('/api/bootstrap', { method: 'GET' });
 }
 
+export async function fetchAllWorkspaceTranscripts(): Promise<TranscriptSegment[]> {
+  const res = await apiRequest<{ segments: TranscriptSegment[] }>('/api/transcripts', {
+    method: 'GET',
+  });
+  return res.segments || [];
+}
+
 export async function fetchFoundingPromoStatus(): Promise<FoundingPromoStatus> {
   return apiRequest<FoundingPromoStatus>('/api/promo-status', { method: 'GET' });
 }

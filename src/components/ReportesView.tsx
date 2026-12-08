@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   Download,
+  FileArchive,
   FileDown,
   Search,
   CalendarRange,
@@ -140,6 +141,8 @@ export const ReportesView: React.FC = () => {
     showToast,
     moduleQuery,
     setModuleQuery,
+    exportingFullBackup,
+    exportFullClinicBackup,
   } = useAppStore();
 
   const activeCurrency = settings?.currency || DEFAULT_CURRENCY;
@@ -398,6 +401,17 @@ export const ReportesView: React.FC = () => {
             disabled={filteredRows.length === 0}
           >
             Exportar CSV
+          </Button>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<FileArchive className="w-3.5 h-3.5" />}
+            loading={exportingFullBackup}
+            onClick={() => void exportFullClinicBackup()}
+            title="Descargar archivo .zip ordenado con fichas, evoluciones, presupuestos y caja para vos o tu contador"
+          >
+            Respaldo completo
           </Button>
 
           <Button

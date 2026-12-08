@@ -314,7 +314,8 @@ describe('Premium Cloud Audio Guard & Future Adapter Contract', () => {
     );
     expect(cap.canUpload).toBe(false);
     expect(cap.autoSyncEnabled).toBe(false);
-    expect(cap.blockedReason).toContain('Plan gratuito');
+    expect(cap.blockedReason).toContain('no quedan grabados en local');
+    expect(cap.blockedReason).toContain('en memoria');
 
     await expect(
       guardedUploadSessionAudio(

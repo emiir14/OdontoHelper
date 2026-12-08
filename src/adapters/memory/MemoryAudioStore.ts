@@ -4,7 +4,7 @@ import type { AudioChunk } from '../../core/types';
 
 /**
  * Ephemeral in-memory PCM audio store for recording sessions and Groq transcription.
- * Replaces IndexedDB/Dexie so no local clinical/audio database persists in browser storage.
+ * Audio stays solely in session memory without persisting to local browser databases.
  */
 export class MemoryAudioStore implements IAudioStore {
   private readonly chunksBySession = new Map<string, AudioChunk[]>();

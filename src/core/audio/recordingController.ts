@@ -26,7 +26,7 @@ export interface StartRecordingOptions {
 }
 
 /**
- * RecordingController captures 16kHz Int16 PCM via AudioWorklet for local Whisper transcription.
+ * RecordingController captures 16kHz Int16 PCM via AudioWorklet for Groq cloud transcription.
  * Plan Profesional ('base') never runs browser audio compression or cloud sync.
  * Future advanced plans ('extra' / 'mega') can attach an optional parallel MediaRecorder
  * (audio/webm;codecs=opus @ 24 kbps) on this MediaStream when shouldCompressAudioForPlan() is true.
@@ -52,7 +52,7 @@ export class RecordingController {
   private callbacks: Partial<RecordingCallbacks> = {};
   private visibilityListenerAttached = false;
 
-  // Serialize IndexedDB chunk writes and synchronize deterministic worklet flushes
+  // Serialize in-memory audio chunk writes and synchronize deterministic worklet flushes
   private chunkWriteChain: Promise<void> = Promise.resolve();
   private flushCounter = 0;
   private pendingFlushResolvers = new Map<number, () => void>();
@@ -273,7 +273,7 @@ export class RecordingController {
         this.workletNode?.port.postMessage({ command: 'flush', flushId });
       });
     }
-    // Wait until every queued IndexedDB write for those chunks finishes
+    // Wait until every queued audio chunk write finishes
     await this.chunkWriteChain;
   }
 
@@ -359,7 +359,7 @@ export class RecordingController {
 
     const previousSession = this.currentSession;
 
-    // Deterministically flush pending audio and wait for IndexedDB writes before switching session pointers
+    // Deterministically flush pending audio and wait for chunk writes before switching session pointers
     await this.flushWorkletAndDrain();
 
     if (options.startPaused) {
@@ -410,7 +410,7 @@ export class RecordingController {
     this.timerInterval = null;
     this.silenceCheckInterval = null;
 
-    // Deterministically flush worklet & wait for all IndexedDB chunk writes while currentSession is still set
+    // Deterministically flush worklet & wait for all chunk writes while currentSession is still set
     await this.flushWorkletAndDrain();
 
     this.cleanupAudioHardware();

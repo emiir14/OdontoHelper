@@ -195,9 +195,9 @@ export const TransferPaymentModal: React.FC = () => {
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
                         {isUnavailable
                           ? 'No disponible por el momento'
-                          : plan.cloudAudioStorage
-                          ? 'Audios guardados en la nube'
-                          : 'Audios privados en tu equipo'}
+                          : plan.id === 'extra'
+                          ? `${plan.monthlyRecordingHours} h/mes de dictado · +25 h extra y soporte prioritario`
+                          : `${plan.monthlyRecordingHours} h/mes de dictado · Consultorio completo`}
                       </p>
                     </button>
                   );

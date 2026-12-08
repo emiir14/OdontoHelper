@@ -20,7 +20,6 @@ import type {
   PatientFileAttachment,
   PatientShareLink,
   PatientSharePreview,
-  PeriodontogramRecord,
   Profile,
   Provider,
   ReferralCommission,
@@ -353,11 +352,6 @@ export const cfOdontogramRepo = createCrudRepository<OdontogramRecord>(
   'odontograms',
   'odontogram'
 );
-export const cfPeriodontogramRepo = createCrudRepository<PeriodontogramRecord>(
-  '/api/periodontograms',
-  'periodontograms',
-  'periodontogram'
-);
 export const cfTreatmentPlanRepo = createCrudRepository<TreatmentPlan>(
   '/api/treatment-plans',
   'treatmentPlans',
@@ -405,12 +399,3 @@ export const cfLabOrderRepo = createCrudRepository<LabOrder>(
   'labOrders',
   'order'
 );
-
-export class CloudflareCommissionRepository {
-  public async getAll(): Promise<ReferralCommission[]> {
-    const res = await apiRequest<{ commissions: ReferralCommission[] }>('/api/commissions', {
-      method: 'GET',
-    });
-    return res.commissions || [];
-  }
-}

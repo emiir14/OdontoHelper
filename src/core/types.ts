@@ -458,7 +458,7 @@ export type ClinicalEvolutionDraftInput = Omit<
   'id' | 'workspaceId' | 'createdAt' | 'updatedAt' | 'deletedAt'
 >;
 
-/* ---- Patient File Attachments (X-rays, Intraoral Photos, PDFs - Supabase Cloud + Storage) ---- */
+/* ---- Patient File Attachments (X-rays, Intraoral Photos, PDFs - Cloudflare D1 / R2) ---- */
 
 export type PatientFileCategory = 'radiografia' | 'foto_clinica' | 'documento' | 'consentimiento';
 
@@ -775,13 +775,20 @@ export interface WorkspaceSubscription {
 export interface RecordingQuotaStatus {
   workspaceId: string;
   dayKey: string;
+  monthKey?: string;
+  planTier?: SubscriptionPlanTier;
   isFoundingPromo: boolean;
   foundingSlot: number | null;
   dailyLimitSec: number | null;
   usedSecondsToday: number;
   remainingSecondsToday: number | null;
+  monthlyLimitSec?: number | null;
+  usedSecondsThisMonth?: number;
+  remainingSecondsThisMonth?: number | null;
+  blockedReason?: 'daily' | 'monthly' | null;
   blocked: boolean;
   resetsAtIso: string;
+  resetsMonthAtIso?: string;
 }
 
 export interface FoundingPromoStatus {

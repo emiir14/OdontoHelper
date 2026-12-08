@@ -3,7 +3,6 @@
  *
  * Keeps mobile devices and computers awake during:
  * - Active audio recording
- * - Whisper model downloading / initialization
  * - In-progress audio transcription & background chunk processing
  *
  * Automatically re-acquires the lock if the user changes tabs and returns

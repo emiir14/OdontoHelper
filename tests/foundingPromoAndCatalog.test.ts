@@ -220,6 +220,106 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(blockedData.recordingQuota.remainingSecondsToday).toBe(0);
   });
 
+  it('enforces 50 h/month limit on Plan Profesional (base) and expands to 75 h/month on Plan Extra (extra)', async () => {
+    const proUser = await registerUser(env, 1);
+
+    // Upgrade workspace to Plan Profesional (base) without daily Founding cap
+    await db
+      .prepare(
+        `UPDATE workspace_subscriptions
+         SET plan_tier = 'base', status = 'active', is_founding_promo = 0, daily_recording_limit_sec = NULL
+         WHERE workspace_id = ?`
+      )
+      .bind(proUser.workspace.id)
+      .run();
+
+    const baseQuotaRes = await callApi(env, '/api/recording-quota', { token: proUser.token });
+    expect(baseQuotaRes.status).toBe(200);
+    const baseQuota = (await baseQuotaRes.json()) as {
+      recordingQuota: {
+        planTier: string;
+        monthKey: string;
+        dailyLimitSec: number | null;
+        monthlyLimitSec: number | null;
+        remainingSecondsThisMonth: number | null;
+        blocked: boolean;
+      };
+    };
+    expect(baseQuota.recordingQuota.planTier).toBe('base');
+    expect(baseQuota.recordingQuota.dailyLimitSec).toBeNull();
+    expect(baseQuota.recordingQuota.monthlyLimitSec).toBe(50 * 3600);
+    expect(baseQuota.recordingQuota.remainingSecondsThisMonth).toBe(50 * 3600);
+    expect(baseQuota.recordingQuota.blocked).toBe(false);
+
+    // Seed 49.5 hours of prior usage in the same UTC month
+    const priorSeconds = 49.5 * 3600;
+    await db
+      .prepare(
+        `INSERT INTO recording_usage_daily (workspace_id, day_key, used_seconds, updated_at)
+         VALUES (?, ?, ?, ?)`
+      )
+      .bind(proUser.workspace.id, `${baseQuota.recordingQuota.monthKey}-00`, priorSeconds, Date.now())
+      .run();
+
+    // Consuming 2000s accepts only remaining 1800s (reaching exact 50h = 180,000s) and blocks
+    const consumeLastHalfHour = await callApi(env, '/api/recording-quota/consume', {
+      method: 'POST',
+      token: proUser.token,
+      body: { seconds: 2000 },
+    });
+    expect(consumeLastHalfHour.status).toBe(200);
+    const consumedData = (await consumeLastHalfHour.json()) as {
+      acceptedSeconds: number;
+      recordingQuota: {
+        usedSecondsThisMonth: number;
+        remainingSecondsThisMonth: number;
+        blocked: boolean;
+        blockedReason: string | null;
+      };
+    };
+    expect(consumedData.acceptedSeconds).toBe(1800);
+    expect(consumedData.recordingQuota.usedSecondsThisMonth).toBe(50 * 3600);
+    expect(consumedData.recordingQuota.remainingSecondsThisMonth).toBe(0);
+    expect(consumedData.recordingQuota.blocked).toBe(true);
+    expect(consumedData.recordingQuota.blockedReason).toBe('monthly');
+
+    // Further recording consumption is rejected with 429 MONTHLY_RECORDING_QUOTA_EXCEEDED + 75 h/mes upgrade hint
+    const over50h = await callApi(env, '/api/recording-quota/consume', {
+      method: 'POST',
+      token: proUser.token,
+      body: { seconds: 60 },
+    });
+    expect(over50h.status).toBe(429);
+    const over50hData = (await over50h.json()) as {
+      ok: boolean;
+      code: string;
+      error: string;
+    };
+    expect(over50hData.ok).toBe(false);
+    expect(over50hData.code).toBe('MONTHLY_RECORDING_QUOTA_EXCEEDED');
+    expect(over50hData.error).toContain('75 h/mes');
+
+    // Upgrade same workspace to Plan Extra (75 h/mes) -> unlocks 25 extra hours immediately
+    await db
+      .prepare(`UPDATE workspace_subscriptions SET plan_tier = 'extra' WHERE workspace_id = ?`)
+      .bind(proUser.workspace.id)
+      .run();
+
+    const extraQuotaRes = await callApi(env, '/api/recording-quota', { token: proUser.token });
+    const extraQuota = (await extraQuotaRes.json()) as {
+      recordingQuota: {
+        planTier: string;
+        monthlyLimitSec: number | null;
+        remainingSecondsThisMonth: number | null;
+        blocked: boolean;
+      };
+    };
+    expect(extraQuota.recordingQuota.planTier).toBe('extra');
+    expect(extraQuota.recordingQuota.monthlyLimitSec).toBe(75 * 3600);
+    expect(extraQuota.recordingQuota.remainingSecondsThisMonth).toBe(25 * 3600);
+    expect(extraQuota.recordingQuota.blocked).toBe(false);
+  });
+
   it('supports doctor-managed treatment catalog CRUD with strict tenant isolation', async () => {
     const tenantA = await registerUser(env, 1);
     const tenantB = await registerUser(env, 2);

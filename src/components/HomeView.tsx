@@ -15,6 +15,7 @@ import {
   Laptop,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
+import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { Session } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
@@ -42,6 +43,7 @@ export const HomeView: React.FC = () => {
   } = useAppStore();
 
   const quotaBlocked = Boolean(recordingQuota?.blocked);
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
   const dailyLimitMin =
     recordingQuota?.dailyLimitSec != null
       ? Math.round(recordingQuota.dailyLimitSec / 60)
@@ -52,6 +54,18 @@ export const HomeView: React.FC = () => {
   const remainingDailyMin =
     recordingQuota?.remainingSecondsToday != null
       ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
+      : null;
+  const monthlyLimitHours =
+    recordingQuota?.monthlyLimitSec != null
+      ? Math.round(recordingQuota.monthlyLimitSec / 3600)
+      : null;
+  const usedMonthlyHours =
+    recordingQuota?.usedSecondsThisMonth != null
+      ? Math.round((recordingQuota.usedSecondsThisMonth / 3600) * 10) / 10
+      : 0;
+  const remainingMonthlyHours =
+    recordingQuota?.remainingSecondsThisMonth != null
+      ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
       : null;
 
   const [groqConfig] = useGroqConfig();
@@ -178,7 +192,7 @@ export const HomeView: React.FC = () => {
             onClick={() => fileInputRef.current?.click()}
             title={
               quotaBlocked
-                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                ? quotaCopy.detail
                 : 'Importar archivo de audio'
             }
             className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors shadow-xs text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
@@ -193,7 +207,7 @@ export const HomeView: React.FC = () => {
             className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-45 disabled:cursor-not-allowed transition-colors text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
             title={
               quotaBlocked
-                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                ? quotaCopy.detail
                 : 'Dictado breve post-atención (mínimo 5 segundos de voz): transcribe solo al detener'
             }
           >
@@ -205,7 +219,7 @@ export const HomeView: React.FC = () => {
             disabled={quotaBlocked}
             title={
               quotaBlocked
-                ? 'Límite diario de 1 hora alcanzado. Volvé a grabar mañana.'
+                ? quotaCopy.detail
                 : 'Iniciar grabación de consulta'
             }
             onClick={() => {
@@ -224,6 +238,54 @@ export const HomeView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Monthly Plan Recording Cap Banner (50h / 75h / 200h) */}
+      {dailyLimitMin === null && monthlyLimitHours !== null && (
+        <div
+          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
+            quotaBlocked
+              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
+              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-800 dark:text-slate-200'
+          }`}
+        >
+          <div className="flex items-start sm:items-center gap-2.5">
+            {quotaBlocked ? (
+              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div>
+              <div className="font-semibold">
+                {quotaBlocked ? quotaCopy.headline : 'Cupo mensual de grabación'}
+              </div>
+              <p className="text-[11px] opacity-85">
+                {quotaBlocked
+                  ? quotaCopy.detail
+                  : `Tu plan incluye hasta ${monthlyLimitHours} h de grabación al mes. Quedan ${remainingMonthlyHours} h disponibles este mes.`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+            <span className="font-bold">
+              {usedMonthlyHours} / {monthlyLimitHours} h
+            </span>
+            <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${
+                  quotaBlocked ? 'bg-rose-600' : 'bg-teal-600'
+                }`}
+                style={{
+                  width: `${Math.min(
+                    100,
+                    Math.round((usedMonthlyHours / Math.max(1, monthlyLimitHours)) * 100)
+                  )}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Founding-5 Daily Recording Cap Banner */}
       {dailyLimitMin !== null && (
@@ -364,7 +426,7 @@ export const HomeView: React.FC = () => {
               }}
               className="mt-5 px-5 py-2.5 text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950 hover:bg-teal-100 dark:hover:bg-teal-900/60 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl transition-colors cursor-pointer"
             >
-              {quotaBlocked ? 'Cupo diario de 1 h alcanzado' : 'Comenzar primera grabación'}
+              {quotaBlocked ? quotaCopy.shortBadge : 'Comenzar primera grabación'}
             </button>
           )}
         </div>

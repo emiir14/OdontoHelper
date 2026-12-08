@@ -80,3 +80,208 @@ describe('Export Formatters', () => {
     expect(aiText).not.toContain('-->');
   });
 });
+
+describe('1-Click Complete Clinic Backup (.zip)', () => {
+  it('generates an ordered PKZIP archive with clinical records, evolutions, budgets, and accountant-ready cash CSVs', async () => {
+    const { buildClinicBackupEntries, buildClinicBackupZip } = await import(
+      '../src/core/export/clinicBackup'
+    );
+    const { createNodeSqliteD1 } = await import('../worker/nodeSqliteD1');
+    const { handleWorkerRequest } = await import('../worker/router');
+
+    const input = {
+      workspace: {
+        id: 'ws_demo',
+        name: 'Clínica Pocitos',
+        slug: 'clinica-pocitos',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      practitionerName: 'Dra. Lucía Rodríguez',
+      exportedAt: new Date('2026-12-08T10:30:00Z'),
+      patients: [
+        {
+          id: 'pat_1',
+          workspaceId: 'ws_demo',
+          fullName: 'María Candelaria Rodríguez',
+          dni: '41234567',
+          phone: '099111222',
+          allergies: 'Penicilina',
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+      clinicalEvolutions: [
+        {
+          id: 'ev_1',
+          workspaceId: 'ws_demo',
+          patientId: 'pat_1',
+          date: '2026-12-08',
+          toothFdi: '16',
+          procedure: 'Mantenimiento periodontal',
+          description: 'Limpieza supragingival sin sangrado.',
+          highlightColor: 'teal' as const,
+          professionalName: 'Dra. Lucía Rodríguez',
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      odontograms: [],
+      periodontograms: [],
+      treatmentPlans: [
+        {
+          id: 'plan_1',
+          workspaceId: 'ws_demo',
+          patientId: 'pat_1',
+          patientName: 'María Candelaria Rodríguez',
+          title: 'Plan Integral',
+          status: 'aprobado' as const,
+          currency: 'UYU' as const,
+          items: [
+            {
+              id: 'item_1',
+              procedure: 'Mantenimiento periodontal',
+              toothFdi: '16',
+              quantity: 1,
+              unitPrice: 3000,
+              discountPct: 0,
+              completed: true,
+            },
+          ],
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      treatmentCatalog: [],
+      financialTransactions: [
+        {
+          id: 'tx_1',
+          workspaceId: 'ws_demo',
+          type: 'payment' as const,
+          concept: 'Cobro mantenimiento periodontal',
+          paymentMethod: 'transferencia' as const,
+          currency: 'UYU' as const,
+          amount: 3000,
+          date: '2026-12-08',
+          patientId: 'pat_1',
+          patientName: 'María Candelaria Rodríguez',
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+        {
+          id: 'tx_2',
+          workspaceId: 'ws_demo',
+          type: 'expense' as const,
+          concept: 'Insumos esterilización',
+          paymentMethod: 'tarjeta_debito' as const,
+          currency: 'UYU' as const,
+          amount: 800,
+          date: '2026-12-08',
+          createdAt: 2100,
+          updatedAt: 2100,
+        },
+      ],
+      referralCommissions: [],
+      appointments: [
+        {
+          id: 'apt_1',
+          workspaceId: 'ws_demo',
+          patientId: 'pat_1',
+          patientName: 'María Candelaria Rodríguez',
+          date: '2026-12-15',
+          startTime: '15:00',
+          durationMin: 30,
+          procedure: 'Control',
+          status: 'confirmed' as const,
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      providers: [
+        {
+          id: 'prov_1',
+          workspaceId: 'ws_demo',
+          name: 'Laboratorio Sur',
+          category: 'laboratorio' as const,
+          phone: '099888777',
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+      labOrders: [],
+      sessions: [
+        {
+          id: 'sess_1',
+          workspaceId: 'ws_demo',
+          title: 'Consulta control',
+          patientId: 'pat_1',
+          status: 'completed' as const,
+          durationSec: 45,
+          consentGiven: true,
+          audioDeleted: false,
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+      transcriptSegments: [
+        {
+          id: 'seg_1',
+          sessionId: 'sess_1',
+          start: 0,
+          end: 5,
+          text: 'Paciente refiere sensibilidad leve en pieza 1.6.',
+          originalText: 'Paciente refiere sensibilidad leve en pieza 1.6.',
+          edited: false,
+          createdAt: 2000,
+          updatedAt: 2000,
+        },
+      ],
+    };
+
+    const { entries, summary } = buildClinicBackupEntries(input);
+    expect(summary.fileCount).toBe(13);
+    expect(summary.patientsCount).toBe(1);
+    expect(summary.evolutionsCount).toBe(1);
+    expect(summary.transactionsCount).toBe(2);
+
+    const entryMap = new Map(entries.map((e) => [e.name, String(e.content)]));
+    expect(entryMap.get('LEEME_RESPALDO.txt')).toContain('Clínica Pocitos');
+    expect(entryMap.get('01_archivo_clinico/pacientes_fichas.csv')).toContain('María Candelaria Rodríguez');
+    expect(entryMap.get('01_archivo_clinico/evoluciones_clinicas.csv')).toContain('Limpieza supragingival');
+    expect(entryMap.get('01_archivo_clinico/consultas_y_dictados.csv')).toContain('sensibilidad leve en pieza 1.6');
+    expect(entryMap.get('02_contabilidad_caja/movimientos_caja.csv')).toContain('3000');
+    expect(entryMap.get('02_contabilidad_caja/resumen_caja_por_moneda.csv')).toContain('"UYU","2","3000","800","2200","0"');
+
+    const { filename, bytes } = buildClinicBackupZip(input);
+    expect(filename).toMatch(/^odontohelper_respaldo_clinica_pocitos_2026-12-08\.zip$/);
+    // PKZIP local header signature "PK\x03\x04" and EOCD signature "PK\x05\x06"
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    expect(bytes[2]).toBe(0x03);
+    expect(bytes[3]).toBe(0x04);
+    const eocdOffset = bytes.length - 22;
+    expect(bytes[eocdOffset]).toBe(0x50);
+    expect(bytes[eocdOffset + 1]).toBe(0x4b);
+    expect(bytes[eocdOffset + 2]).toBe(0x05);
+    expect(bytes[eocdOffset + 3]).toBe(0x06);
+
+    // Verify GET /api/transcripts worker endpoint returns tenant transcripts in 1 call
+    const db = createNodeSqliteD1(':memory:');
+    const env = { DB: db, GROQ_API_KEY: '' };
+    const demoRes = await handleWorkerRequest(
+      new Request('https://app.odontohelper.local/api/auth/demo', { method: 'POST' }),
+      env
+    );
+    const { token } = (await demoRes.json()) as { token: string };
+    const trRes = await handleWorkerRequest(
+      new Request('https://app.odontohelper.local/api/transcripts', {
+        headers: { Authorization: `Bearer ${token}` },
+      }),
+      env
+    );
+    expect(trRes.status).toBe(200);
+    const trJson = (await trRes.json()) as { ok: boolean; segments: unknown[] };
+    expect(trJson.ok).toBe(true);
+    expect(Array.isArray(trJson.segments)).toBe(true);
+  });
+});

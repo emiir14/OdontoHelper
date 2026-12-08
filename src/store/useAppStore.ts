@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   CloudflareApiError,
   consumeRecordingQuotaApi,
+  fetchAllWorkspaceTranscripts,
   fetchCloudflareBootstrap,
   fetchRecordingQuota,
   logoutFromCloudflare,
@@ -10,7 +11,6 @@ import {
   sharedActivityRepo,
   sharedAppointmentRepo,
   sharedAudioStore,
-  sharedCommissionRepo,
   sharedEvolutionRepo,
   sharedFinancialTxRepo,
   sharedGlossaryRepo,
@@ -19,7 +19,6 @@ import {
   sharedPatientFileStore,
   sharedPatientRepo,
   sharedPatientShareRepo,
-  sharedPeriodontogramRepo,
   sharedProfessionalRepo,
   sharedProviderRepo,
   sharedSessionRepo,
@@ -59,7 +58,10 @@ import {
   generateShareInviteToken,
 } from '../core/clinic/referralExport';
 import { ReportTypeId } from '../core/clinic/reportEngine';
-import { calculatePlanPricing } from '../core/clinic/subscriptionPlans';
+import {
+  calculatePlanPricing,
+  getRecordingQuotaStatusCopy,
+} from '../core/clinic/subscriptionPlans';
 import {
   buildPatientFieldsFromClinicalNote,
   clinicalNotePatientName,
@@ -72,6 +74,7 @@ import {
   extractProviderFromTranscript,
 } from '../core/clinical/entityExtractor';
 import { exportGlossaryJson, importGlossaryJson } from '../core/export/backup';
+import { buildClinicBackupZip } from '../core/export/clinicBackup';
 import {
   ModuleUrlQueryState,
   ParsedRouteState,
@@ -154,13 +157,18 @@ export const activityRepo = sharedActivityRepo;
 export const professionalRepo = sharedProfessionalRepo;
 export const evolutionRepo = sharedEvolutionRepo;
 export const odontogramRepo = sharedOdontogramRepo;
-export const periodontogramRepo = sharedPeriodontogramRepo;
 export const treatmentPlanRepo = sharedTreatmentPlanRepo;
 export const treatmentCatalogRepo = sharedTreatmentCatalogRepo;
 export const financialTxRepo = sharedFinancialTxRepo;
 export const labOrderRepo = sharedLabOrderRepo;
-export const commissionRepo = sharedCommissionRepo;
 const patientShareRepo = sharedPatientShareRepo;
+
+function hasActiveRecordingCap(quota: RecordingQuotaStatus | null | undefined): boolean {
+  return Boolean(
+    (quota?.dailyLimitSec && quota.dailyLimitSec > 0) ||
+      (quota?.monthlyLimitSec && quota.monthlyLimitSec > 0)
+  );
+}
 
 export type AppView = RoutableAppView;
 
@@ -200,7 +208,7 @@ async function flushPendingRecordingQuota(
   set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
 ): Promise<void> {
   const quota = get().recordingQuota;
-  if (!quota?.dailyLimitSec) return;
+  if (!hasActiveRecordingCap(quota)) return;
   const delta = Math.max(0, Math.round(currentSec) - lastReportedRecordingSec);
   if (delta <= 0) return;
   lastReportedRecordingSec = Math.round(currentSec);
@@ -227,11 +235,23 @@ function attachRecordingCallbacks(
     onTimeUpdate: (sec) => {
       set({ recordingDurationSec: sec });
       const quota = get().recordingQuota;
-      if (!quota?.dailyLimitSec) return;
+      if (!hasActiveRecordingCap(quota) || !quota) return;
 
       const unreported = Math.max(0, sec - lastReportedRecordingSec);
-      const projectedUsed = quota.usedSecondsToday + unreported;
-      if (projectedUsed >= quota.dailyLimitSec && !quotaAutoStopInProgress) {
+      const projectedDailyUsed = quota.usedSecondsToday + unreported;
+      const baseMonthUsed = quota.usedSecondsThisMonth ?? quota.usedSecondsToday;
+      const projectedMonthlyUsed = baseMonthUsed + unreported;
+
+      const hitsDaily = Boolean(
+        quota.dailyLimitSec && quota.dailyLimitSec > 0 && projectedDailyUsed >= quota.dailyLimitSec
+      );
+      const hitsMonthly = Boolean(
+        quota.monthlyLimitSec &&
+          quota.monthlyLimitSec > 0 &&
+          projectedMonthlyUsed >= quota.monthlyLimitSec
+      );
+
+      if ((hitsDaily || hitsMonthly) && !quotaAutoStopInProgress) {
         quotaAutoStopInProgress = true;
         if (unreported > 0) {
           lastReportedRecordingSec = sec;
@@ -241,18 +261,26 @@ function attachRecordingCallbacks(
             })
             .catch(() => {});
         }
-        set({
-          recordingQuota: {
-            ...quota,
-            usedSecondsToday: quota.dailyLimitSec,
-            remainingSecondsToday: 0,
-            blocked: true,
-          },
-        });
-        get().showToast(
-          'Alcanzaste tu límite diario de 1 hora (60 min) de grabación del mes gratis promocional.',
-          'warning'
-        );
+        const blockedReason = hitsDaily ? 'daily' : 'monthly';
+        const nextQuota: RecordingQuotaStatus = {
+          ...quota,
+          usedSecondsToday: quota.dailyLimitSec
+            ? Math.min(quota.dailyLimitSec, projectedDailyUsed)
+            : projectedDailyUsed,
+          remainingSecondsToday: quota.dailyLimitSec
+            ? Math.max(0, quota.dailyLimitSec - projectedDailyUsed)
+            : null,
+          usedSecondsThisMonth: quota.monthlyLimitSec
+            ? Math.min(quota.monthlyLimitSec, projectedMonthlyUsed)
+            : projectedMonthlyUsed,
+          remainingSecondsThisMonth: quota.monthlyLimitSec
+            ? Math.max(0, quota.monthlyLimitSec - projectedMonthlyUsed)
+            : null,
+          blockedReason,
+          blocked: true,
+        };
+        set({ recordingQuota: nextQuota });
+        get().showToast(getRecordingQuotaStatusCopy(nextQuota).detail, 'warning');
         void get().stopRecording();
         return;
       }
@@ -265,10 +293,7 @@ function attachRecordingCallbacks(
             set({ recordingQuota: res.recordingQuota });
             if ((res.limitExceeded || res.recordingQuota.blocked) && !quotaAutoStopInProgress) {
               quotaAutoStopInProgress = true;
-              get().showToast(
-                'Alcanzaste tu límite diario de 1 hora (60 min) de grabación del mes gratis promocional.',
-                'warning'
-              );
+              get().showToast(getRecordingQuotaStatusCopy(res.recordingQuota).detail, 'warning');
               void get().stopRecording();
             }
           })
@@ -531,6 +556,8 @@ interface AppState {
   importAudioFileNow: (file: File, reference?: string) => Promise<void>;
   exportGlossaryBackup: () => string;
   importGlossaryBackup: (jsonText: string) => Promise<void>;
+  exportingFullBackup: boolean;
+  exportFullClinicBackup: () => Promise<boolean>;
   showToast: (text: string, type?: 'info' | 'success' | 'warning') => void;
   closeOnboarding: () => void;
 
@@ -748,6 +775,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   unclosedSession: null,
   showOnboarding: false,
+  exportingFullBackup: false,
   toastMessage: null,
   pendingCloudConsent: null,
   storageUsage: { usedBytes: 0, quotaBytes: 0 },
@@ -1063,7 +1091,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         : `Tenés cambios sin confirmar en: ${labels.join(', ')}.`;
     get().openConfirm({
       title: 'Tenés cambios sin guardar',
-      description: `${detailText} Tus borradores quedan guardados en este navegador, pero aún no se guardaron en Cloudflare D1. ¿Querés salir de esta pantalla igual?`,
+      description: `${detailText} Tenés cambios temporales en edición que aún no se guardaron en Cloudflare D1. ¿Querés salir de esta pantalla igual?`,
       confirmText: 'Salir igual',
       cancelText: 'Seguir editando',
       isDestructive: false,
@@ -1084,7 +1112,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? ` (grabado en ${session.recordedDeviceLabel})`
           : '';
         get().showToast(
-          `El audio de esta consulta ya no está disponible en memoria en este dispositivo${origin}.`,
+          `El audio temporal de esta consulta ya no está disponible en memoria${origin} (los audios no quedan grabados en local tras cerrar la sesión).`,
           'warning'
         );
         return;
@@ -1292,10 +1320,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   startRecording: async (reference = '', consentGiven = true, options = {}) => {
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
-        'warning'
-      );
+      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
       return;
     }
 
@@ -1319,10 +1344,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws) return;
 
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
-        'warning'
-      );
+      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
       return;
     }
 
@@ -1506,10 +1528,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   appendRecordingToSession: async (sessionId: string) => {
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
-        'warning'
-      );
+      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
       return;
     }
 
@@ -1526,10 +1545,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws) return;
 
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé a grabar mañana.',
-        'warning'
-      );
+      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
       return;
     }
 
@@ -2117,7 +2133,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         const pat = get().patients.find((p) => p.id === linkedPatientId);
         const entry: ClinicalEvolutionEntry = {
           id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
-          workspaceId: pat?.workspaceId || ws.id,
+          workspaceId: ws.id,
           patientId: linkedPatientId,
           date: evolutionPatch.date || toLocalIsoDate(),
           toothFdi: evolutionPatch.toothFdi,
@@ -2322,7 +2338,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
 
       const quota = get().recordingQuota;
-      if (quota?.dailyLimitSec) {
+      if (hasActiveRecordingCap(quota)) {
         const durSec = Math.max(1, Math.round(finished.durationSec || 0));
         const quotaRes = await consumeRecordingQuotaApi(durSec).catch(() => null);
         if (quotaRes?.recordingQuota) {
@@ -2333,7 +2349,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           await audioStore.deleteAudio(finished.id).catch(() => {});
           await get().loadSessions();
           get().showToast(
-            `El audio supera el cupo diario restante de 1 hora (${Math.ceil(durSec / 60)} min).`,
+            getRecordingQuotaStatusCopy(quotaRes.recordingQuota ?? quota).detail,
             'warning'
           );
           return;
@@ -2371,6 +2387,67 @@ export const useAppStore = create<AppState>((set, get) => ({
         : 'El glosario ya contenía todos esos términos',
       'success'
     );
+  },
+
+  exportFullClinicBackup: async () => {
+    const state = get();
+    const ws = state.workspace;
+    if (!ws || state.exportingFullBackup) return false;
+    set({ exportingFullBackup: true });
+    try {
+      const [loadedSessions, transcriptSegments] = await Promise.all([
+        state.sessions.length > 0
+          ? Promise.resolve(state.sessions)
+          : sessionRepo.getAll(ws.id).catch(() => []),
+        fetchAllWorkspaceTranscripts().catch(() => []),
+      ]);
+
+      const practitioner = resolvePractitionerDisplay(
+        state.professionals,
+        state.activeProfessionalId,
+        state.profile
+      );
+
+      const { filename, blob, summary } = buildClinicBackupZip({
+        workspace: ws,
+        practitionerName: practitioner.name,
+        patients: state.patients,
+        clinicalEvolutions: state.clinicalEvolutions,
+        odontograms: state.odontograms,
+        periodontograms: state.periodontograms,
+        treatmentPlans: state.treatmentPlans,
+        treatmentCatalog: state.treatmentCatalog,
+        financialTransactions: state.financialTransactions,
+        referralCommissions: state.referralCommissions,
+        appointments: state.appointments,
+        providers: state.providers,
+        labOrders: state.labOrders,
+        sessions: loadedSessions,
+        transcriptSegments,
+        professionals: state.professionals,
+        glossary: state.glossary,
+        settings: state.settings,
+      });
+
+      downloadBlob(filename, blob);
+      void get().logActivity(
+        'exported',
+        'system',
+        `Respaldo completo descargado (${summary.patientsCount} fichas, ${summary.evolutionsCount} evoluciones, ${summary.transactionsCount} movimientos)`
+      );
+      get().showToast(
+        `Respaldo completo descargado (${summary.fileCount} archivos ordenados en .zip)`,
+        'success'
+      );
+      return true;
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo generar el respaldo completo.';
+      get().showToast(msg, 'warning');
+      return false;
+    } finally {
+      set({ exportingFullBackup: false });
+    }
   },
 
   showToast: (text: string, type: 'info' | 'success' | 'warning' = 'info') => {
@@ -3202,7 +3279,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws) return null;
     const now = Date.now();
     const pat = get().patients.find((p) => p.id === record.patientId);
-    const canonicalWsId = pat?.workspaceId || ws.id;
     const activeProf = get().professionals.find((p) => p.id === get().activeProfessionalId);
     const authorDisplay = resolvePractitionerDisplay(
       get().professionals,
@@ -3212,7 +3288,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const fullRecord: OdontogramRecord = {
       ...record,
       id: `odon_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId: canonicalWsId,
+      workspaceId: ws.id,
       createdBy: record.createdBy || activeProf?.fullName || authorDisplay.name,
       authorUserId: get().authUserId || undefined,
       authorWorkspaceId: ws.id,
@@ -3256,7 +3332,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const ws = get().workspace;
     if (!ws) return null;
     const pat = get().patients.find((p) => p.id === input.patientId);
-    const canonicalWsId = pat?.workspaceId || ws.id;
     const prof = get().professionals.find(
       (p) => p.id === (input.professionalId || get().activeProfessionalId)
     );
@@ -3270,7 +3345,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const entry: ClinicalEvolutionEntry = {
       ...input,
       id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId: canonicalWsId,
+      workspaceId: ws.id,
       professionalId: input.professionalId || prof?.id,
       professionalName: input.professionalName || prof?.fullName || authorDisplay.name,
       authorUserId: get().authUserId || undefined,
@@ -3315,8 +3390,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   addPatientFile: async (input) => {
     const ws = get().workspace;
     if (!ws) return null;
-    const pat = get().patients.find((p) => p.id === input.patientId);
-    const canonicalWsId = pat?.workspaceId || ws.id;
     const authorDisplay = resolvePractitionerDisplay(
       get().professionals,
       get().activeProfessionalId,
@@ -3324,7 +3397,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     const file: PatientFileAttachment = {
       id: `pfile_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      workspaceId: canonicalWsId,
+      workspaceId: ws.id,
       patientId: input.patientId,
       name: input.name,
       category: input.category,
@@ -3506,6 +3579,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         highlightColor: 'teal',
         professionalId: activeProf?.id,
         professionalName: activeProf?.fullName,
+        authorUserId: get().authUserId || undefined,
+        authorWorkspaceId: ws.id,
         sourceTreatmentPlanId: plan.id,
         createdAt: now,
         updatedAt: now,
@@ -3663,8 +3738,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   isRecordingQuotaBlocked: () => {
     const quota = get().recordingQuota;
-    if (!quota?.dailyLimitSec) return false;
-    return Boolean(quota.blocked || quota.remainingSecondsToday === 0);
+    if (!hasActiveRecordingCap(quota) || !quota) return false;
+    const dailyHit = Boolean(
+      quota.dailyLimitSec && quota.dailyLimitSec > 0 && quota.remainingSecondsToday === 0
+    );
+    const monthlyHit = Boolean(
+      quota.monthlyLimitSec &&
+        quota.monthlyLimitSec > 0 &&
+        quota.remainingSecondsThisMonth === 0
+    );
+    return Boolean(quota.blocked || dailyHit || monthlyHit);
   },
 
   createFinancialTransaction: async (input) => {

@@ -235,8 +235,8 @@ export const ProviderFormView: React.FC = () => {
           <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
             <span>
               {restoredDraftAt
-                ? 'Se recuperó un borrador local sin guardar de este proveedor.'
-                : 'Borrador guardado localmente en este dispositivo (falta confirmar los cambios).'}
+                ? 'Se recuperó un borrador automático sin guardar en Cloudflare D1.'
+                : 'Borrador temporal en edición (falta confirmar los cambios para guardar en Cloudflare D1).'}
             </span>
             <button
               type="button"

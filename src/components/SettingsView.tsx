@@ -22,6 +22,7 @@ import {
   KeyRound,
   BookMarked,
   Clock,
+  FileArchive,
 } from 'lucide-react';
 import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
 import {
@@ -86,6 +87,11 @@ export const SettingsView: React.FC = () => {
     treatmentCatalog,
     transferRequests,
     openTransferModal,
+    patients,
+    clinicalEvolutions,
+    financialTransactions,
+    exportingFullBackup,
+    exportFullClinicBackup,
   } = useAppStore();
 
   const [showCatalogModal, setShowCatalogModal] = useState(false);
@@ -547,6 +553,38 @@ export const SettingsView: React.FC = () => {
                           100,
                           Math.round(
                             (recordingQuota.usedSecondsToday / recordingQuota.dailyLimitSec) * 100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {recordingQuota?.monthlyLimitSec && (
+                <div className="pt-2 mt-2 border-t border-current/15 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5" />
+                      <span>Cuota mensual de grabación del plan</span>
+                    </span>
+                    <span className="font-mono tabular-nums font-bold">
+                      {Math.round(((recordingQuota.usedSecondsThisMonth ?? 0) / 3600) * 10) / 10} h /{' '}
+                      {Math.round(recordingQuota.monthlyLimitSec / 3600)} h este mes
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${
+                        recordingQuota.blockedReason === 'monthly' ? 'bg-rose-600' : 'bg-teal-600'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            ((recordingQuota.usedSecondsThisMonth ?? 0) /
+                              recordingQuota.monthlyLimitSec) *
+                              100
                           )
                         )}%`,
                       }}
@@ -1138,6 +1176,63 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
+      {/* Section 3b: Complete 1-Click Clinic Backup (Included in All Plans) */}
+      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+              <FileArchive className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Respaldo descargable completo (en un clic)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Incluido en todos los planes. Descargá un único archivo <span className="font-mono">.zip</span> ordenado en carpetas con todas las fichas de pacientes, evoluciones, dictados, presupuestos, agenda y movimientos de caja listos para vos o para tu contador.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Download className="w-3.5 h-3.5" />}
+            loading={exportingFullBackup}
+            onClick={() => void exportFullClinicBackup()}
+            className="w-full sm:w-auto justify-center shrink-0"
+          >
+            Descargar respaldo completo
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Pacientes / fichas</div>
+            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {patients.length}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Evoluciones</div>
+            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {clinicalEvolutions.length}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Consultas / dictados</div>
+            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {sessions.length}
+            </div>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-800">
+            <div className="text-[11px] text-slate-500 dark:text-slate-400">Movimientos de caja</div>
+            <div className="font-mono font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
+              {financialTransactions.length}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Section 4: Visual Theme */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
         <div>
@@ -1247,7 +1342,7 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Section 5b: Device Identity & Optional R2 Audio Archive */}
+      {/* Section 5b: Device Identity & Optional Cloud Audio Archive */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1259,7 +1354,7 @@ export const SettingsView: React.FC = () => {
                 Identificación de terminal y Respaldo de audios (Plan Extra)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Las transcripciones, radiografías y fichas clínicas se sincronizan en Cloudflare D1; el audio solo se almacena si se habilita Cloudflare R2 en el Plan Extra.
+                Tus transcripciones, radiografías y fichas clínicas se sincronizan en la nube; el archivo persistente de audio permanece desactivado por defecto.
               </p>
             </div>
           </div>
@@ -1267,8 +1362,8 @@ export const SettingsView: React.FC = () => {
             <Lock className="w-3.5 h-3.5 text-amber-600" />
             <span>
               {cloudAudioCap.tier === 'premium_audio'
-                ? 'Plan Extra · R2 pendiente'
-                : 'Plan base · Sin archivo de audio'}
+                ? 'Plan Extra · Archivo pendiente'
+                : 'Plan Profesional · Sin archivo de audio'}
             </span>
           </span>
         </div>
@@ -1285,7 +1380,7 @@ export const SettingsView: React.FC = () => {
                 <span>Nombre identificador de este equipo</span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Se registra en la metadata de tus sesiones en Cloudflare D1 para identificar desde qué consultorio o equipo se grabó la consulta.
+                Se registra en la metadata de tus sesiones para identificar desde qué consultorio o equipo se grabó la consulta.
               </p>
             </div>
             <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
@@ -1319,15 +1414,15 @@ export const SettingsView: React.FC = () => {
           <div className="space-y-1">
             <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
               <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>Archivo persistente de audios en R2 inactivo en el plan actual</span>
+              <span>Archivo persistente de audios en la nube inactivo en el plan actual</span>
             </div>
             <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 leading-relaxed">
-              {cloudAudioCap.blockedReason} El dictado con Groq ya transcribe al instante sin archivar el audio. Mientras tanto, podés descargar cualquier grabación en <span className="font-mono font-semibold">.wav</span> desde el detalle de la consulta antes de cerrar la sesión.
+              {cloudAudioCap.blockedReason} El dictado ya transcribe al instante sin archivar el audio. Mientras tanto, podés descargar cualquier grabación en <span className="font-mono font-semibold">.wav</span> desde el detalle de la consulta antes de cerrar la sesión.
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0 opacity-60 cursor-not-allowed" title="Disponible con el Plan Extra">
+          <div className="flex items-center gap-2 shrink-0 opacity-60 cursor-not-allowed" title="Disponible cuando se habilite el respaldo de audio">
             <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">
-              Auto-sync R2
+              Auto-sync nube
             </span>
             <div className="w-11 h-6 flex items-center rounded-full p-1 bg-slate-300 dark:bg-slate-700">
               <div className="bg-white w-4 h-4 rounded-full shadow-md" />
