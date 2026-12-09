@@ -10,6 +10,12 @@ export const FREE_TRIAL_DAYS = 7;
 export const FOUNDING_PROMO_MAX_SLOTS = 5;
 export const FOUNDING_PROMO_FREE_DAYS = 30;
 export const FOUNDING_PROMO_DAILY_RECORDING_SEC = 3600;
+/**
+ * Tope diario de la prueba gratuita de 7 días (y de cualquier workspace `trial`).
+ * Evita que registros no verificados consuman el cupo de Groq de toda la organización.
+ * Cambiar acá si se quiere una prueba sin tope diario.
+ */
+export const TRIAL_DAILY_RECORDING_SEC = 3600;
 export const PRO_PLAN_MONTHLY_RECORDING_HOURS = 50;
 export const EXTRA_PLAN_MONTHLY_RECORDING_HOURS = 75;
 export const MEGA_PLAN_MONTHLY_RECORDING_HOURS = 200;
@@ -17,8 +23,44 @@ export const PRO_PLAN_MONTHLY_RECORDING_SEC = PRO_PLAN_MONTHLY_RECORDING_HOURS *
 export const EXTRA_PLAN_MONTHLY_RECORDING_SEC = EXTRA_PLAN_MONTHLY_RECORDING_HOURS * 3600;
 export const MEGA_PLAN_MONTHLY_RECORDING_SEC = MEGA_PLAN_MONTHLY_RECORDING_HOURS * 3600;
 export const DAY_MS = 24 * 60 * 60 * 1000;
-export const EXPIRATION_WARNING_DAYS = 5;
+/** Aviso de vencimiento para planes mes a mes: una semana antes. */
+export const MONTHLY_PLAN_WARNING_DAYS = 7;
+/** Aviso para planes de 4 o 12 meses: un mes y una semana antes. */
+export const MULTI_MONTH_PLAN_WARNING_DAYS = 35;
+/** Aviso para la prueba gratuita de 7 días. */
+export const TRIAL_WARNING_DAYS = 3;
+/** Último aviso: menos de un día. */
 export const EXPIRATION_CRITICAL_DAYS = 1;
+
+export function getPlanMonths(cycle: SubscriptionBillingCycle): number {
+  return BILLING_CYCLE_OPTIONS.find((option) => option.id === cycle)?.months ?? 1;
+}
+
+/**
+ * Días de anticipación con los que se avisa el vencimiento.
+ * - Prueba / mes gratis: 3 días.
+ * - Plan mes a mes: 1 semana.
+ * - Plan de 4 o 12 meses: 1 mes y 1 semana.
+ */
+export function getExpirationWarningDays(
+  cycle: SubscriptionBillingCycle,
+  isTrial = false
+): number {
+  if (isTrial) return TRIAL_WARNING_DAYS;
+  return getPlanMonths(cycle) > 1 ? MULTI_MONTH_PLAN_WARNING_DAYS : MONTHLY_PLAN_WARNING_DAYS;
+}
+
+/** "18 días" · "1 día" · "1 mes y 5 días" · "3 meses" */
+export function formatRemainingDuration(days: number): string {
+  if (!Number.isFinite(days)) return 'sin vencimiento';
+  if (days <= 0) return '0 días';
+  if (days < 30) return days === 1 ? '1 día' : `${Math.round(days)} días`;
+  const months = Math.floor(days / 30);
+  const rest = Math.round(days % 30);
+  const monthsLabel = months === 1 ? '1 mes' : `${months} meses`;
+  if (rest <= 0) return monthsLabel;
+  return `${monthsLabel} y ${rest === 1 ? '1 día' : `${rest} días`}`;
+}
 
 export function getMonthlyRecordingLimitSecForPlan(tier: SubscriptionPlanTier): number | null {
   switch (tier) {
@@ -242,10 +284,17 @@ export interface SubscriptionEvaluation {
   dailyRecordingLimitSec: number | null;
   isIndefinite: boolean;
   isExpired: boolean;
+  /** Vencida: se puede consultar y exportar, pero no crear ni editar. */
+  readOnly: boolean;
   expiresAt: number;
   msRemaining: number;
   daysRemaining: number;
+  monthsRemaining: number;
   hoursRemaining: number;
+  /** "18 días" · "1 mes y 5 días" · "sin vencimiento" */
+  remainingLabel: string;
+  /** Días de anticipación con los que corresponde avisar. */
+  warningDays: number;
   alertLevel: SubscriptionAlertLevel;
   headline: string;
   description: string;
@@ -264,13 +313,17 @@ export function evaluateSubscriptionStatus(
       isTrial: true,
       isFoundingPromo: false,
       foundingSlot: null,
-      dailyRecordingLimitSec: null,
+      dailyRecordingLimitSec: TRIAL_DAILY_RECORDING_SEC,
       isIndefinite: false,
       isExpired: false,
+      readOnly: false,
       expiresAt: fallbackEnd,
       msRemaining: FREE_TRIAL_DAYS * DAY_MS,
       daysRemaining: FREE_TRIAL_DAYS,
+      monthsRemaining: 0,
       hoursRemaining: FREE_TRIAL_DAYS * 24,
+      remainingLabel: formatRemainingDuration(FREE_TRIAL_DAYS),
+      warningDays: TRIAL_WARNING_DAYS,
       alertLevel: 'ok',
       headline: `Prueba gratuita activa · quedan ${FREE_TRIAL_DAYS} días`,
       description: 'Tenés acceso completo al consultorio. Podés activar tu plan de 4 meses (USD 25/mes) o 12 meses (USD 20/mes) por transferencia bancaria.',
@@ -284,8 +337,10 @@ export function evaluateSubscriptionStatus(
   const dailyRecordingLimitSec =
     typeof sub.dailyRecordingLimitSec === 'number' && sub.dailyRecordingLimitSec > 0
       ? sub.dailyRecordingLimitSec
-      : isFoundingPromo && isTrial
-      ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+      : isTrial
+      ? isFoundingPromo
+        ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+        : TRIAL_DAILY_RECORDING_SEC
       : null;
 
   const tierLabel =
@@ -310,10 +365,14 @@ export function evaluateSubscriptionStatus(
       dailyRecordingLimitSec,
       isIndefinite: true,
       isExpired: false,
+      readOnly: false,
       expiresAt: Number.MAX_SAFE_INTEGER,
       msRemaining: Number.MAX_SAFE_INTEGER,
       daysRemaining: Number.MAX_SAFE_INTEGER,
+      monthsRemaining: Number.POSITIVE_INFINITY,
       hoursRemaining: Number.MAX_SAFE_INTEGER,
+      remainingLabel: 'sin vencimiento',
+      warningDays: 0,
       alertLevel: 'ok',
       headline: `${tierLabel} activo · Sin vencimiento`,
       description: 'Acceso completo habilitado de forma indefinida para este consultorio.',
@@ -326,15 +385,18 @@ export function evaluateSubscriptionStatus(
 
   const msRemaining = Math.max(0, expiresAt - now);
   const daysRemaining = msRemaining <= 0 ? 0 : Math.ceil(msRemaining / DAY_MS);
+  const monthsRemaining = daysRemaining <= 0 ? 0 : Math.floor(daysRemaining / 30);
   const hoursRemaining = msRemaining <= 0 ? 0 : Math.ceil(msRemaining / (60 * 60 * 1000));
   const isExpired = sub.status === 'expired' || msRemaining <= 0;
+  const warningDays = getExpirationWarningDays(sub.billingCycle, isTrial);
+  const remainingLabel = formatRemainingDuration(daysRemaining);
 
   let alertLevel: SubscriptionAlertLevel = 'ok';
   if (isExpired) {
     alertLevel = 'expired';
   } else if (daysRemaining <= EXPIRATION_CRITICAL_DAYS) {
     alertLevel = 'critical';
-  } else if (daysRemaining <= EXPIRATION_WARNING_DAYS) {
+  } else if (daysRemaining <= warningDays) {
     alertLevel = 'warning';
   }
 
@@ -355,11 +417,11 @@ export function evaluateSubscriptionStatus(
   if (alertLevel === 'expired') {
     headline = isTrial
       ? isFoundingPromo
-        ? 'Finalizó tu mes gratis promocional'
-        : 'Finalizó tu prueba gratuita de 7 días'
-      : `Venció la vigencia de ${tierLabel}`;
+        ? 'Finalizó tu mes gratis · cuenta en modo solo lectura'
+        : 'Finalizó tu prueba gratuita · cuenta en modo solo lectura'
+      : `Venció ${tierLabel} · cuenta en modo solo lectura`;
     description =
-      'Tus historias clínicas, odontogramas y pacientes siguen guardados de forma segura. Informá tu transferencia en USD para renovar o activar el plan.';
+      'Tus historias clínicas, odontogramas y pacientes siguen guardados y podés consultarlos y exportarlos. Para volver a crear o editar, informá tu transferencia en USD y reactivá el plan.';
   } else if (alertLevel === 'critical') {
     headline =
       hoursRemaining <= 24
@@ -369,13 +431,18 @@ export function evaluateSubscriptionStatus(
       ? 'Tenés hasta 1 hora/día de grabación y transcripción. Informá tu transferencia bancaria en USD para continuar con 50 h/mes (Plan Profesional) o 75 h/mes (Plan Extra).'
       : 'Realizá e informá tu transferencia bancaria en USD para evitar interrupciones en la agenda y el registro clínico.';
   } else if (alertLevel === 'warning') {
-    headline = `Aviso de vencimiento: quedan ${daysRemaining} ${daysRemaining === 1 ? 'día' : 'días'} en ${targetPlanForCopy}`;
-    description = `Vigencia hasta el ${formattedDate}. Podés renovar por transferencia en USD con descuento por 4 meses (-17%) o 12 meses (-33%).`;
-  } else {
-    headline = `${tierLabel} activo · ${daysRemaining} ${daysRemaining === 1 ? 'día restante' : 'días restantes'}`;
+    headline = `Quedan ${remainingLabel} de ${targetPlanForCopy} · vence el ${formattedDate}`;
     description =
-      isTrial && isFoundingPromo
-        ? `Mes gratis hasta el ${formattedDate} con tope de 1 hora diaria de grabación (${FOUNDING_PROMO_DAILY_RECORDING_SEC / 60} min/día).`
+      warningDays > MONTHLY_PLAN_WARNING_DAYS
+        ? `Te avisamos con 1 mes y 1 semana de anticipación. Renová por transferencia en USD y mantené el descuento por 4 meses (-17%) o 12 meses (-33%).`
+        : 'Te avisamos una semana antes. Renová por transferencia en USD para que no se interrumpa el registro clínico.';
+  } else {
+    headline = `${tierLabel} activo · ${remainingLabel} restantes`;
+    description =
+      isTrial
+        ? isFoundingPromo
+          ? `Mes gratis hasta el ${formattedDate} con tope de 1 hora diaria de grabación (${FOUNDING_PROMO_DAILY_RECORDING_SEC / 60} min/día).`
+          : `Prueba gratuita hasta el ${formattedDate} con tope de 1 hora diaria de grabación (${TRIAL_DAILY_RECORDING_SEC / 60} min/día).`
         : `Vigencia actual hasta el ${formattedDate} (${getCycleDisplayLabel(sub.billingCycle)}).`;
   }
 
@@ -389,10 +456,14 @@ export function evaluateSubscriptionStatus(
     dailyRecordingLimitSec,
     isIndefinite: false,
     isExpired,
+    readOnly: isExpired,
     expiresAt,
     msRemaining,
     daysRemaining,
+    monthsRemaining,
     hoursRemaining,
+    remainingLabel,
+    warningDays,
     alertLevel,
     headline,
     description,
@@ -475,10 +546,15 @@ export function getRecordingQuotaStatusCopy(
     };
   }
 
+  const dailyMinutes = Math.max(
+    1,
+    Math.round((quota?.dailyLimitSec || TRIAL_DAILY_RECORDING_SEC) / 60)
+  );
+  const dailyLabel = dailyMinutes === 60 ? '1 hora (60 min)' : `${dailyMinutes} minutos`;
   return {
-    shortBadge: 'Cupo diario 1h agotado',
-    headline: 'Alcanzaste el tope diario de 1 hora (60 min) de grabación.',
-    detail:
-      'Alcanzaste el límite diario de 1 hora (60 minutos) de grabación del mes gratis promocional. Volvé a grabar mañana o activá un plan pago.',
+    shortBadge:
+      dailyMinutes === 60 ? 'Cupo diario 1h agotado' : `Cupo diario ${dailyMinutes} min agotado`,
+    headline: `Alcanzaste el tope diario de ${dailyLabel} de grabación.`,
+    detail: `Alcanzaste el límite diario de ${dailyLabel} de grabación de tu plan actual. Volvé a grabar mañana o activá un plan pago.`,
   };
 }

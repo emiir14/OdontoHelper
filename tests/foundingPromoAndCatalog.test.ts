@@ -147,10 +147,10 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(promoAfterFive.slotsUsed).toBe(5);
     expect(promoAfterFive.slotsRemaining).toBe(0);
 
-    // 6th user gets standard 7-day trial, no founding promo, no daily recording cap
+    // 6th user gets standard 7-day trial (no founding promo) with the same 1h/day cap
     const sixth = await registerUser(env, 6);
     expect(sixth.foundingSlot).toBeNull();
-    expect(sixth.recordingQuota.dailyLimitSec).toBeNull();
+    expect(sixth.recordingQuota.dailyLimitSec).toBe(3600);
     expect(sixth.recordingQuota.blocked).toBe(false);
 
     const sixthBoot = (await (await callApi(env, '/api/bootstrap', { token: sixth.token })).json()) as {
@@ -164,8 +164,24 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     };
     expect(sixthBoot.subscription.isFoundingPromo).toBe(false);
     expect(sixthBoot.subscription.foundingSlot ?? null).toBeNull();
-    expect(sixthBoot.subscription.dailyRecordingLimitSec ?? null).toBeNull();
+    expect(sixthBoot.subscription.dailyRecordingLimitSec).toBe(3600);
     expect((sixthBoot.subscription.trialEndsAt || 0) - (sixthBoot.subscription.trialStartsAt || 0)).toBe(7 * dayMs);
+
+    // The 7-day trial is also hard-capped at 1h/day once 3600s are consumed.
+    const sixthConsume = await callApi(env, '/api/recording-quota/consume', {
+      method: 'POST',
+      token: sixth.token,
+      body: { seconds: 3600 },
+    });
+    expect(sixthConsume.status).toBe(200);
+    const sixthBlockedConsume = await callApi(env, '/api/recording-quota/consume', {
+      method: 'POST',
+      token: sixth.token,
+      body: { seconds: 30 },
+    });
+    expect(sixthBlockedConsume.status).toBe(429);
+    const sixthBlocked = (await sixthBlockedConsume.json()) as { code: string };
+    expect(sixthBlocked.code).toBe('DAILY_RECORDING_QUOTA_EXCEEDED');
   });
 
   it('tracks daily recording seconds and blocks Founding-5 users with 429 once 3600 sec/day is reached', async () => {

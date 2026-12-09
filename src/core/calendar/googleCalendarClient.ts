@@ -1,12 +1,4 @@
-import { FirebaseApp, getApp, getApps, initializeApp } from 'firebase/app';
-import {
-  Auth,
-  GoogleAuthProvider,
-  User,
-  getAuth,
-  onAuthStateChanged,
-  signInWithPopup,
-} from 'firebase/auth';
+import type { Auth, User } from 'firebase/auth';
 import { Appointment } from '../types';
 
 /**
@@ -70,24 +62,46 @@ let cachedAccessToken: string | null = null;
 let isSigningIn = false;
 let authInstance: Auth | null = null;
 
-function getFirebaseAppInstance(): FirebaseApp | null {
+type FirebaseAppModule = typeof import('firebase/app');
+type FirebaseAuthModule = typeof import('firebase/auth');
+
+/**
+ * Firebase se carga de forma diferida: el SDK (~150 KB) solo viaja al navegador
+ * cuando el profesional abre la integración de Google Calendar.
+ */
+async function loadFirebaseModules(): Promise<{
+  app: FirebaseAppModule;
+  auth: FirebaseAuthModule;
+} | null> {
+  const firebaseConfig = resolveFirebaseWebConfig();
+  if (!firebaseConfig?.apiKey || !firebaseConfig.projectId || !firebaseConfig.authDomain) {
+    return null;
+  }
   try {
-    const firebaseConfig = resolveFirebaseWebConfig();
-    if (!firebaseConfig?.apiKey || !firebaseConfig?.projectId || !firebaseConfig?.authDomain) {
-      return null;
-    }
-    return getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+    const [app, auth] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
+    return { app, auth };
   } catch {
     return null;
   }
 }
 
-function getFirebaseAuthInstance(): Auth | null {
+async function getFirebaseAuthInstance(): Promise<Auth | null> {
   if (authInstance) return authInstance;
-  const app = getFirebaseAppInstance();
-  if (!app) return null;
-  authInstance = getAuth(app);
-  return authInstance;
+  const modules = await loadFirebaseModules();
+  const firebaseConfig = resolveFirebaseWebConfig();
+  if (!modules || !firebaseConfig?.apiKey || !firebaseConfig.projectId || !firebaseConfig.authDomain) {
+    return null;
+  }
+  try {
+    const app =
+      modules.app.getApps().length > 0
+        ? modules.app.getApp()
+        : modules.app.initializeApp(firebaseConfig);
+    authInstance = modules.auth.getAuth(app);
+    return authInstance;
+  } catch {
+    return null;
+  }
 }
 
 export function isGoogleCalendarIntegrationAvailable(): boolean {
@@ -104,30 +118,45 @@ export function subscribeGoogleCalendarAuthState(
   onConnected: (user: User, token: string) => void,
   onDisconnected: () => void
 ): () => void {
-  const auth = getFirebaseAuthInstance();
-  if (!auth) {
-    onDisconnected();
-    return () => {};
-  }
-  return onAuthStateChanged(auth, (user) => {
-    if (user && cachedAccessToken) {
-      onConnected(user, cachedAccessToken);
-    } else if (!isSigningIn) {
-      cachedAccessToken = null;
+  let cancelled = false;
+  let unsubscribe: () => void = () => {};
+
+  void (async () => {
+    const modules = await loadFirebaseModules();
+    const auth = await getFirebaseAuthInstance();
+    if (cancelled) return;
+    if (!modules || !auth) {
       onDisconnected();
+      return;
     }
+    unsubscribe = modules.auth.onAuthStateChanged(auth, (user) => {
+      if (user && cachedAccessToken) {
+        onConnected(user, cachedAccessToken);
+      } else if (!isSigningIn) {
+        cachedAccessToken = null;
+        onDisconnected();
+      }
+    });
+  })().catch(() => {
+    if (!cancelled) onDisconnected();
   });
+
+  return () => {
+    cancelled = true;
+    unsubscribe();
+  };
 }
 
 export async function signInWithGoogleCalendar(): Promise<{
   user: User;
   accessToken: string;
 }> {
-  const auth = getFirebaseAuthInstance();
-  if (!auth) {
+  const modules = await loadFirebaseModules();
+  const auth = await getFirebaseAuthInstance();
+  if (!modules || !auth) {
     throw new Error('La configuración de Google Calendar no está disponible en este entorno.');
   }
-  const provider = new GoogleAuthProvider();
+  const provider = new modules.auth.GoogleAuthProvider();
   for (const scope of GOOGLE_CALENDAR_SCOPES) {
     provider.addScope(scope);
   }
@@ -135,8 +164,8 @@ export async function signInWithGoogleCalendar(): Promise<{
 
   isSigningIn = true;
   try {
-    const result = await signInWithPopup(auth, provider);
-    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const result = await modules.auth.signInWithPopup(auth, provider);
+    const credential = modules.auth.GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('No se recibió token de acceso de Google Calendar.');
     }
@@ -152,7 +181,7 @@ export async function signInWithGoogleCalendar(): Promise<{
 
 export async function signOutGoogleCalendar(): Promise<void> {
   cachedAccessToken = null;
-  const auth = getFirebaseAuthInstance();
+  const auth = await getFirebaseAuthInstance();
   if (auth) {
     await auth.signOut();
   }

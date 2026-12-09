@@ -60,6 +60,7 @@ import {
 import { ReportTypeId } from '../core/clinic/reportEngine';
 import {
   calculatePlanPricing,
+  evaluateSubscriptionStatus,
   getRecordingQuotaStatusCopy,
 } from '../core/clinic/subscriptionPlans';
 import {
@@ -201,6 +202,20 @@ function withPatientIndexes(
 
 let lastReportedRecordingSec = 0;
 let quotaAutoStopInProgress = false;
+
+const SUBSCRIPTION_READ_ONLY_MESSAGE =
+  'Tu suscripción venció: la cuenta quedó en modo solo lectura. Podés consultar y exportar tus datos, y renovar por transferencia desde Configuración.';
+
+/** Mensaje a mostrar cuando no se puede grabar (cuota agotada o cuenta en solo lectura). */
+function getRecordingBlockedMessage(
+  subscription: AppState['workspaceSubscription'],
+  quota: AppState['recordingQuota']
+): string {
+  if (evaluateSubscriptionStatus(subscription).readOnly) {
+    return SUBSCRIPTION_READ_ONLY_MESSAGE;
+  }
+  return getRecordingQuotaStatusCopy(quota).detail;
+}
 
 async function flushPendingRecordingQuota(
   currentSec: number,
@@ -1320,7 +1335,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   startRecording: async (reference = '', consentGiven = true, options = {}) => {
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
+      get().showToast(
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
+        'warning'
+      );
       return;
     }
 
@@ -1344,7 +1362,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws) return;
 
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
+      get().showToast(
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
+        'warning'
+      );
       return;
     }
 
@@ -1528,7 +1549,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   appendRecordingToSession: async (sessionId: string) => {
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
+      get().showToast(
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
+        'warning'
+      );
       return;
     }
 
@@ -1545,7 +1569,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws) return;
 
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(getRecordingQuotaStatusCopy(get().recordingQuota).detail, 'warning');
+      get().showToast(
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
+        'warning'
+      );
       return;
     }
 
@@ -2281,7 +2308,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   importAudioFile: async (file: File, reference = '') => {
     if (get().isRecordingQuotaBlocked()) {
       get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé mañana.',
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
         'warning'
       );
       return;
@@ -2301,7 +2328,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     if (get().isRecordingQuotaBlocked()) {
       get().showToast(
-        'Alcanzaste tu límite diario de 1 hora de grabación del mes gratis promocional. Volvé mañana.',
+        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
         'warning'
       );
       return;
@@ -3737,6 +3764,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   isRecordingQuotaBlocked: () => {
+    if (evaluateSubscriptionStatus(get().workspaceSubscription).readOnly) return true;
     const quota = get().recordingQuota;
     if (!hasActiveRecordingCap(quota) || !quota) return false;
     const dailyHit = Boolean(

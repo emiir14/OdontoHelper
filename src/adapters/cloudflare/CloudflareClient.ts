@@ -30,11 +30,13 @@ const AUTH_TOKEN_KEY = 'oh_auth_token_v1';
 
 export class CloudflareApiError extends Error {
   public readonly status: number;
+  public readonly code?: string;
 
-  constructor(message: string, status = 500) {
+  constructor(message: string, status = 500, code?: string) {
     super(message);
     this.name = 'CloudflareApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -88,19 +90,21 @@ export async function apiRequest<T>(
   });
 
   const payload = (await response.json().catch(() => null)) as
-    | ({ ok?: boolean; error?: string } & T)
+    | ({ ok?: boolean; error?: string; code?: string } & T)
     | null;
 
   if (!response.ok) {
     if (response.status === 401 && path !== '/api/auth/login') {
       throw new CloudflareApiError(
         payload?.error || 'AUTH_REQUIRED',
-        401
+        401,
+        payload?.code
       );
     }
     throw new CloudflareApiError(
       payload?.error || `Error de servidor (${response.status}).`,
-      response.status
+      response.status,
+      payload?.code
     );
   }
 
@@ -126,7 +130,8 @@ export interface BootstrapResponse extends AuthSessionBundle {
   providers: Provider[];
   appointments: Appointment[];
   sessions: Session[];
-  transcriptSegments: TranscriptSegment[];
+  /** Se carga bajo demanda por sesión (`/api/sessions/:id/transcripts`). */
+  transcriptSegments?: TranscriptSegment[];
   activityLog: ActivityLogEntry[];
   professionals: ClinicProfessional[];
   clinicalEvolutions: ClinicalEvolutionEntry[];
@@ -135,7 +140,8 @@ export interface BootstrapResponse extends AuthSessionBundle {
   treatmentPlans: TreatmentPlan[];
   financialTransactions: FinancialTransaction[];
   labOrders: LabOrder[];
-  patientFiles: PatientFileAttachment[];
+  /** Ya no se incluye en el bootstrap: se carga por paciente (`/api/patient-files?patientId=...`). */
+  patientFiles?: PatientFileAttachment[];
   patientShares: PatientShareLink[];
   subscription: WorkspaceSubscription | null;
   transferRequests: SubscriptionTransferRequest[];

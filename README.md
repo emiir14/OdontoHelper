@@ -17,9 +17,9 @@
 
 ## Requisitos Previos
 
-- Node.js 22+ (utiliza `node:sqlite` nativo para ejecutar exactamente la misma lógica D1 en desarrollo local y pruebas).
-- Cuenta gratuita de Cloudflare (`wrangler`) para desplegar Workers + D1.
-- Clave gratuita de Groq (`GROQ_API_KEY`) obtenida en [console.groq.com](https://console.groq.com/keys).
+- Node.js 22.12 o superior (utiliza `node:sqlite` nativo para ejecutar exactamente la misma lógica D1 en desarrollo local y pruebas). Recomendado Node 24 LTS.
+- Cuenta de Cloudflare (`wrangler`) para desplegar Workers + D1. Funciona en free tier; Workers Paid (USD 5/mes) es recomendable para producción.
+- Clave de Groq (`GROQ_API_KEY`) obtenida en [console.groq.com](https://console.groq.com/keys). Es una sola clave del servidor: la cuota se controla por consultorio en D1.
 
 ---
 
@@ -48,29 +48,25 @@
 
 ---
 
-## Despliegue en Cloudflare (Free Tier)
+## Despliegue en Cloudflare
 
-1. **Crear base de datos D1 (una sola vez):**
-   ```bash
-   npx wrangler d1 create odontohelper-db
-   ```
-   Copiá el `database_id` generado en `wrangler.jsonc`.
+La guía completa, paso a paso, está en **[DEPLOY.md](DEPLOY.md)**. Resumen:
 
-2. **Aplicar migraciones y seed inicial (2 pacientes + 1 proveedor + usuario `drtest`):**
-   ```bash
-   npx wrangler d1 migrations apply odontohelper-db --remote
-   ```
+```bash
+npx wrangler login
+npm run db:create        # copiar database_id en wrangler.jsonc
+npm run db:migrate       # migraciones + seed demo
+npx wrangler secret put GROQ_API_KEY
+npm run deploy
+```
 
-3. **Configurar el secreto de Groq en Cloudflare Workers:**
-   ```bash
-   npx wrangler secret put GROQ_API_KEY
-   ```
+Verificación: `GET /api/health` debe devolver `ok: true` y `groqProxyConfigured: true`.
 
-4. **Compilar y desplegar:**
-   ```bash
-   npm run build
-   npx wrangler deploy
-   ```
+Seguimiento de consumo de dictado por consultorio:
+
+```bash
+npm run usage:report
+```
 
 ---
 

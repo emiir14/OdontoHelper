@@ -8,9 +8,18 @@
     "start": "node server.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node -e \"const fs=require('fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true})\"",
     "lint": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:dry": "npm run build && wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "secret:groq": "node scripts/push-groq-secret.mjs",
+    "worker:dev": "npm run build && wrangler dev",
+    "db:create": "wrangler d1 create odontohelper-db",
+    "db:migrate": "wrangler d1 migrations apply odontohelper-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply odontohelper-db --local",
+    "usage:report": "node scripts/usage-report.mjs",
+    "usage:report:local": "node scripts/usage-report.mjs --local"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -30,6 +39,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "tailwindcss": "^4.3.3",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "wrangler": "^4.171.1"
   }
 }

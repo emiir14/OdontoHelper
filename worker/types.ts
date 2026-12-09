@@ -57,6 +57,8 @@ export interface WorkerEnv {
   FILES_BUCKET?: R2Bucket;
   GROQ_API_KEY?: string;
   GROQ_PROXY_REQUIRE_AUTH?: string;
+  /** Poner en "0" para deshabilitar el ingreso demo en producción. */
+  ALLOW_DEMO_LOGIN?: string;
   AUTH_SECRET?: string;
   SITE_URL?: string;
 }

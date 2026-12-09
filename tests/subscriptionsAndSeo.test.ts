@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   DAY_MS,
   FREE_TRIAL_DAYS,
+  MONTHLY_PLAN_WARNING_DAYS,
+  MULTI_MONTH_PLAN_WARNING_DAYS,
   SUBSCRIPTION_PLANS,
+  TRIAL_WARNING_DAYS,
   URUGUAY_BANK_TRANSFER_INFO,
   buildTransferWhatsappUrl,
   buildWorkspaceTransferCode,
   calculatePlanPricing,
   evaluateSubscriptionStatus,
+  formatRemainingDuration,
+  getExpirationWarningDays,
   getMonthlyRecordingLimitSecForPlan,
   getRecordingQuotaStatusCopy,
 } from '../src/core/clinic/subscriptionPlans';
@@ -77,7 +82,7 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     expect(evalFreshTrial.daysRemaining).toBe(7);
     expect(evalFreshTrial.alertLevel).toBe('ok');
 
-    // Paid plans within <= 5 days trigger warning, <= 1 day trigger critical, <= 0 trigger expired
+    // Paid plans within <= 7 days (monthly) trigger warning, <= 1 day critical, <= 0 expired
     for (const tier of ['base', 'extra', 'mega'] as const) {
       const subWarning: WorkspaceSubscription = {
         ...freshTrial,
@@ -101,7 +106,55 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
       const evalExp = evaluateSubscriptionStatus(subExpired, now);
       expect(evalExp.alertLevel).toBe('expired');
       expect(evalExp.isExpired).toBe(true);
+      expect(evalExp.readOnly).toBe(true);
     }
+  });
+
+  it('avisa 7 días antes en planes mensuales y 1 mes + 1 semana antes en 4/12 meses', () => {
+    const now = 1_750_000_000_000;
+    const paid = (billingCycle: 'monthly' | 'quarterly' | 'annual', days: number): WorkspaceSubscription => ({
+      workspaceId: 'ws_aviso',
+      planTier: 'base',
+      billingCycle,
+      status: 'active',
+      trialStartsAt: now - 400 * DAY_MS,
+      trialEndsAt: now - 300 * DAY_MS,
+      currentPeriodStart: now - 10 * DAY_MS,
+      currentPeriodEnd: now + days * DAY_MS,
+      lastPaymentMethod: 'bank_transfer',
+      createdAt: now - 400 * DAY_MS,
+      updatedAt: now,
+    });
+
+    expect(MONTHLY_PLAN_WARNING_DAYS).toBe(7);
+    expect(MULTI_MONTH_PLAN_WARNING_DAYS).toBe(35);
+    expect(TRIAL_WARNING_DAYS).toBe(3);
+    expect(getExpirationWarningDays('monthly')).toBe(7);
+    expect(getExpirationWarningDays('quarterly')).toBe(35);
+    expect(getExpirationWarningDays('annual')).toBe(35);
+    expect(getExpirationWarningDays('monthly', true)).toBe(3);
+
+    // Plan mes a mes: avisa desde los 7 días.
+    expect(evaluateSubscriptionStatus(paid('monthly', 6), now).alertLevel).toBe('warning');
+    expect(evaluateSubscriptionStatus(paid('monthly', 8), now).alertLevel).toBe('ok');
+
+    // Planes de 4 y 12 meses: avisa desde los 35 días (1 mes + 1 semana).
+    expect(evaluateSubscriptionStatus(paid('quarterly', 34), now).alertLevel).toBe('warning');
+    expect(evaluateSubscriptionStatus(paid('quarterly', 36), now).alertLevel).toBe('ok');
+    expect(evaluateSubscriptionStatus(paid('annual', 30), now).alertLevel).toBe('warning');
+    expect(evaluateSubscriptionStatus(paid('annual', 36), now).alertLevel).toBe('ok');
+
+    // Restante legible en días y meses.
+    expect(formatRemainingDuration(1)).toBe('1 día');
+    expect(formatRemainingDuration(12)).toBe('12 días');
+    expect(formatRemainingDuration(30)).toBe('1 mes');
+    expect(formatRemainingDuration(35)).toBe('1 mes y 5 días');
+    expect(formatRemainingDuration(365)).toBe('12 meses y 5 días');
+
+    const evalAnnual = evaluateSubscriptionStatus(paid('annual', 35), now);
+    expect(evalAnnual.remainingLabel).toBe('1 mes y 5 días');
+    expect(evalAnnual.headline).toContain('Quedan 1 mes y 5 días');
+    expect(evalAnnual.readOnly).toBe(false);
   });
 
   it('generates workspace transfer code and WhatsApp confirmation message', () => {

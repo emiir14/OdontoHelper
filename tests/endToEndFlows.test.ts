@@ -311,14 +311,16 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
       patients: Patient[];
       clinicalEvolutions: ClinicalEvolutionEntry[];
       odontograms: Array<{ id: string }>;
-      patientFiles: Array<{ id: string }>;
       treatmentPlans: Array<{ id: string }>;
       financialTransactions: Array<{ id: string }>;
     };
     expect(bootB.patients.map((p) => p.id)).toContain('pat_shared_e2e');
     expect(bootB.clinicalEvolutions.map((e) => e.id)).toContain('evo_owner_1');
     expect(bootB.odontograms.map((o) => o.id)).toContain('odo_owner_1');
-    expect(bootB.patientFiles.map((f) => f.id)).toContain('pfile_owner_1');
+    const sharedFilesB = (await (
+      await callApi(env, '/api/patient-files?patientId=pat_shared_e2e', { token: authB.token })
+    ).json()) as { files: Array<{ id: string }> };
+    expect(sharedFilesB.files.map((f) => f.id)).toContain('pfile_owner_1');
     // Private budgets & finances stay isolated
     expect(bootB.treatmentPlans).toHaveLength(0);
     expect(bootB.financialTransactions).toHaveLength(0);
@@ -372,7 +374,6 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     const bootA = (await bootARes.json()) as {
       clinicalEvolutions: ClinicalEvolutionEntry[];
       odontograms: Array<{ id: string }>;
-      patientFiles: Array<{ id: string }>;
     };
     expect(bootA.clinicalEvolutions.map((e) => e.id)).toEqual(
       expect.arrayContaining(['evo_owner_1', 'evo_recipient_1'])
@@ -380,7 +381,10 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     expect(bootA.odontograms.map((o) => o.id)).toEqual(
       expect.arrayContaining(['odo_owner_1', 'odo_recipient_1'])
     );
-    expect(bootA.patientFiles.map((f) => f.id)).toEqual(
+    const sharedFilesA = (await (
+      await callApi(env, '/api/patient-files?patientId=pat_shared_e2e', { token: authA.token })
+    ).json()) as { files: Array<{ id: string }> };
+    expect(sharedFilesA.files.map((f) => f.id)).toEqual(
       expect.arrayContaining(['pfile_owner_1', 'pfile_recipient_1'])
     );
 
@@ -418,12 +422,14 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
       await callApi(env, '/api/bootstrap', { token: authA.token })
     ).json()) as {
       clinicalEvolutions: ClinicalEvolutionEntry[];
-      patientFiles: Array<{ id: string }>;
     };
     expect(bootAAfterCrossDel.clinicalEvolutions.map((e) => e.id)).toEqual(
       expect.arrayContaining(['evo_owner_1', 'evo_recipient_1'])
     );
-    expect(bootAAfterCrossDel.patientFiles.map((f) => f.id)).toContain('pfile_recipient_1');
+    const filesAAfterCrossDel = (await (
+      await callApi(env, '/api/patient-files?patientId=pat_shared_e2e', { token: authA.token })
+    ).json()) as { files: Array<{ id: string }> };
+    expect(filesAAfterCrossDel.files.map((f) => f.id)).toContain('pfile_recipient_1');
 
     const evoByB = bootA.clinicalEvolutions.find((e) => e.id === 'evo_recipient_1')!;
     expect(canMutateClinicalRecord(evoByB, authA.workspace.id, authA.user.id)).toBe(false);

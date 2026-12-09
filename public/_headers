@@ -1,0 +1,27 @@
+# Cabeceras de seguridad y caché para los assets estáticos servidos por Workers.
+# Documentación: https://developers.cloudflare.com/workers/static-assets/headers/
+#
+# Nota: este archivo NO se aplica a las respuestas generadas por el Worker
+# (rutas /api/*), que ya fijan sus propias cabeceras en worker/router.ts.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+
+# Assets con hash en el nombre (generados por Vite): cacheables para siempre.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# El service worker y su registro deben revalidarse siempre para no quedar
+# atrapados en una versión vieja de la PWA.
+/sw.js
+  Cache-Control: no-store
+
+/registerSW.js
+  Cache-Control: no-store
+
+/manifest.webmanifest
+  Cache-Control: public, max-age=0, must-revalidate

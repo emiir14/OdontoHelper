@@ -9,10 +9,12 @@ import {
   DEFAULT_USD_EXCHANGE_RATE,
 } from '../src/core/clinic/clinicHelpers.ts';
 import {
+  evaluateSubscriptionStatus,
   FOUNDING_PROMO_DAILY_RECORDING_SEC,
   FOUNDING_PROMO_FREE_DAYS,
   FOUNDING_PROMO_MAX_SLOTS,
   getMonthlyRecordingLimitSecForPlan,
+  TRIAL_DAILY_RECORDING_SEC,
 } from '../src/core/clinic/subscriptionPlans.ts';
 import type {
   CurrencyCode,
@@ -29,6 +31,12 @@ import {
   sha256Hex,
   verifyPassword,
 } from './crypto.ts';
+import {
+  getNextQuotaMidnightIso,
+  getNextQuotaMonthStartIso,
+  getQuotaDayKey,
+  getQuotaMonthKey,
+} from './quotaTime.ts';
 import {
   mapActivityLogRow,
   mapAppointmentRow,
@@ -309,26 +317,6 @@ function decodeDataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: s
   return { bytes, mimeType };
 }
 
-function getUtcDayKey(now = Date.now()): string {
-  return new Date(now).toISOString().slice(0, 10);
-}
-
-function getNextUtcMidnightIso(now = Date.now()): string {
-  const d = new Date(now);
-  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 0, 0, 0);
-  return new Date(next).toISOString();
-}
-
-function getUtcMonthKey(now = Date.now()): string {
-  return new Date(now).toISOString().slice(0, 7);
-}
-
-function getNextUtcMonthStartIso(now = Date.now()): string {
-  const d = new Date(now);
-  const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 0, 0, 0, 0);
-  return new Date(next).toISOString();
-}
-
 function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
   if (quota.blockedReason === 'monthly') {
     const limitHours = Math.round((quota.monthlyLimitSec || 180_000) / 3600);
@@ -343,11 +331,15 @@ function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
       recordingQuota: quota,
     };
   }
+  const dailyMinutes = Math.max(
+    1,
+    Math.round((quota.dailyLimitSec || TRIAL_DAILY_RECORDING_SEC) / 60)
+  );
+  const dailyLabel = dailyMinutes === 60 ? '1 hora (60 minutos)' : `${dailyMinutes} minutos`;
   return {
     ok: false,
     code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
-    error:
-      'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional.',
+    error: `Alcanzaste el tope diario de ${dailyLabel} de grabación de tu plan actual. Podés volver a grabar mañana o activar un plan pago.`,
     recordingQuota: quota,
   };
 }
@@ -372,8 +364,8 @@ async function getWorkspaceRecordingQuota(
   workspaceId: string,
   now = Date.now()
 ): Promise<RecordingQuotaStatus> {
-  const dayKey = getUtcDayKey(now);
-  const monthKey = getUtcMonthKey(now);
+  const dayKey = getQuotaDayKey(now);
+  const monthKey = getQuotaMonthKey(now);
   const [subRes, usageDayRes, usageMonthRes] = await db.batch<Record<string, unknown>>([
     db
       .prepare(
@@ -417,8 +409,8 @@ async function getWorkspaceRecordingQuota(
   const dailyLimitSec =
     rawLimit && rawLimit > 0
       ? rawLimit
-      : isFoundingPromo && planTier === 'trial'
-      ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+      : planTier === 'trial'
+      ? TRIAL_DAILY_RECORDING_SEC
       : null;
 
   const monthlyLimitSec = getMonthlyRecordingLimitSecForPlan(planTier);
@@ -454,8 +446,8 @@ async function getWorkspaceRecordingQuota(
     remainingSecondsThisMonth,
     blockedReason,
     blocked,
-    resetsAtIso: getNextUtcMidnightIso(now),
-    resetsMonthAtIso: getNextUtcMonthStartIso(now),
+    resetsAtIso: getNextQuotaMidnightIso(now),
+    resetsMonthAtIso: getNextQuotaMonthStartIso(now),
   };
 }
 
@@ -711,16 +703,7 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
   if (auth) {
     const quota = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
     if (quota.blocked) {
-      return json(
-        {
-          ok: false,
-          code: 'DAILY_RECORDING_QUOTA_EXCEEDED',
-          error:
-            'Alcanzaste el tope diario de 1 hora (60 minutos) de grabación del mes gratis promocional. Podrás volver a grabar mañana o activar un plan sin límite.',
-          recordingQuota: quota,
-        },
-        429
-      );
+      return json(buildRecordingQuotaBlockedPayload(quota), 429);
     }
   }
 
@@ -745,15 +728,9 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
     return errorJson('Falta el archivo de audio en el campo "file".', 400);
   }
 
-  const consumeSecondsRaw = incomingForm.get('consumeSeconds');
-  const consumeSeconds =
-    typeof consumeSecondsRaw === 'string' ? Math.max(0, Math.round(Number(consumeSecondsRaw) || 0)) : 0;
-
-  if (auth) {
-    const quotaCheck = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
-    if (quotaCheck.blocked) {
-      return json(buildRecordingQuotaBlockedPayload(quotaCheck), 429);
-    }
+  const actualFileSize = typeof (file as File).size === 'number' ? (file as File).size : 0;
+  if (actualFileSize > MAX_GROQ_UPLOAD_BYTES) {
+    return errorJson('El archivo de audio supera el límite permitido para un bloque.', 413);
   }
 
   const requestedModel = String(incomingForm.get('model') || 'whisper-large-v3-turbo');
@@ -784,28 +761,31 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
     return errorJson('Error de red al comunicarse con Groq.', 502);
   }
 
-  if (auth && upstreamRes.ok && consumeSeconds > 0) {
-    await consumeWorkspaceRecordingSeconds(env.DB, auth.workspaceId, consumeSeconds);
-  }
+  const buildProxyHeaders = (upstream: Response): Headers => {
+    const headers = new Headers();
+    headers.set(
+      'Content-Type',
+      upstream.headers.get('content-type') || 'application/json; charset=utf-8'
+    );
+    headers.set('Cache-Control', 'no-store');
+    for (const h of [
+      'retry-after',
+      'x-ratelimit-limit-audio-seconds',
+      'x-ratelimit-remaining-audio-seconds',
+      'x-ratelimit-limit-requests',
+      'x-ratelimit-remaining-requests',
+    ]) {
+      const val = upstream.headers.get(h);
+      if (val) headers.set(h, val);
+    }
+    return headers;
+  };
 
-  const headers = new Headers();
-  const contentType = upstreamRes.headers.get('content-type');
-  headers.set('Content-Type', contentType || 'application/json; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
-  for (const h of [
-    'retry-after',
-    'x-ratelimit-limit-audio-seconds',
-    'x-ratelimit-remaining-audio-seconds',
-    'x-ratelimit-limit-requests',
-    'x-ratelimit-remaining-requests',
-  ]) {
-    const val = upstreamRes.headers.get(h);
-    if (val) headers.set(h, val);
-  }
-
+  // La cuota se descuenta del lado del cliente (cada 10 s de grabación) y el
+  // Worker la valida antes de llamar a Groq, así no se contabiliza dos veces.
   return new Response(upstreamRes.body, {
     status: upstreamRes.status,
-    headers,
+    headers: buildProxyHeaders(upstreamRes),
   });
 }
 
@@ -820,7 +800,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
     providersRes,
     appointmentsRes,
     sessionsRes,
-    segmentsRes,
     activityRes,
     professionalsRes,
     evolutionsRes,
@@ -829,7 +808,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
     plansRes,
     transactionsRes,
     labOrdersRes,
-    filesRes,
     sharesRes,
     subscriptionRes,
     transfersRes,
@@ -849,9 +827,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
       .bind(wsId),
     db
       .prepare(`SELECT * FROM sessions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`)
-      .bind(wsId),
-    db
-      .prepare(`SELECT * FROM transcript_segments WHERE workspace_id = ? ORDER BY start_sec ASC`)
       .bind(wsId),
     db
       .prepare(`SELECT * FROM activity_logs WHERE workspace_id = ? ORDER BY created_at DESC LIMIT 200`)
@@ -876,9 +851,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
       .bind(wsId),
     db
       .prepare(`SELECT * FROM lab_orders WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
-      .bind(wsId),
-    db
-      .prepare(`SELECT * FROM patient_files WHERE workspace_id = ? ORDER BY created_at DESC`)
       .bind(wsId),
     db
       .prepare(
@@ -924,7 +896,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   let sharedEvolutions: ReturnType<typeof mapEvolutionRow>[] = [];
   let sharedOdontograms: ReturnType<typeof mapOdontogramRow>[] = [];
   let sharedPeriodontograms: ReturnType<typeof mapPeriodontogramRow>[] = [];
-  let sharedFiles: ReturnType<typeof mapPatientFileRow>[] = [];
 
   const incomingPatientIds = Array.from(
     new Set(acceptedIncomingShares.map((s) => s.patientId).filter((id) => !ownPatientIds.has(id)))
@@ -951,11 +922,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
           `SELECT * FROM periodontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
         )
         .bind(...bidirectionalSharedPatientIds),
-      db
-        .prepare(
-          `SELECT * FROM patient_files WHERE patient_id IN (${clinicalPlaceholders}) ORDER BY created_at DESC`
-        )
-        .bind(...bidirectionalSharedPatientIds),
     ];
 
     if (incomingPatientIds.length > 0) {
@@ -965,18 +931,16 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
           .prepare(`SELECT * FROM patients WHERE id IN (${patientPlaceholders}) AND deleted_at IS NULL`)
           .bind(...incomingPatientIds)
       );
-      const [spRes, seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>(queries);
+      const [spRes, seRes, soRes, speRes] = await db.batch<Record<string, unknown>>(queries);
       sharedPatients = spRes.results.map(mapPatientRow);
       sharedEvolutions = seRes.results.map(mapEvolutionRow);
       sharedOdontograms = soRes.results.map(mapOdontogramRow);
       sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
-      sharedFiles = sfRes.results.map(mapPatientFileRow);
     } else {
-      const [seRes, soRes, speRes, sfRes] = await db.batch<Record<string, unknown>>(queries);
+      const [seRes, soRes, speRes] = await db.batch<Record<string, unknown>>(queries);
       sharedEvolutions = seRes.results.map(mapEvolutionRow);
       sharedOdontograms = soRes.results.map(mapOdontogramRow);
       sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
-      sharedFiles = sfRes.results.map(mapPatientFileRow);
     }
   }
 
@@ -1019,7 +983,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
     providers: providersRes.results.map(mapProviderRow),
     appointments: appointmentsRes.results.map(mapAppointmentRow),
     sessions: sessionsRes.results.map(mapSessionRow),
-    transcriptSegments: segmentsRes.results.map(mapTranscriptSegmentRow),
     activityLog: activityRes.results.map(mapActivityLogRow),
     professionals: professionalsRes.results.map(mapProfessionalRow),
     clinicalEvolutions: dedupeById([...evolutionsRes.results.map(mapEvolutionRow), ...sharedEvolutions]),
@@ -1031,7 +994,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
     treatmentPlans: plansRes.results.map(mapTreatmentPlanRow),
     financialTransactions: transactionsRes.results.map(mapTransactionRow),
     labOrders: labOrdersRes.results.map(mapLabOrderRow),
-    patientFiles: dedupeById([...filesRes.results.map(mapPatientFileRow), ...sharedFiles]),
     patientShares,
     subscription: subscriptionRes.results[0]
       ? mapSubscriptionRow(subscriptionRes.results[0])
@@ -1057,6 +1019,34 @@ async function handleSoftDeleteById(
   return json({ ok: true });
 }
 
+/** Rutas de escritura que siguen habilitadas con la suscripción vencida. */
+const WRITE_PATHS_ALLOWED_WHEN_EXPIRED = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/demo',
+  '/api/auth/logout',
+  '/api/auth/change-password',
+  // Permite informar la transferencia y reactivar el plan.
+  '/api/subscriptions/transfer',
+]);
+
+async function getWorkspaceSubscriptionAccess(
+  db: D1Database,
+  workspaceId: string,
+  now = Date.now()
+): Promise<{
+  subscription: ReturnType<typeof mapSubscriptionRow>;
+  evaluation: ReturnType<typeof evaluateSubscriptionStatus>;
+} | null> {
+  const row = await db
+    .prepare(`SELECT * FROM workspace_subscriptions WHERE workspace_id = ? LIMIT 1`)
+    .bind(workspaceId)
+    .first<Record<string, unknown>>();
+  if (!row) return null;
+  const subscription = mapSubscriptionRow(row);
+  return { subscription, evaluation: evaluateSubscriptionStatus(subscription, now) };
+}
+
 export async function handleWorkerRequest(request: Request, env: WorkerEnv): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -1073,6 +1063,33 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
   // Ensure schema & clean seed exist
   await ensureDatabaseReady(env.DB);
+
+  // Suscripción vencida = solo lectura: se permiten GET/HEAD (consultar y exportar)
+  // y las rutas de auth/renovación. El resto de las escrituras se rechaza sin tocar D1.
+  if (method !== 'GET' && method !== 'HEAD' && !WRITE_PATHS_ALLOWED_WHEN_EXPIRED.has(path)) {
+    const gateAuth = await resolveAuth(request, env.DB);
+    if (gateAuth) {
+      const access = await getWorkspaceSubscriptionAccess(env.DB, gateAuth.workspaceId);
+      if (access?.evaluation.readOnly) {
+        return json(
+          {
+            ok: false,
+            code: 'SUBSCRIPTION_EXPIRED',
+            error:
+              'Tu suscripción venció. La cuenta quedó en modo solo lectura: podés consultar y exportar tus datos, y renovar por transferencia desde Configuración.',
+            subscription: access.subscription,
+            subscriptionStatus: {
+              isExpired: true,
+              expiresAt: access.evaluation.expiresAt,
+              alertLevel: access.evaluation.alertLevel,
+              remainingLabel: access.evaluation.remainingLabel,
+            },
+          },
+          403
+        );
+      }
+    }
+  }
 
   // Public token-authenticated ICS calendar feed
   if (path === '/api/agenda-feed.ics' && method === 'GET') {
@@ -1230,6 +1247,9 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   if (path === '/api/auth/demo' && method === 'POST') {
+    if (env.ALLOW_DEMO_LOGIN === '0') {
+      return errorJson('El ingreso demo está deshabilitado en este entorno.', 404);
+    }
     const demoUser = await env.DB
       .prepare(`SELECT id, default_workspace_id FROM users WHERE id = ? LIMIT 1`)
       .bind(DEMO_USER_ID)

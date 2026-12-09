@@ -1,4 +1,8 @@
 export const INIT_SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS workspaces (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -434,6 +438,9 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_appointments_ws_date ON appointments(workspace_id, deleted_at, date)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_ws ON sessions(workspace_id, deleted_at, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_segments_session ON transcript_segments(session_id, start_sec)`,
+  `CREATE INDEX IF NOT EXISTS idx_segments_ws ON transcript_segments(workspace_id, start_sec)`,
+  `CREATE INDEX IF NOT EXISTS idx_activity_logs_ws ON activity_logs(workspace_id, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_glossary_ws ON glossary_entries(workspace_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_evolutions_ws_pat ON clinical_evolutions(workspace_id, patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_evolutions_pat ON clinical_evolutions(patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_odontograms_ws_pat ON odontograms(workspace_id, patient_id, deleted_at)`,

@@ -4,6 +4,7 @@ import {
   FOUNDING_PROMO_DAILY_RECORDING_SEC,
   FOUNDING_PROMO_FREE_DAYS,
   FREE_TRIAL_DAYS,
+  TRIAL_DAILY_RECORDING_SEC,
 } from '../src/core/clinic/subscriptionPlans.ts';
 import type { Patient, Provider } from '../src/core/types.ts';
 import { generateOpaqueToken, hashPassword } from './crypto.ts';
@@ -253,7 +254,12 @@ export async function provisionWorkspaceDefaults(
       : null;
   const isFoundingPromo = Boolean(foundingSlot);
   const trialDays = isFoundingPromo ? FOUNDING_PROMO_FREE_DAYS : FREE_TRIAL_DAYS;
-  const dailyRecordingLimitSec = isFoundingPromo ? FOUNDING_PROMO_DAILY_RECORDING_SEC : null;
+  // La demo no tiene tope; todo workspace en prueba (fundador o 7 días) queda en 1 h/día.
+  const dailyRecordingLimitSec = input.isDemoWorkspace
+    ? null
+    : isFoundingPromo
+    ? FOUNDING_PROMO_DAILY_RECORDING_SEC
+    : TRIAL_DAILY_RECORDING_SEC;
 
   const statements: D1PreparedStatement[] = [
     db
@@ -324,8 +330,8 @@ export async function provisionWorkspaceDefaults(
           : isFoundingPromo
           ? `Mes gratis promocional (#${foundingSlot}/5) · Tope 1 h/día de grabación`
           : input.intendedPlan
-          ? `Prueba gratuita de 7 días (plan elegido: ${input.intendedPlan})`
-          : 'Prueba gratuita de 7 días',
+          ? `Prueba gratuita de 7 días (plan elegido: ${input.intendedPlan}) · Tope 1 h/día`
+          : 'Prueba gratuita de 7 días · Tope 1 h/día de grabación',
         now,
         now
       ),
@@ -401,6 +407,13 @@ async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
 
 const initializedDbs = new WeakMap<object, Promise<void>>();
 
+/**
+ * Subir esta versión cuando cambien `INIT_SCHEMA_STATEMENTS` o `ensureSchemaUpgrades`.
+ * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
+ * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
+ */
+const SCHEMA_VERSION = '2026-12-08.1';
+
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const existing = initializedDbs.get(db as unknown as object);
   if (existing) {
@@ -408,6 +421,17 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   }
 
   const initPromise = (async () => {
+    await db
+      .prepare(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+      .run();
+    const versionRow = await db
+      .prepare(`SELECT value FROM app_meta WHERE key = 'schema_version' LIMIT 1`)
+      .first<{ value: string }>();
+
+    if (versionRow?.value === SCHEMA_VERSION) {
+      return;
+    }
+
     const schemaBatch = INIT_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
     await runBatchChunked(db, schemaBatch);
     await ensureSchemaUpgrades(db);
@@ -523,6 +547,14 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
 
       await runBatchChunked(db, seedEntities);
     }
+
+    await db
+      .prepare(
+        `INSERT INTO app_meta (key, value) VALUES ('schema_version', ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+      )
+      .bind(SCHEMA_VERSION)
+      .run();
   })().catch((err) => {
     initializedDbs.delete(db as unknown as object);
     throw err;

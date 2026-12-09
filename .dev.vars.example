@@ -1,0 +1,10 @@
+# Copiá este archivo a `.dev.vars` para desarrollo local con `wrangler dev`
+# o `wrangler d1 ... --local`. Nunca se despliega y está fuera de git.
+#
+# En producción estas variables se cargan una sola vez con:
+#   npx wrangler secret put GROQ_API_KEY
+#
+# GROQ_API_KEY es una única clave del servidor (no una por usuario).
+# La cuota de cada consultorio se controla por workspace en D1.
+GROQ_API_KEY=
+GROQ_PROXY_REQUIRE_AUTH=1

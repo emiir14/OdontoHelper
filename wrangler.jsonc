@@ -1,23 +1,39 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "odontohelper",
-  "main": "worker/index.ts",
-  "compatibility_date": "2025-05-01",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "odontohelper-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID",
-      "migrations_dir": "migrations"
-    }
-  ],
-  "vars": {
-    "GROQ_PROXY_REQUIRE_AUTH": "1"
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "odontohelper",
+	"main": "worker/index.ts",
+	// Subir esta fecha al actualizar el runtime. Nunca puede ser futura respecto de wrangler.
+	"compatibility_date": "2026-11-01",
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS",
+		"not_found_handling": "single-page-application",
+		// Solo las rutas /api/* invocan el Worker: el resto lo sirve la CDN de assets
+		// (gratis e ilimitado, no consume la cuota de Workers).
+		"run_worker_first": [
+			"/api/*"
+		]
+	},
+	"observability": {
+		"enabled": true
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "odontohelper-db",
+			"database_id": "9838b879-870b-4272-aec2-865824605a32",
+			"migrations_dir": "migrations"
+		}
+	],
+	// R2 opcional para radiografías, fotos clínicas y PDFs.
+	// 1) npx wrangler r2 bucket create odontohelper-files
+	// 2) descomentar el bloque de abajo y volver a desplegar.
+	// Sin R2, los archivos se guardan como data URL dentro de D1 (máx. 2 MB por fila,
+	// 500 MB por base) — suficiente para probar, no para producción.
+	// "r2_buckets": [
+	//   { "binding": "FILES_BUCKET", "bucket_name": "odontohelper-files" }
+	// ],
+	"vars": {
+		"GROQ_PROXY_REQUIRE_AUTH": "1"
+	}
 }

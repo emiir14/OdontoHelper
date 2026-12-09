@@ -485,6 +485,13 @@ export const SettingsView: React.FC = () => {
             ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/70 text-amber-950 dark:text-amber-100'
             : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/70 text-slate-800 dark:text-slate-200';
         const transferCode = workspace ? buildWorkspaceTransferCode(workspace.id) : 'OH-CONSULTORIO';
+        const expiresLabel = subEval.isIndefinite
+          ? 'Sin vencimiento'
+          : new Intl.DateTimeFormat('es-UY', {
+              day: '2-digit',
+              month: 'short',
+              year: 'numeric',
+            }).format(new Date(subEval.expiresAt));
 
         return (
           <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
@@ -527,6 +534,35 @@ export const SettingsView: React.FC = () => {
                 </span>
               </div>
               <p className="text-[11px] opacity-85 leading-relaxed">{subEval.description}</p>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 mt-1 border-t border-current/15 text-[11px]">
+                <div className="min-w-0">
+                  <div className="opacity-70">Plan</div>
+                  <div className="font-semibold truncate">{subEval.tierLabel}</div>
+                </div>
+                <div className="min-w-0">
+                  <div className="opacity-70">Ciclo</div>
+                  <div className="font-semibold truncate">
+                    {subEval.isIndefinite ? 'Indefinido' : getCycleDisplayLabel(subEval.billingCycle)}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className="opacity-70">Vence</div>
+                  <div className="font-semibold tabular-nums truncate">{expiresLabel}</div>
+                </div>
+                <div className="min-w-0">
+                  <div className="opacity-70">
+                    {subEval.isExpired ? 'Estado' : 'Le quedan'}
+                  </div>
+                  <div
+                    className={`font-semibold tabular-nums truncate ${
+                      subEval.isExpired ? 'text-rose-700 dark:text-rose-300' : ''
+                    }`}
+                  >
+                    {subEval.isExpired ? 'Solo lectura · renovar' : subEval.remainingLabel}
+                  </div>
+                </div>
+              </div>
 
               {recordingQuota?.dailyLimitSec && (
                 <div className="pt-2 mt-2 border-t border-current/15 space-y-1.5">
