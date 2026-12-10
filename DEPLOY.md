@@ -153,6 +153,32 @@ npm run deploy
 El script hace `vite build` y `wrangler deploy`. Al terminar imprime la URL
 `https://odontohelper.<tu-subdominio>.workers.dev`.
 
+### 7.1 Despliegue automático con GitHub Actions
+
+El repo incluye `.github/workflows/deploy.yml`, que en **cada push a `main`** (y también
+a mano desde la pestaña *Actions*) hace:
+
+1. `npm ci` e instalación de dependencias.
+2. `npm run lint` y `npx vitest run` (si falla, no se despliega).
+3. `wrangler d1 migrations apply odontohelper-db --remote`: aplica **solo** las
+   migraciones nuevas. Si no hay archivos nuevos, no hace nada.
+4. `npm run build`.
+5. `wrangler deploy`.
+
+Para que funcione, una sola vez:
+
+1. Creá un **API Token** en <https://dash.cloudflare.com/profile/api-tokens> con la
+   plantilla **Edit Cloudflare Workers** y agregá el permiso **D1 → Edit**. Copiá el token.
+2. En GitHub: repositorio → *Settings* → *Secrets and variables* → *Actions* →
+   *New repository secret*, y agregá:
+   - `CLOUDFLARE_API_TOKEN` = el token del paso 1.
+   - `CLOUDFLARE_ACCOUNT_ID` = `c9b3141135917789810f6064c39c2a15`.
+3. Listo: el próximo push a `main` despliega solo. Los secretos del Worker
+   (`GROQ_API_KEY`) no se tocan ni se borran en cada deploy.
+
+> Los secretos nunca se guardan en el repo ni se muestran en los logs. El token del
+> paso 1 se puede revocar cuando quieras desde el dashboard de Cloudflare.
+
 ## 8. Verificar el despliegue
 
 ```bash
