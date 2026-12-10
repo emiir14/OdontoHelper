@@ -37,7 +37,7 @@ export const PrivacyView: React.FC = () => {
             2. Transcripción exclusiva con Groq
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Con el aviso de privacidad aceptado, el Worker de Cloudflare reenvía el audio al endpoint de Groq usando el secreto del servidor (GROQ_API_KEY) sin persistir la grabación en disco.
+            Con el aviso de privacidad aceptado, el audio sale de este dispositivo, pasa por el Worker de OdontoHelper en Cloudflare (que no lo almacena ni lo persiste en disco) y se procesa en los servidores de Groq usando el secreto del servidor (GROQ_API_KEY). El proveedor puede retener las entradas hasta 30 días salvo que esté activo Zero Data Retention en su consola.
           </p>
         </div>
 

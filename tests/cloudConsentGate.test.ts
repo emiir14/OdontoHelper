@@ -51,7 +51,7 @@ describe('cloud consent gate', () => {
     });
   });
 
-  it('si el profesional rechaza, continúa en local y desactiva la nube', async () => {
+  it('si el profesional cancela o no acepta, no inicia grabación local ni desactiva la nube', async () => {
     const { store, config } = await loadStore();
     config.writeGroqConfig({ enabled: true, consentAccepted: false });
 
@@ -59,13 +59,14 @@ describe('cloud consent gate', () => {
     await store.getState().resolveCloudConsent(false);
 
     expect(store.getState().pendingCloudConsent).toBeNull();
+    expect(store.getState().isRecording).toBe(false);
     const saved = config.readGroqConfig({ force: true });
     expect(saved.consentAccepted).toBe(false);
-    expect(saved.enabled).toBe(false);
+    expect(saved.enabled).toBe(true);
 
-    // Al quedar desactivada, la próxima grabación no vuelve a interrumpir.
+    // Como no aceptó, la próxima grabación vuelve a pedir consentimiento.
     await store.getState().startRecording('');
-    expect(store.getState().pendingCloudConsent).toBeNull();
+    expect(store.getState().pendingCloudConsent).toMatchObject({ kind: 'start-recording' });
   });
 
   it('si el profesional acepta, persiste el consentimiento y retoma la grabación', async () => {

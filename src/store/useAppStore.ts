@@ -1471,15 +1471,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!pending) return;
     set({ pendingCloudConsent: null });
 
-    if (accepted) {
-      writeGroqConfig({ consentAccepted: true, enabled: true });
-    } else {
-      writeGroqConfig({ enabled: false });
-      get().showToast(
-        'Groq quedó desactivado. El audio se grabará en memoria para exportar en .wav; podés activar Groq desde Configuración.',
-        'info'
-      );
+    if (!accepted) {
+      return;
     }
+
+    writeGroqConfig({ consentAccepted: true, enabled: true });
 
     if (pending.kind === 'start-recording') {
       await get().startRecordingNow(pending.reference, pending.consentGiven, pending.options);

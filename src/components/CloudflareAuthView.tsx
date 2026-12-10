@@ -7,7 +7,6 @@ import {
   Lock,
   Mail,
   RotateCw,
-  ShieldCheck,
   Sparkles,
   Stethoscope,
   User,
@@ -137,10 +136,6 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
         <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xl p-6 sm:p-8 space-y-6">
           <div className="flex items-center justify-between gap-3">
             <OdontoHelperLogo />
-            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 dark:text-teal-300">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>Cloudflare D1</span>
-            </span>
           </div>
 
           <div className="space-y-1">
@@ -153,7 +148,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {mode === 'login'
-                ? 'Accedé a tus historias clínicas, odontogramas, agenda y dictado por voz con Groq.'
+                ? 'Accedé a tus historias clínicas, odontogramas, agenda y dictado por voz.'
                 : hasFoundingPromo
                 ? 'Los primeros 5 usuarios registrados obtienen 1 mes completo gratis con tope de 1 hora diaria de grabación.'
                 : 'Empezá tu prueba gratuita de 7 días sin tarjeta. Tu espacio multi-dispositivo queda listo al instante.'}
@@ -338,9 +333,6 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
             >
               Probar demo con 2 pacientes y 1 proveedor ({TEST_AUTH_USERNAME} / {TEST_AUTH_PASSWORD})
             </Button>
-            <p className="text-[11px] text-center text-slate-400 dark:text-slate-500">
-              Cada consultorio cuenta con aislamiento multitenant en Cloudflare D1 y transcripción con Groq.
-            </p>
           </div>
         </div>
       </div>
