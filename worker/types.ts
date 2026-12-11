@@ -51,8 +51,16 @@ export interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface EmailBindingMessage {
+  to: string;
+  from: string;
+  subject: string;
+  text?: string;
+  html?: string;
+}
+
 export interface SendEmailBinding {
-  send(message: unknown): Promise<void>;
+  send(message: EmailBindingMessage): Promise<unknown>;
 }
 
 export interface WorkerEnv {
