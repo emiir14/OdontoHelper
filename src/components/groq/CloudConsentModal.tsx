@@ -55,8 +55,7 @@ export const CloudConsentModal: React.FC = () => {
     >
       <div className="space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
         <p>
-          Es dato sensible de salud: antes de continuar, asegurate de haber informado al paciente y
-          contar con su consentimiento para el registro de la consulta.
+          Es dato sensible de salud.
         </p>
         <p>
           El audio se sube y se procesa únicamente para transcribir la consulta a texto clínico, sin
