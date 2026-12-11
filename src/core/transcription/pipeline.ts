@@ -1,4 +1,4 @@
-import { applyGlossary, DEFAULT_GENERAL_GLOSSARY } from '../../../config/glossary';
+import { applyGlossary, DEFAULT_DENTAL_GLOSSARY } from '../../../config/glossary';
 import { isConsecutiveDuplicate, isHallucination } from '../../../config/hallucinations';
 import type {
   IAudioStore,
@@ -47,6 +47,24 @@ export interface PipelineRunInfo {
 export interface PipelineOptions {
   onCloudUnavailable?: (reason: string) => void;
   onCloudTooShort?: (message: string) => void;
+}
+
+/**
+ * Combina el glosario base con el del consultorio.
+ * Las entradas del consultorio pisan a las base cuando corrigen el mismo término.
+ */
+function mergeGlossaryEntries(
+  ...lists: Array<Array<{ incorrect: string; correct: string }>>
+): Array<{ incorrect: string; correct: string }> {
+  const merged = new Map<string, { incorrect: string; correct: string }>();
+  for (const list of lists) {
+    for (const entry of list) {
+      const key = entry?.incorrect?.trim().toLowerCase();
+      if (!key) continue;
+      merged.set(key, entry);
+    }
+  }
+  return [...merged.values()];
 }
 
 export class TranscriptionPipeline {
@@ -175,10 +193,10 @@ export class TranscriptionPipeline {
         activeBackend: 'groq',
       });
 
-      const glossaryEntries = [
-        ...DEFAULT_GENERAL_GLOSSARY,
-        ...(transcriptionMode === 'dental' ? await this.glossaryRepo.getAll(workspaceId) : []),
-      ];
+      const glossaryEntries =
+        transcriptionMode === 'dental'
+          ? mergeGlossaryEntries(DEFAULT_DENTAL_GLOSSARY, await this.glossaryRepo.getAll(workspaceId))
+          : [];
       const prompt = buildSegmentPrompt(transcriptionMode);
 
       const cloud = await transcribeInCloud({
@@ -214,7 +232,8 @@ export class TranscriptionPipeline {
         if (!rawText) continue;
         if (isHallucination(rawText) || isConsecutiveDuplicate(rawText, previousText)) continue;
 
-        const processedText = applyGlossary(rawText, glossaryEntries);
+        const processedText =
+          transcriptionMode === 'dental' ? applyGlossary(rawText, glossaryEntries) : rawText;
 
         const segment: TranscriptSegment = {
           id: `seg_${sessionId}_${now}_${i}`,

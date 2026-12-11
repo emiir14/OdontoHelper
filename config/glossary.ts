@@ -194,22 +194,85 @@ export const DEFAULT_DENTAL_GLOSSARY: DentalGlossaryPair[] = [
   { incorrect: 'odontogram', correct: 'odontograma' },
   { incorrect: 'floración dental', correct: 'fluoración dental' },
   { incorrect: 'amnesis', correct: 'anamnesis' },
-];
 
-/**
- * Correcciones seguras para dictado general (filiación, anamnesis y farmacología).
- * No incluyen términos que puedan cambiar el sentido de una conversación común.
- */
-export const DEFAULT_GENERAL_GLOSSARY: DentalGlossaryPair[] = [
-  { incorrect: 'en alapril', correct: 'enalapril' },
+  // Vocabulario clínico uruguayo y expresiones frecuentes del paciente
+  { incorrect: 'sarro', correct: 'tártaro dental' },
+  { incorrect: 'sarro dental', correct: 'tártaro dental' },
+  { incorrect: 'empaste', correct: 'restauración dental' },
+  { incorrect: 'empaste dental', correct: 'restauración dental' },
+  { incorrect: 'arreglo dental', correct: 'restauración dental' },
+  { incorrect: 'arreglar la muela', correct: 'restaurar la pieza dental' },
+  { incorrect: 'sacar la muela', correct: 'exodoncia' },
+  { incorrect: 'sacar una muela', correct: 'exodoncia' },
+  { incorrect: 'sacar el diente', correct: 'exodoncia' },
+  { incorrect: 'limpieza dental', correct: 'profilaxis dental' },
+  { incorrect: 'destartraje', correct: 'detartraje' },
+  { incorrect: 'diente de leche', correct: 'diente deciduo' },
+  { incorrect: 'muela de leche', correct: 'molar deciduo' },
+  { incorrect: 'frenos', correct: 'brackets' },
+  { incorrect: 'aparato de ortodoncia', correct: 'ortodoncia' },
+  { incorrect: 'guardia nocturna', correct: 'placa miorrelajante' },
+  { incorrect: 'aclaramiento dental', correct: 'blanqueamiento dental' },
+  { incorrect: 'invisalign', correct: 'alineadores transparentes' },
+  { incorrect: 'carne de salud', correct: 'carné de salud' },
+  { incorrect: 'fonasa', correct: 'FONASA' },
+  { incorrect: 'asse', correct: 'ASSE' },
+  { incorrect: 'msp', correct: 'MSP' },
+  { incorrect: 'policlinica', correct: 'policlínica' },
+  { incorrect: 'odontologo', correct: 'odontólogo' },
+  { incorrect: 'odontologa', correct: 'odontóloga' },
+  { incorrect: 'odontologia', correct: 'odontología' },
+
+  // Farmacología frecuente en la historia clínica
   { incorrect: 'alapril', correct: 'enalapril' },
-  { incorrect: 'hipinefrina', correct: 'epinefrina' },
-  { incorrect: 'submandilares', correct: 'submandibulares' },
-  { incorrect: 'lidocaina', correct: 'lidocaína' },
+  { incorrect: 'en alapril', correct: 'enalapril' },
   { incorrect: 'losartan', correct: 'losartán' },
+  { incorrect: 'eutirox', correct: 'levotiroxina' },
+  { incorrect: 'levo tiroxina', correct: 'levotiroxina' },
+  { incorrect: 'diclofenac', correct: 'diclofenaco' },
+  { incorrect: 'ketorolac', correct: 'ketorolaco' },
+  { incorrect: 'rivaroxaban', correct: 'rivaroxabán' },
+  { incorrect: 'apixaban', correct: 'apixabán' },
+  { incorrect: 'clonazepan', correct: 'clonazepam' },
+  { incorrect: 'escitalopran', correct: 'escitalopram' },
+  { incorrect: 'sintrom', correct: 'acenocumarol' },
+  { incorrect: 'xarelto', correct: 'rivaroxabán' },
+  { incorrect: 'eliquis', correct: 'apixabán' },
+  { incorrect: 'noradrenalina', correct: 'norepinefrina' },
+  { incorrect: 'articaina', correct: 'articaína' },
+  { incorrect: 'prilocaina', correct: 'prilocaína' },
+  { incorrect: 'bupivacaina', correct: 'bupivacaína' },
+  { incorrect: 'lidocaina', correct: 'lidocaína' },
+  { incorrect: 'hipinefrina', correct: 'epinefrina' },
+
+  // Términos odontológicos adicionales y siglas
+  { incorrect: 'carie', correct: 'caries' },
+  { incorrect: 'xerostomia', correct: 'xerostomía' },
+  { incorrect: 'trismus', correct: 'trismo' },
+  { incorrect: 'disfuncion temporomandibular', correct: 'disfunción temporomandibular' },
+  { incorrect: 'ortopantomografia', correct: 'ortopantomografía' },
+  { incorrect: 'panoramica', correct: 'panorámica' },
+  { incorrect: 'bite wing', correct: 'aleta de mordida' },
+  { incorrect: 'cbct', correct: 'CBCT' },
+  { incorrect: 'tomografia cone beam', correct: 'tomografía de haz cónico (CBCT)' },
+  { incorrect: 'injerto oseo', correct: 'injerto óseo' },
+  { incorrect: 'elevacion de seno', correct: 'elevación de seno maxilar' },
+  { incorrect: 'sinus lift', correct: 'elevación de seno maxilar' },
+  { incorrect: 'protesis fija', correct: 'prótesis fija' },
+  { incorrect: 'protesis removible', correct: 'prótesis removible' },
+  { incorrect: 'incrustacion', correct: 'incrustación' },
+  { incorrect: 'irrigacion', correct: 'irrigación' },
+  { incorrect: 'edta', correct: 'EDTA' },
+  { incorrect: 'ferulizacion', correct: 'ferulización' },
+  { incorrect: 'ferula', correct: 'férula' },
+  { incorrect: 'extraccion', correct: 'extracción' },
+  { incorrect: 'microabrasion', correct: 'microabrasión' },
+  { incorrect: 'elasticos', correct: 'elásticos' },
+  { incorrect: 'atm', correct: 'ATM' },
 ];
 
 /**
+ * Correcciones para dictado clínico odontológico.
  * Apply glossary transformations safely using word boundaries and case insensitivity
  */
 export function applyGlossary(text: string, glossary: DentalGlossaryPair[]): string {

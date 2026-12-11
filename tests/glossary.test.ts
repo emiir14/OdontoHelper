@@ -34,4 +34,16 @@ describe('Dental Glossary Post-Processing', () => {
 
     expect(output).toBe(input);
   });
+
+  it('should normalize Uruguayan clinical expressions and common medication names', () => {
+    const input =
+      'El paciente dice que tiene sarro, quiere un empaste y sacar una muela. Toma losartan y eutirox.';
+    const output = applyGlossary(input, DEFAULT_DENTAL_GLOSSARY);
+
+    expect(output).toContain('tártaro dental');
+    expect(output).toContain('restauración dental');
+    expect(output).toContain('exodoncia');
+    expect(output).toContain('losartán');
+    expect(output).toContain('levotiroxina');
+  });
 });

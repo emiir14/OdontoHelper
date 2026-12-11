@@ -7,13 +7,14 @@ import { TranscriptionMode } from '../types';
  */
 
 const CLINICAL_WHISPER_INITIAL_PROMPT =
-  'Conversación clínica odontológica en español rioplatense. Se registran datos del paciente: nombre completo, documento DNI o cédula de identidad, fecha de nacimiento, sexo femenino o masculino, teléfono, correo electrónico, domicilio, ocupación, estado civil, contacto de emergencia, obra social o FONASA. ' +
-  'Antecedentes médicos: hipertensión arterial, diabetes, cardiopatía, trastornos de coagulación, alergia a la penicilina, embarazo, bruxismo, tabaquismo, medicación habitual como enalapril, metformina, ibuprofeno o amoxicilina. ' +
-  'Odontograma FDI: pieza 11, 16, 26, 36, 46. Diagnóstico: caries oclusal, pulpitis irreversible, periodontitis, gingivitis. Tratamiento: endodoncia, conductometría, obturación con composite, exodoncia, implante, profilaxis. ' +
-  'Se dictan indicaciones, próximo control y observaciones con puntuación clara.';
+  'Conversación clínica odontológica en español rioplatense de Uruguay. Paciente: nombre completo, cédula o DNI, nacimiento, sexo, teléfono, correo, domicilio, ocupación, estado civil, contacto de emergencia, FONASA, ASSE, mutualista, policlínica, carné de salud. ' +
+  'Antecedentes: hipertensión, diabetes, cardiopatía, anticoagulantes, alergia a penicilina, embarazo, bruxismo, tabaquismo; medicación: enalapril, losartán, metformina, levotiroxina, ibuprofeno, amoxicilina, metronidazol, clindamicina, warfarina, rivaroxabán. ' +
+  'Odontograma FDI piezas 11, 16, 26, 36, 46. Diagnóstico: caries, pulpitis, periodontitis, gingivitis, pericoronaritis, alveolitis, ATM. ' +
+  'Tratamiento: endodoncia, conductometría, gutapercha, composite, exodoncia, tercer molar, implante, injerto óseo, elevación de seno, ortodoncia, brackets, alineadores, prótesis fija y removible, detartraje, raspaje, profilaxis, blanqueamiento. ' +
+  'El paciente dice sarro, empaste, sacar una muela, frenos o limpieza; se registran como términos clínicos.';
 
 const GENERAL_WHISPER_INITIAL_PROMPT =
-  'Conversación natural en español rioplatense con palabras claras y puntuación correcta.';
+  'Conversación natural en español rioplatense de Uruguay con palabras claras y puntuación correcta.';
 
 /**
  * Builds a bounded prompt combining domain context with the tail of the previous segment
