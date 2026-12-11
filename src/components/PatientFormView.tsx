@@ -116,7 +116,7 @@ export const PatientFormView: React.FC = () => {
       ? {
           ...EMPTY_FORM,
           ...voiceIntakeDraft.extractedPatient,
-          anamnesis: {},
+          anamnesis: voiceIntakeDraft.extractedPatient.anamnesis || {},
           sourceSessionId: voiceIntakeDraft.sessionId,
         }
       : EMPTY_FORM;
@@ -167,14 +167,21 @@ export const PatientFormView: React.FC = () => {
 
   const handleExtractFromText = (text: string, sessionId?: string) => {
     const extracted = extractPatientFromTranscript(text);
+    const { anamnesis: extractedAnamnesis, ...primitiveFields } = extracted;
     setForm((prev) => ({
       ...prev,
       ...Object.fromEntries(
-        Object.entries(extracted).filter(([, val]) => Boolean(val && String(val).trim()))
+        Object.entries(primitiveFields).filter(
+          ([, val]) => typeof val === 'string' && val.trim().length > 0
+        )
       ),
+      anamnesis: {
+        ...(prev.anamnesis || {}),
+        ...(extractedAnamnesis || {}),
+      },
       sourceSessionId: sessionId || prev.sourceSessionId,
     }));
-    showToast('Campos del paciente completados desde el dictado', 'success');
+    showToast('Campos y antecedentes del paciente completados desde el dictado', 'success');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

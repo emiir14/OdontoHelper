@@ -246,7 +246,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {isAuthenticated && onGoToWorkspace ? (
               <a
-                href="/dictar"
+                href="/inicio"
                 onClick={(e) => {
                   e.preventDefault();
                   onGoToWorkspace();
@@ -318,7 +318,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex gap-2">
               {isAuthenticated && onGoToWorkspace ? (
                 <a
-                  href="/dictar"
+                  href="/inicio"
                   onClick={(e) => {
                     e.preventDefault();
                     setMobileMenuOpen(false);
@@ -910,7 +910,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               Preguntas
             </a>
             <a
-              href={isAuthenticated ? '/dictar' : '/login'}
+              href="/privacidad"
+              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            >
+              Privacidad y Términos
+            </a>
+            <a
+              href={isAuthenticated ? '/inicio' : '/login'}
               onClick={(e) => {
                 e.preventDefault();
                 if (isAuthenticated && onGoToWorkspace) {

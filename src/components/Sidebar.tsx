@@ -34,6 +34,7 @@ import {
   LayoutGrid,
   Cake,
   CalendarCheck,
+  BookMarked,
 } from 'lucide-react';
 import { resolvePractitionerDisplay, toLocalIsoDate } from '../core/clinic/clinicHelpers';
 import { REPORT_DEFINITIONS, ReportTypeId } from '../core/clinic/reportEngine';
@@ -46,7 +47,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
-const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'privacy'];
+const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail'];
 
 const REPORT_ICONS: Record<ReportTypeId, React.ComponentType<{ className?: string }>> = {
   caja: Wallet,
@@ -130,6 +131,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     providers,
     appointments,
     labOrders,
+    treatmentCatalog,
     professionals,
     activeProfessionalId,
     profile,
@@ -471,6 +473,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
               <button
                 type="button"
+                onClick={() => handleNavigate('manage-catalog')}
+                title="Administrar Arancel"
+                className={navItemClass(currentView === 'manage-catalog')}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <BookMarked className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+                  {!collapsed && <span className="truncate">Administrar Arancel</span>}
+                </span>
+                {!collapsed && treatmentCatalog.length > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                    {treatmentCatalog.length}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => handleNavigate('activity-log')}
                 title="Historial de actividad"
                 className={navItemClass(currentView === 'activity-log')}
@@ -485,7 +504,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => handleNavigate('settings')}
                 title="Configuración"
-                className={navItemClass(currentView === 'settings')}
+                className={navItemClass(currentView === 'settings' || currentView === 'privacy')}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Settings className="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
@@ -570,31 +589,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Active Practitioner Footer */}
-      <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/80 shrink-0 space-y-1">
-        {!collapsed && (
-          <button
-            type="button"
-            onClick={() => {
-              guardNavigation(() => {
-                onCloseMobile();
-                window.history.pushState(null, '', '/');
-                window.dispatchEvent(new PopStateEvent('popstate'));
-              });
-            }}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-          >
-            <span>Portada comercial y planes</span>
-            <span>/</span>
-          </button>
-        )}
+      <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/80 shrink-0">
         <button
           type="button"
-          onClick={() => handleNavigate('settings')}
-          title={`${practitioner.name} · ${practitioner.meta}`}
+          onClick={() => handleNavigate('profile')}
+          title={`${practitioner.name} · Mi Perfil`}
           className={`w-full flex items-center gap-2.5 rounded-xl transition-colors cursor-pointer ${
             collapsed ? 'justify-center p-1.5' : 'px-2.5 py-2 text-left'
           } ${
-            currentView === 'settings'
+            currentView === 'profile'
               ? 'bg-teal-50 dark:bg-teal-950/60'
               : 'hover:bg-slate-100 dark:hover:bg-slate-800/80'
           }`}

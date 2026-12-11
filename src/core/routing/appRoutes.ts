@@ -13,6 +13,7 @@ export type RoutableAppView =
   | 'recording'
   | 'detail'
   | 'privacy'
+  | 'profile'
   | 'patients-search'
   | 'patient-new'
   | 'provider-new'
@@ -25,6 +26,7 @@ export type RoutableAppView =
   | 'reports'
   | 'manage-patients'
   | 'manage-providers'
+  | 'manage-catalog'
   | 'activity-log'
   | 'settings';
 
@@ -93,7 +95,7 @@ export interface ParsedRouteState {
 
 export const LOGIN_ROUTE = '/login';
 export const SIGNUP_ROUTE = '/registro';
-export const DEFAULT_AUTHENTICATED_ROUTE = '/dictar';
+export const DEFAULT_AUTHENTICATED_ROUTE = '/inicio';
 
 export const PUBLIC_MARKETING_ROUTES: PublicMarketingRoute[] = [
   'landing',
@@ -489,6 +491,20 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     };
   }
 
+  if (!second && first === 'perfil') {
+    return {
+      ...base,
+      currentView: 'profile',
+    };
+  }
+
+  if (!second && first === 'privacidad') {
+    return {
+      ...base,
+      currentView: 'privacy',
+    };
+  }
+
   if (first === 'dictar') {
     if (!second) return { ...base, currentView: 'home' };
     if (second === 'grabando') return { ...base, currentView: 'recording' };
@@ -576,7 +592,9 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
   if (first === 'herramientas') {
     if (second === 'pacientes') return { ...base, currentView: 'manage-patients' };
     if (second === 'proveedores') return { ...base, currentView: 'manage-providers' };
+    if (second === 'arancel') return { ...base, currentView: 'manage-catalog' };
     if (second === 'actividad') return { ...base, currentView: 'activity-log' };
+    if (second === 'privacidad') return { ...base, currentView: 'privacy' };
     if (second === 'configuracion') return { ...base, currentView: 'settings' };
     return { ...base, currentView: 'manage-patients' };
   }
@@ -629,18 +647,21 @@ export function buildAppUrl(state: RouteStateInput): string {
 
   switch (state.currentView) {
     case 'home':
-      basePath = DEFAULT_AUTHENTICATED_ROUTE;
+      basePath = '/dictar';
       break;
     case 'recording':
       basePath = '/dictar/grabando';
       break;
     case 'privacy':
-      basePath = '/dictar/privacidad';
+      basePath = '/herramientas/privacidad';
+      break;
+    case 'profile':
+      basePath = '/perfil';
       break;
     case 'detail':
       basePath = isOpaqueEntityId(state.currentSessionId)
         ? `/dictar/${state.currentSessionId}`
-        : DEFAULT_AUTHENTICATED_ROUTE;
+        : '/dictar';
       break;
     case 'patients-search': {
       if (isOpaqueEntityId(state.selectedPatientId)) {
@@ -686,6 +707,9 @@ export function buildAppUrl(state: RouteStateInput): string {
     case 'manage-providers':
       basePath = '/herramientas/proveedores';
       break;
+    case 'manage-catalog':
+      basePath = '/herramientas/arancel';
+      break;
     case 'activity-log':
       basePath = '/herramientas/actividad';
       break;
@@ -721,7 +745,8 @@ export function getModuleDocumentTitle(state: RouteStateInput): string {
     home: 'Dictar historia clínica · OdontoHelper',
     recording: 'Grabación en curso · OdontoHelper',
     detail: 'Detalle de dictado · OdontoHelper',
-    privacy: 'Privacidad y seguridad · OdontoHelper',
+    privacy: 'Privacidad y términos · OdontoHelper',
+    profile: 'Mi Perfil · OdontoHelper',
     'patients-search': state.selectedPatientId
       ? 'Ficha clínica · OdontoHelper'
       : 'Buscar Paciente · OdontoHelper',
@@ -740,6 +765,7 @@ export function getModuleDocumentTitle(state: RouteStateInput): string {
     reports: 'Reportes · OdontoHelper',
     'manage-patients': 'Administrar Pacientes · OdontoHelper',
     'manage-providers': 'Administrar Proveedores · OdontoHelper',
+    'manage-catalog': 'Administrar Arancel · OdontoHelper',
     'activity-log': 'Historial de actividad · OdontoHelper',
     settings: 'Configuración · OdontoHelper',
   };

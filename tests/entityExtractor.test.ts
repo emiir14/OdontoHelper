@@ -26,6 +26,59 @@ describe('extractPatientFromTranscript', () => {
     expect(res.chiefComplaint).toContain('pieza 3.6');
     expect(res.notes).toContain('3.6');
   });
+
+  it('extracts all filiation fields and ticks every positive anamnesis checkbox while respecting negations', () => {
+    const fullDictation = [
+      'Paciente Lucía Fernández, sexo femenino, documento DNI 35.420.118, 36 años, fecha de nacimiento 12 de mayo de 1990,',
+      'teléfono 099 412 890, teléfono alternativo 2408 1122, correo lucia punto fernandez arroba gmail punto com,',
+      'domicilio Av. 18 de Julio 1234, cobertura FONASA, afiliado 405012, ocupación docente, estado civil casada,',
+      'contacto de emergencia Juan Gómez, teléfono de emergencia 098 123 456.',
+      'Alergias: penicilina.',
+      'Antecedentes médicos: hipertensión arterial controlada, diabetes tipo 2, cardiopatía leve, trastornos de coagulación, reacción adversa a la anestesia, bruxismo nocturno, tabaquismo, embarazo de 14 semanas, antecedentes infecciosos previos.',
+      'Medicación habitual: enalapril 10 mg, metformina 850 mg.',
+      'Motivo de consulta: dolor agudo al morder en pieza 4.6.',
+    ].join(' ');
+
+    const res = extractPatientFromTranscript(fullDictation);
+
+    expect(res.fullName).toBe('Lucía Fernández');
+    expect(res.documentType).toBe('DNI');
+    expect(res.dni).toBe('35.420.118');
+    expect(res.gender).toBe('F');
+    expect(res.age).toBe('36');
+    expect(res.birthDate).toBe('1990-05-12');
+    expect(res.phone).toBe('099 412 890');
+    expect(res.secondaryPhone).toBe('2408 1122');
+    expect(res.email).toBe('lucia.fernandez@gmail.com');
+    expect(res.address).toBe('Av. 18 de Julio 1234');
+    expect(res.insuranceProvider).toBe('FONASA');
+    expect(res.insuranceNumber).toBe('405012');
+    expect(res.occupation).toBe('Docente');
+    expect(res.maritalStatus).toBe('Casada');
+    expect(res.emergencyContactName).toBe('Juan Gómez');
+    expect(res.emergencyContactPhone).toBe('098 123 456');
+    expect(res.allergies).toContain('penicilina');
+    expect(res.medicalHistory).toContain('hipertensión arterial controlada');
+    expect(res.medicalHistory).toContain('antecedentes infecciosos previos');
+    expect(res.anamnesis).toEqual({
+      hypertension: true,
+      diabetes: true,
+      heartCondition: true,
+      coagulationDisorder: true,
+      anesthesiaReaction: true,
+      bruxism: true,
+      smoking: true,
+      pregnancy: true,
+      infectiousHistory: true,
+      takesMedication: true,
+      medicationDetail: 'enalapril 10 mg, metformina 850 mg',
+    });
+
+    const negated = extractPatientFromTranscript(
+      'Paciente Carlos Ruiz, no hipertenso, sin diabetes, niega bruxismo y no fuma.'
+    );
+    expect(negated.anamnesis).toBeUndefined();
+  });
 });
 
 describe('extractProviderFromTranscript', () => {

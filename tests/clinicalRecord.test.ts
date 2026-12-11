@@ -99,6 +99,48 @@ describe('Ficha clínica odontológica (Uruguay)', () => {
     expect(note.nextVisit).toContain('15 días');
   });
 
+  it('fills all clinical sections, consultationType, and ticks consentGiven from a full dictation', () => {
+    const fullDictation = [
+      'Tipo de consulta: urgencia.',
+      'Alergias: penicilina.',
+      'Antecedentes médicos: hipertensión arterial controlada, diabetes tipo 2, reacción adversa a la anestesia.',
+      'Medicación habitual: enalapril 10 mg, metformina 850 mg.',
+      'Motivo de consulta: dolor agudo al morder en pieza 4.6.',
+      'Enfermedad actual: comenzó hace 4 días con sensibilidad al frío y dolor pulsátil nocturno.',
+      'Examen extraoral: ATM sin ruidos, ganglios submandibulares no palpables.',
+      'Hallazgos intraorales: caries penetrante en pieza 4.6 con percusión vertical positiva.',
+      'Diagnóstico: pulpitis irreversible sintomática en pieza 4.6.',
+      'Plan de tratamiento: endodoncia mecanizada y restauración con composite.',
+      'Procedimiento realizado: apertura cameral, conductometría e irrigación con hipoclorito.',
+      'Anestesia: lidocaína al 2 por ciento con epinefrina técnica troncular.',
+      'Indicaciones: ibuprofeno 600 mg cada 8 horas por 3 días y dieta blanda.',
+      'Próximo control: citar en 7 días para obturación definitiva.',
+      'Observaciones: se adjunta radiografía periapical de conductometría.',
+      'Consentimiento informado otorgado y firmado por el paciente.',
+    ].join(' ');
+
+    const note = buildDraftClinicalNote([segment(fullDictation, 'Odontólogo')], 'endodoncia');
+
+    expect(note.consultationType).toBe('urgencia');
+    expect(note.detectedTeeth).toEqual(['4.6']);
+    expect(note.allergies).toBe('penicilina.');
+    expect(note.medicalHistory).toContain('hipertensión arterial controlada');
+    expect(note.medications).toContain('enalapril 10 mg');
+    expect(note.chiefComplaint).toContain('dolor agudo al morder en pieza 4.6');
+    expect(note.currentIllness).toContain('comenzó hace 4 días');
+    expect(note.extraoralExam).toContain('ATM sin ruidos');
+    expect(note.findings).toContain('caries penetrante en pieza 4.6');
+    expect(note.diagnosis).toContain('pulpitis irreversible');
+    expect(note.treatmentPlan).toContain('endodoncia mecanizada');
+    expect(note.procedure).toContain('apertura cameral');
+    expect(note.anesthesia).toBe('lidocaína al 2 por ciento con epinefrina técnica troncular.');
+    expect(note.indications).toContain('ibuprofeno 600 mg');
+    expect(note.nextVisit).toContain('7 días');
+    expect(note.observations).toContain('radiografía periapical');
+    expect(note.consentGiven).toBe(true);
+    expect(note.consentNotes).toContain('Consentimiento informado otorgado');
+  });
+
   it('hydrates patient identity, encounter date/time and professional data', () => {
     const note = hydrateClinicalNote(
       createEmptyClinicalNote('operatoria', { chiefComplaint: 'Sensibilidad' }),

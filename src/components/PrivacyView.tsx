@@ -1,4 +1,15 @@
-import { ShieldCheck, HardDrive, Cpu, Database, FileLock2 } from 'lucide-react';
+import React from 'react';
+import {
+  ShieldCheck,
+  HardDrive,
+  Cpu,
+  Database,
+  FileLock2,
+  Scale,
+  FileText,
+  CreditCard,
+  UserCheck,
+} from 'lucide-react';
 
 export const PrivacyView: React.FC = () => {
   return (
@@ -6,67 +17,137 @@ export const PrivacyView: React.FC = () => {
       <div>
         <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 mb-2">
           <ShieldCheck className="w-4 h-4" />
-          <span>Privacidad por diseño (Privacy by Design)</span>
+          <span>Privacidad, resguardo clínico y términos legales</span>
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          Arquitectura de privacidad y datos
+          Privacidad y Términos y Condiciones de Uso
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-2xl leading-relaxed">
-          OdontoHelper transcribe el audio en la nube con Groq previa aceptación del consentimiento y sincroniza fichas clínicas, odontogramas, pacientes, proveedores y agenda en Cloudflare Workers y Cloudflare D1.
+          Información transparente sobre cómo OdontoHelper procesa los dictados por voz, resguarda las historias clínicas de tu consultorio y regula las condiciones de uso de la plataforma.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <HardDrive className="w-5 h-5" />
-          </div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            1. Audio temporal en sesión (sin guardado en local)
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Los audios no quedan grabados en local ni archivados en servidores: solo se mantienen temporalmente en memoria mientras dura la sesión para transcribirlos con Groq o descargarlos en .wav antes de cerrar.
-          </p>
+      {/* Section A: Privacy & Technical Architecture */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <ShieldCheck className="w-4 h-4 text-teal-600" />
+          <span>Política de Privacidad y Arquitectura de Datos</span>
         </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <Cpu className="w-5 h-5" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+              <HardDrive className="w-5 h-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              1. Audio temporal en sesión (sin guardado en local)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Los audios no quedan grabados en local ni archivados en servidores: solo se mantienen temporalmente en memoria mientras dura la sesión para transcribirlos con Groq o descargarlos en .wav antes de cerrar.
+            </p>
           </div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            2. Transcripción exclusiva con Groq
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Con el aviso de privacidad aceptado, el audio sale de este dispositivo, pasa por el Worker de OdontoHelper en Cloudflare (que no lo almacena ni lo persiste en disco) y se procesa en los servidores de Groq usando el secreto del servidor (GROQ_API_KEY). El proveedor puede retener las entradas hasta 30 días salvo que esté activo Zero Data Retention en su consola.
-          </p>
-        </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <Database className="w-5 h-5" />
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+              <Cpu className="w-5 h-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              2. Transcripción en la nube con Groq
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Con el aviso de privacidad aceptado, el audio sale de este dispositivo, pasa por el Worker de OdontoHelper en Cloudflare (que no lo almacena ni lo persiste en disco) y se procesa en los servidores de Groq usando el secreto del servidor (GROQ_API_KEY). El proveedor puede retener las entradas hasta 30 días salvo que esté activo Zero Data Retention en su consola.
+            </p>
           </div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            3. Base multi-tenant en Cloudflare D1
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Los registros clínicos, evoluciones, odontogramas, pacientes, proveedores y agenda se almacenan en Cloudflare D1 aislados por consultorio (workspace_id) con sesiones autenticadas mediante cookies HttpOnly.
-          </p>
-        </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <FileLock2 className="w-5 h-5" />
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+              <Database className="w-5 h-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              3. Base multi-tenant en Cloudflare D1
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Los registros clínicos, evoluciones, odontogramas, pacientes, proveedores, presupuestos, caja y agenda se almacenan en Cloudflare D1 aislados por consultorio (workspace_id) con sesiones autenticadas mediante cookies HttpOnly.
+            </p>
           </div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            4. Control total y eliminación de datos
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            El profesional conserva el control absoluto: puede liberar el audio en memoria tras transcribir, exportar textos o respaldos en .wav, y eliminar consultas o registros clínicos en cualquier momento.
-          </p>
+
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-2.5">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+              <FileLock2 className="w-5 h-5" />
+            </div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              4. Portabilidad y control total del profesional
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              Tus datos son siempre tuyos: podés descargar en un clic un respaldo completo en .zip con todas las fichas, evoluciones, presupuestos y caja desde Configuración o Reportes, liberar buffers en memoria o eliminar consultas cuando lo desees.
+            </p>
+          </div>
         </div>
       </div>
 
-      {/* Practical Clinical Usage Guide (ARG & URU) */}
+      {/* Section B: Terms & Conditions */}
+      <div className="space-y-4">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <Scale className="w-4 h-4 text-teal-600" />
+          <span>Términos y Condiciones Generales de OdontoHelper</span>
+        </div>
+
+        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800/80 shadow-xs space-y-5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>1. Objeto del servicio</span>
+            </h3>
+            <p>
+              OdontoHelper es una herramienta digital de apoyo administrativo y clínico para odontólogos y consultorios odontológicos. Incluye gestión de historias clínicas, odontogramas, periodontogramas, agenda de turnos, presupuestos, caja y transcripción asistida de dictados por voz.
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>2. Responsabilidad clínica y consentimiento de pacientes</span>
+            </h3>
+            <p>
+              El profesional odontólogo actuante es el único responsable por la veracidad de los registros médicos, diagnósticos, prescripciones, consentimientos informados y tratamientos consignados en cada ficha clínica. La plataforma asiste en la transcripción y organización de la información, pero todo texto dictado o autocompletado debe ser revisado y validado por el profesional antes de incorporarse definitivamente a la historia clínica.
+            </p>
+            <p>
+              El titular de la cuenta declara informar a sus pacientes cuando utilice grabación y transcripción asistida de consultas, en cumplimiento de la normativa vigente de protección de datos personales y salud (Uruguay Ley N° 18.331 y equivalentes regionales).
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>3. Planes, período de prueba y cupos de dictado</span>
+            </h3>
+            <p>
+              Las cuentas nuevas disponen de un período de prueba gratuita (7 días o mes promocional para consultorios fundadores) antes de seleccionar un plan pago (Profesional con 50 h/mes o Extra con 75 h/mes). Una vez vencido el período vigente, el consultorio conserva acceso de solo lectura para consultar y exportar su información histórica hasta regularizar o renovar su suscripción.
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileLock2 className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>4. Propiedad de los datos, confidencialidad y disponibilidad</span>
+            </h3>
+            <p>
+              Cada consultorio conserva el 100% de la titularidad sobre su base de pacientes, evoluciones, archivos adjuntos y registros contables. OdontoHelper no vende, cede ni utiliza historias clínicas ni datos de pacientes para publicidad ni entrenamiento de modelos propios. En caso de baja voluntaria, el profesional puede exportar la totalidad de su información mediante el respaldo descargable completo en formato ZIP.
+            </p>
+          </div>
+
+          <div className="space-y-1.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              5. Seguridad de acceso y uso aceptable
+            </h3>
+            <p>
+              Cada usuario debe custodiar la confidencialidad de sus credenciales de acceso, actualizar su contraseña periódicamente desde su perfil profesional y cerrar sesión en equipos compartidos. Queda prohibido el uso automatizado abusivo, la ingeniería inversa de endpoints privados o el almacenamiento de contenido ajeno a la práctica odontológica.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Section C: Practical Clinical Usage Guide (ARG & URU) */}
       <div className="p-6 rounded-3xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 space-y-4">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
           <ShieldCheck className="w-4 h-4 text-teal-600" />

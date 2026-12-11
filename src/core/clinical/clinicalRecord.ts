@@ -5,6 +5,7 @@ import {
   PatientPhysicalExam,
   Session,
 } from '../types';
+import { extractAnamnesisFlagsFromText } from './entityExtractor';
 
 function normalizeName(value?: string): string {
   return (value || '')
@@ -98,6 +99,20 @@ export function buildPatientFieldsFromClinicalNote(
   if (note.allergies?.trim()) fields.allergies = note.allergies.trim();
   if (note.medicalHistory?.trim()) fields.medicalHistory = note.medicalHistory.trim();
   if (note.chiefComplaint?.trim()) fields.chiefComplaint = note.chiefComplaint.trim();
+
+  const anamnesisSource = [note.medicalHistory, note.medications, note.allergies]
+    .filter((v) => Boolean(v && v.trim()))
+    .join('. ');
+  if (anamnesisSource) {
+    const anamnesisFlags = extractAnamnesisFlagsFromText(anamnesisSource);
+    if (note.medications?.trim()) {
+      anamnesisFlags.takesMedication = true;
+      anamnesisFlags.medicationDetail = note.medications.trim();
+    }
+    if (Object.keys(anamnesisFlags).length > 0) {
+      fields.anamnesis = anamnesisFlags;
+    }
+  }
 
   const physicalExam: PatientPhysicalExam = {};
   if (note.extraoralExam?.trim()) {

@@ -36,6 +36,9 @@ const DictateHubView = lazy(() =>
 const LaboratorioView = lazy(() =>
   import('./LaboratorioView').then((m) => ({ default: m.LaboratorioView }))
 );
+const ManageCatalogView = lazy(() =>
+  import('./ManageCatalogView').then((m) => ({ default: m.ManageCatalogView }))
+);
 const ManageProvidersView = lazy(() =>
   import('./ManageProvidersView').then((m) => ({ default: m.ManageProvidersView }))
 );
@@ -47,6 +50,12 @@ const PatientSearchView = lazy(() =>
 );
 const PresupuestosView = lazy(() =>
   import('./PresupuestosView').then((m) => ({ default: m.PresupuestosView }))
+);
+const PrivacyView = lazy(() =>
+  import('./PrivacyView').then((m) => ({ default: m.PrivacyView }))
+);
+const ProfileView = lazy(() =>
+  import('./ProfileView').then((m) => ({ default: m.ProfileView }))
 );
 const ProviderFormView = lazy(() =>
   import('./ProviderFormView').then((m) => ({ default: m.ProviderFormView }))
@@ -77,7 +86,8 @@ const VIEW_TITLES: Record<AppView, string> = {
   home: 'Dictar historia clínica',
   recording: 'Grabación en curso',
   detail: 'Dictar historia clínica / Detalle de sesión',
-  privacy: 'Dictar historia clínica / Privacidad',
+  privacy: 'Herramientas / Privacidad y Términos',
+  profile: 'Mi Perfil',
   'patients-search': 'Pacientes',
   'patient-new': 'Nuevo Paciente',
   'provider-new': 'Nuevo Proveedor',
@@ -90,11 +100,12 @@ const VIEW_TITLES: Record<AppView, string> = {
   reports: 'Reportes',
   'manage-patients': 'Pacientes / Tabla masiva',
   'manage-providers': 'Herramientas / Administrar Proveedores',
+  'manage-catalog': 'Herramientas / Administrar Arancel',
   'activity-log': 'Herramientas / Historial de actividad',
   settings: 'Herramientas / Configuración',
 };
 
-const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail', 'privacy'];
+const DICTATE_VIEWS: AppView[] = ['home', 'recording', 'detail'];
 
 interface AuthenticatedAppProps {
   onSignedOut: () => void;
@@ -371,8 +382,8 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
 
               <button
                 type="button"
-                onClick={() => guardNavigation(() => setView('settings'))}
-                title={`${practitioner.name} · ${practitioner.meta}`}
+                onClick={() => guardNavigation(() => setView('profile'))}
+                title={`${practitioner.name} · Mi Perfil`}
                 className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors max-w-[220px] cursor-pointer"
               >
                 <span className="w-6 h-6 rounded-full bg-teal-600/12 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 font-semibold text-[10px] flex items-center justify-center shrink-0">
@@ -434,8 +445,11 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
             {currentView === 'next-controls' && <ProximoControlView />}
             {currentView === 'reports' && <ReportesView />}
             {currentView === 'manage-providers' && <ManageProvidersView />}
+            {currentView === 'manage-catalog' && <ManageCatalogView />}
             {currentView === 'activity-log' && <ActivityLogView />}
             {currentView === 'settings' && <SettingsView />}
+            {currentView === 'privacy' && <PrivacyView />}
+            {currentView === 'profile' && <ProfileView />}
           </Suspense>
         </main>
       </div>

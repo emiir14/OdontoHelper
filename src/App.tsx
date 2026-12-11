@@ -40,6 +40,9 @@ const AuthenticatedApp = lazy(() =>
 const NotFoundView = lazy(() =>
   import('./components/NotFoundView').then((m) => ({ default: m.NotFoundView }))
 );
+const PrivacyView = lazy(() =>
+  import('./components/PrivacyView').then((m) => ({ default: m.PrivacyView }))
+);
 
 const ShellLoadingFallback: React.FC = () => (
   <div className="min-h-dvh flex items-center justify-center bg-[#F8F9F5] dark:bg-slate-950 px-4">
@@ -213,6 +216,39 @@ export default function App() {
       <Suspense fallback={<ShellLoadingFallback />}>
         <AuthenticatedApp onSignedOut={handleSignedOut} />
       </Suspense>
+    );
+  }
+
+  // Publicly accessible legal/privacy notice (/privacidad)
+  if (!checkingAuthSession && parsed.currentView === 'privacy' && window.location.pathname === '/privacidad') {
+    return (
+      <div className="min-h-dvh bg-[#F8F9F5] dark:bg-slate-950 text-slate-800 dark:text-slate-100">
+        <header className="sticky top-0 z-20 h-14 px-4 sm:px-6 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+          <a
+            href="/"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateToUrl('/');
+            }}
+            className="text-sm font-bold text-slate-900 dark:text-slate-100 hover:text-teal-700 dark:hover:text-teal-300"
+          >
+            ← Volver a OdontoHelper
+          </a>
+          <a
+            href="/login"
+            onClick={(e) => {
+              e.preventDefault();
+              handleNavigateAuth('login');
+            }}
+            className="text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline"
+          >
+            Iniciar sesión
+          </a>
+        </header>
+        <Suspense fallback={<ShellLoadingFallback />}>
+          <PrivacyView />
+        </Suspense>
+      </div>
     );
   }
 

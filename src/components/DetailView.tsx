@@ -42,6 +42,7 @@ import {
   formatClinicalNoteText,
   hydrateClinicalNote,
 } from '../core/clinical/clinicalTemplates';
+import { extractPatientFromTranscript } from '../core/clinical/entityExtractor';
 import {
   AppointmentSuggestion,
   buildAppointmentSuggestion,
@@ -511,18 +512,68 @@ export const DetailView: React.FC = () => {
   };
 
   const handleAutofillClinicalNote = () => {
+    const fullText = activeTranscript.map((s) => s.text).join(' ').trim();
+    const rawDraft = buildDraftClinicalNote(activeTranscript, noteDraft.templateId);
+    const extractedPatient = extractPatientFromTranscript(fullText);
+
+    const basePatient = noteDraft.patient || { fullName: '' };
+    const isGenericName =
+      !basePatient.fullName?.trim() ||
+      (!linkedPatient &&
+        (basePatient.fullName === activeSession?.title ||
+          basePatient.fullName === activeSession?.reference));
+
+    const mergedPatient = {
+      ...basePatient,
+      fullName:
+        !isGenericName
+          ? basePatient.fullName
+          : extractedPatient.fullName || basePatient.fullName || '',
+      documentType: basePatient.documentType || extractedPatient.documentType,
+      documentNumber: basePatient.documentNumber || extractedPatient.dni,
+      birthDate: basePatient.birthDate || extractedPatient.birthDate,
+      age: basePatient.age || extractedPatient.age,
+      gender: basePatient.gender || extractedPatient.gender,
+      phone: basePatient.phone || extractedPatient.phone,
+      secondaryPhone: basePatient.secondaryPhone || extractedPatient.secondaryPhone,
+      email: basePatient.email || extractedPatient.email,
+      address: basePatient.address || extractedPatient.address,
+      insuranceProvider:
+        basePatient.insuranceProvider || extractedPatient.insuranceProvider,
+      insuranceNumber: basePatient.insuranceNumber || extractedPatient.insuranceNumber,
+      occupation: basePatient.occupation || extractedPatient.occupation,
+      maritalStatus: basePatient.maritalStatus || extractedPatient.maritalStatus,
+      emergencyContactName:
+        basePatient.emergencyContactName || extractedPatient.emergencyContactName,
+      emergencyContactPhone:
+        basePatient.emergencyContactPhone || extractedPatient.emergencyContactPhone,
+    };
+
     const draft = hydrateClinicalNote(
       {
-        ...buildDraftClinicalNote(activeTranscript, noteDraft.templateId),
-        patient: noteDraft.patient,
+        ...rawDraft,
+        patient: mergedPatient,
+        allergies: rawDraft.allergies || extractedPatient.allergies || noteDraft.allergies,
+        medicalHistory:
+          rawDraft.medicalHistory ||
+          extractedPatient.medicalHistory ||
+          noteDraft.medicalHistory,
+        chiefComplaint:
+          rawDraft.chiefComplaint ||
+          extractedPatient.chiefComplaint ||
+          noteDraft.chiefComplaint,
+        medications:
+          rawDraft.medications ||
+          extractedPatient.anamnesis?.medicationDetail ||
+          noteDraft.medications,
         consultationDate: noteDraft.consultationDate,
         consultationTime: noteDraft.consultationTime,
-        consultationType: noteDraft.consultationType,
+        consultationType: rawDraft.consultationType || noteDraft.consultationType,
         professionalName: noteDraft.professionalName,
         professionalSpecialty: noteDraft.professionalSpecialty,
         professionalLicense: noteDraft.professionalLicense,
-        consentGiven: noteDraft.consentGiven,
-        consentNotes: noteDraft.consentNotes,
+        consentGiven: Boolean(noteDraft.consentGiven || rawDraft.consentGiven),
+        consentNotes: noteDraft.consentNotes || rawDraft.consentNotes || '',
       },
       activeSession,
       linkedPatient,
@@ -1288,7 +1339,7 @@ export const DetailView: React.FC = () => {
                         ? `${activeTranscript.length} fragmentos ya guardados`
                         : cloudReady
                         ? 'Groq listo: transcripción rápida (mínimo 5 s de voz)'
-                        : 'Activá Groq para convertir este audio a texto'}
+                        : 'Aceptá el aviso inicial de Groq para transcribir este audio'}
                     </p>
                     {!isTranscribingThisSession && groqConfig.enabled && groqServer.checked && !cloudReady && (
                       <div className="space-y-1.5">

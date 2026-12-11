@@ -138,6 +138,22 @@ export function extractFdiTeeth(text: string): string[] {
   return Array.from(found).sort();
 }
 
+function pushUnique(list: string[], value: string): void {
+  const cleaned = value.trim();
+  if (!cleaned) return;
+  if (!list.includes(cleaned)) {
+    list.push(cleaned);
+  }
+}
+
+function splitTranscriptSentences(text: string): string[] {
+  // Keep FDI piece decimals intact (e.g., 4.6) when splitting sentences on periods
+  return text
+    .split(/(?<!\b[1-8])(?<=[.!?])\s+|\n+/g)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 /**
  * Builds a structured clinical note draft 100% locally from transcript segments.
  */
@@ -145,82 +161,179 @@ export function buildDraftClinicalNote(
   segments: TranscriptSegment[],
   templateId: ClinicalTemplateId = 'general'
 ): ClinicalNote {
-  const fullText = segments.map((s) => s.text).join(' ');
+  const fullText = segments.map((s) => s.text).join(' ').replace(/\s+/g, ' ').trim();
   const detectedTeeth = extractFdiTeeth(fullText);
 
   const patientLines: string[] = [];
+  const currentIllnessLines: string[] = [];
   const findingsLines: string[] = [];
+  const extraoralLines: string[] = [];
   const procedureLines: string[] = [];
   const indicationsLines: string[] = [];
   const nextVisitLines: string[] = [];
+  const observationsLines: string[] = [];
   const diagnosisLines: string[] = [];
   const planLines: string[] = [];
   const historyLines: string[] = [];
   const allergyLines: string[] = [];
   const medicationLines: string[] = [];
   const anesthesiaLines: string[] = [];
+  const consentLines: string[] = [];
+  let consentGiven = false;
 
   const medicationOrCareRegex =
-    /\b(ibuprofeno|amoxicilina|azitromicina|ketorolac|paracetamol|clorhexidina|antibiótico|analgésico|antiinflamatorio|hielo|dieta|blanda|reposo|enjuague|buches|cepillado|indicaciones)\b/i;
+    /\b(ibuprofeno|amoxicilina|azitromicina|ketorolac|paracetamol|clorhexidina|antibi[oó]tico|analg[eé]sico|antiinflamatorio|hielo|dieta|blanda|reposo|enjuague|buches|cepillado|indicaciones?)\b/i;
   const nextVisitRegex =
-    /\b(próximo|próxima|control|citar|volvemos|turno|en\s+\d+\s+(?:días|semanas|meses)|sutura|retiro)\b/i;
+    /\b(pr[oó]xim[oa]|control|citar|volvemos|turno|en\s+\d+\s+(?:d[ií]as|semanas|meses)|sutura|retiro)\b/i;
   const findingsRegex =
-    /\b(caries|dolor|sensibilidad|inflamación|edema|fístula|absceso|fractura|movilidad|bolsa|sangrado|radiografía|periapical|lesión|obturación|filtración)\b/i;
+    /\b(caries|dolor|sensibilidad|inflamaci[oó]n|edema|f[ií]stula|absceso|fractura|movilidad|bolsa|sangrado|radiograf[ií]a|periapical|lesi[oó]n|obturaci[oó]n|filtraci[oó]n|intraoral|percusi[oó]n)\b/i;
+  const extraoralRegex =
+    /\b(examen\s+extraoral|atm\b|articulaci[oó]n\s+temporomandibular|ganglios|palpaci[oó]n\s+ganglionar|presi[oó]n\s+arterial|asimetr[ií]a)\b/i;
   const procedureRegex =
-    /\b(anestesia|apertura|conductometría|irrigación|hipoclorito|instrumentación|obturación|gutapercha|composite|resina|aislamiento|exodoncia|extracción|implante|sutura|raspaje|alisado|ultrasonido|provisorio|ionómero|tallado|cemento)\b/i;
+    /\b(anestesia|apertura|conductometr[ií]a|irrigaci[oó]n|hipoclorito|instrumentaci[oó]n|obturaci[oó]n|gutapercha|composite|resina|aislamiento|exodoncia|extracci[oó]n|implante|sutura|raspaje|alisado|ultrasonido|provisorio|ion[oó]mero|tallado|cemento|procedimiento)\b/i;
   const diagnosisRegex =
     /\b(diagn[oó]stico|compatible con|pulpitis|periodontitis|gingivitis|pericoronaritis|caries|absceso|fractura|lesi[oó]n periapical)\b/i;
   const planRegex =
-    /\b(plan de tratamiento|plan|conducta|tratamiento|derivaci[oó]n|interconsulta|pr[oó]ximo paso)\b/i;
+    /\b(plan de tratamiento|\bplan\b|conducta|derivaci[oó]n|interconsulta|pr[oó]ximo paso)\b/i;
   const historyRegex =
     /\b(diabet|hipertens|card[ií]ac|anticoagul|coagulaci|embaraz|asma|epilep|tiroid|antecedente|cirug[ií]a|operad[oa]|medicaci[oó]n|medicamento|tomo)\b/i;
   const allergyRegex = /\b(al[eé]rgic[oa]|alergia|penicilina|l[aá]tex|reacci[oó]n anest[eé]sica)\b/i;
   const anesthesiaRegex =
     /\b(anestesia|anest[eé]sic|lidoca[ií]na|mepivaca[ií]na|articai|priloca[ií]na|infiltraci[oó]n|troncular)\b/i;
+  const chiefComplaintCueRegex =
+    /\b(motivo\s+de\s+consulta|consulta\s+por|viene\s+por|acude\s+por|refiere\s+(?:dolor|molestia|sensibilidad|sangrado|inflamaci[oó]n))\b/i;
+  const currentIllnessCueRegex =
+    /\b(enfermedad\s+actual|comenz[oó]\s+hace|desde\s+hace\s+\d+|cuadro\s+de\s+\d+|evoluci[oó]n\s+de\s+\d+)\b/i;
+  const observationsCueRegex = /\b(observaciones?|se\s+adjunta|se\s+toma\s+radiograf[ií]a\s+de\s+control)\b/i;
+  const positiveConsentRegex =
+    /(?:otorg[oó]|otorga|brind[oó]|brinda|acept[oó]|acepta|firm[oó]|firma|con|dio|prest[oó])\s+(?:su\s+)?consentimiento(?:\s+informado)?|consentimiento\s+informado\s*(?::|es)?\s*(?:s[ií]|otorgado|aceptado|firmado)/i;
+  const negativeConsentRegex =
+    /(?:no\s+otorg[oó]|no\s+otorga|sin\s+consentimiento|rechaz[oó]\s+(?:el\s+)?consentimiento|no\s+acepta)/i;
+
+  const explicitBuckets: Array<[RegExp, string[]]> = [
+    [/^(?:motivo\s+de\s+consulta)\s*[:\-–]\s*/i, patientLines],
+    [/^(?:enfermedad\s+actual)\s*[:\-–]\s*/i, currentIllnessLines],
+    [/^(?:antecedentes(?:\s+m[eé]dicos|\s+personales)?)\s*[:\-–]\s*/i, historyLines],
+    [/^(?:alergias?)\s*[:\-–]\s*/i, allergyLines],
+    [/^(?:medicaci[oó]n(?:\s+habitual)?)\s*[:\-–]\s*/i, medicationLines],
+    [/^(?:examen\s+extraoral)\s*[:\-–]\s*/i, extraoralLines],
+    [/^(?:hallazgos(?:\s+intraorales)?|examen\s+intraoral)\s*[:\-–]\s*/i, findingsLines],
+    [/^(?:diagn[oó]stico(?:\s+presuntivo|\s+definitivo)?)\s*[:\-–]\s*/i, diagnosisLines],
+    [/^(?:plan(?:\s+de\s+tratamiento)?)\s*[:\-–]\s*/i, planLines],
+    [/^(?:procedimiento(?:\s+realizado)?)\s*[:\-–]\s*/i, procedureLines],
+    [/^(?:anestesia)\s*[:\-–]\s*/i, anesthesiaLines],
+    [/^(?:indicaciones(?:\s+y\s+medicaci[oó]n)?)\s*[:\-–]\s*/i, indicationsLines],
+    [/^(?:pr[oó]ximo\s+control|control)\s*[:\-–]\s*/i, nextVisitLines],
+    [/^(?:observaciones?)\s*[:\-–]\s*/i, observationsLines],
+  ];
 
   for (const seg of segments) {
-    const txt = seg.text.trim();
-    if (!txt) continue;
+    const sentences = splitTranscriptSentences(seg.text);
+    for (const rawSentence of sentences) {
+      const txt = rawSentence.trim();
+      if (!txt) continue;
 
-    if (allergyRegex.test(txt)) allergyLines.push(txt);
-    if (anesthesiaRegex.test(txt)) anesthesiaLines.push(txt);
-
-    if (seg.speaker === 'Paciente') {
-      if (allergyRegex.test(txt)) {
-        // ya registrado como alergia
-      } else {
-        let classified = false;
-        if (historyRegex.test(txt)) {
-          historyLines.push(txt);
-          classified = true;
-        }
-        if (/\b(tomo|medicaci[oó]n|medicamento)\b/i.test(txt)) {
-          medicationLines.push(txt);
-          classified = true;
-        }
-        if (!classified) patientLines.push(txt);
+      if (positiveConsentRegex.test(txt) && !negativeConsentRegex.test(txt)) {
+        consentGiven = true;
+        pushUnique(consentLines, txt);
+        continue;
       }
-      continue;
-    }
 
-    if (medicationOrCareRegex.test(txt)) {
-      indicationsLines.push(txt);
-    } else if (nextVisitRegex.test(txt)) {
-      nextVisitLines.push(txt);
-    } else if (procedureRegex.test(txt)) {
-      procedureLines.push(txt);
-    } else if (findingsRegex.test(txt) || diagnosisRegex.test(txt)) {
-      if (findingsRegex.test(txt)) findingsLines.push(txt);
-      if (diagnosisRegex.test(txt)) diagnosisLines.push(txt);
-    } else if (planRegex.test(txt)) {
-      planLines.push(txt);
-    } else if (historyRegex.test(txt)) {
-      historyLines.push(txt);
+      const consentCueMatch = txt.match(/^(?:consentimiento(?:\s+informado)?)\s*[:\-–]\s*(.+)$/i);
+      if (consentCueMatch) {
+        if (!negativeConsentRegex.test(consentCueMatch[1])) {
+          consentGiven = true;
+        }
+        pushUnique(consentLines, consentCueMatch[1]);
+        continue;
+      }
+
+      // Check explicit labeled section prefix first
+      let matchedExplicit = false;
+      for (const [prefixRx, target] of explicitBuckets) {
+        if (prefixRx.test(txt)) {
+          const stripped = txt.replace(prefixRx, '').trim();
+          if (stripped) pushUnique(target, stripped);
+          if (allergyRegex.test(stripped) && target !== allergyLines) pushUnique(allergyLines, stripped);
+          if (
+            anesthesiaRegex.test(stripped) &&
+            target !== anesthesiaLines &&
+            target !== historyLines &&
+            !/reacci[oó]n|al[eé]rg|alergia/i.test(stripped)
+          ) {
+            pushUnique(anesthesiaLines, stripped);
+          }
+          matchedExplicit = true;
+          break;
+        }
+      }
+      if (matchedExplicit) continue;
+
+      if (allergyRegex.test(txt)) pushUnique(allergyLines, txt);
+      if (anesthesiaRegex.test(txt)) pushUnique(anesthesiaLines, txt);
+
+      if (seg.speaker === 'Paciente') {
+        if (allergyRegex.test(txt)) {
+          // ya registrado como alergia
+        } else {
+          let classified = false;
+          if (historyRegex.test(txt)) {
+            pushUnique(historyLines, txt);
+            classified = true;
+          }
+          if (/\b(tomo|medicaci[oó]n|medicamento)\b/i.test(txt)) {
+            pushUnique(medicationLines, txt);
+            classified = true;
+          }
+          if (!classified) pushUnique(patientLines, txt);
+        }
+        continue;
+      }
+
+      if (chiefComplaintCueRegex.test(txt)) {
+        pushUnique(patientLines, txt);
+      } else if (currentIllnessCueRegex.test(txt)) {
+        pushUnique(currentIllnessLines, txt);
+      } else if (extraoralRegex.test(txt)) {
+        pushUnique(extraoralLines, txt);
+      } else if (observationsCueRegex.test(txt)) {
+        pushUnique(observationsLines, txt);
+      } else if (medicationOrCareRegex.test(txt)) {
+        pushUnique(indicationsLines, txt);
+      } else if (nextVisitRegex.test(txt)) {
+        pushUnique(nextVisitLines, txt);
+      } else if (procedureRegex.test(txt)) {
+        pushUnique(procedureLines, txt);
+      } else if (findingsRegex.test(txt) || diagnosisRegex.test(txt)) {
+        if (findingsRegex.test(txt)) pushUnique(findingsLines, txt);
+        if (diagnosisRegex.test(txt)) pushUnique(diagnosisLines, txt);
+      } else if (planRegex.test(txt)) {
+        pushUnique(planLines, txt);
+      } else if (historyRegex.test(txt)) {
+        pushUnique(historyLines, txt);
+        if (/\b(tom[ao]|medicaci[oó]n|medicamento)\b/i.test(txt)) {
+          pushUnique(medicationLines, txt);
+        }
+      }
     }
+  }
+
+  let consultationType: ClinicalNoteConsultationType | undefined;
+  if (/\b(?:urgencia|guardia|dolor\s+de\s+urgencia)\b/i.test(fullText)) {
+    consultationType = 'urgencia';
+  } else if (/\b(?:interconsulta|derivaci[oó]n)\b/i.test(fullText)) {
+    consultationType = 'interconsulta';
+  } else if (/\b(?:primera\s+consulta|primera\s+vez|paciente\s+nuevo)\b/i.test(fullText)) {
+    consultationType = 'primera_consulta';
+  } else if (/\b(?:sesi[oó]n\s+de\s+tratamiento)\b/i.test(fullText)) {
+    consultationType = 'tratamiento';
+  } else if (/\b(?:consulta\s+de\s+control|control\s+peri[oó]dico)\b/i.test(fullText)) {
+    consultationType = 'control';
   }
 
   return {
     templateId,
+    ...(consultationType ? { consultationType } : {}),
     detectedTeeth,
     chiefComplaint: patientLines.join(' ').trim(),
     findings: findingsLines.join(' ').trim(),
@@ -228,13 +341,17 @@ export function buildDraftClinicalNote(
     indications: indicationsLines.join(' ').trim(),
     nextVisit: nextVisitLines.join(' ').trim(),
     updatedAt: Date.now(),
-    currentIllness: '',
+    currentIllness: currentIllnessLines.join(' ').trim(),
+    extraoralExam: extraoralLines.join(' ').trim(),
     medicalHistory: historyLines.join(' ').trim(),
     allergies: allergyLines.join(' ').trim(),
     medications: medicationLines.join(' ').trim(),
     diagnosis: diagnosisLines.join(' ').trim(),
     treatmentPlan: planLines.join(' ').trim(),
     anesthesia: anesthesiaLines.join(' ').trim(),
+    observations: observationsLines.join(' ').trim(),
+    consentGiven,
+    consentNotes: consentLines.join(' ').trim(),
   };
 }
 

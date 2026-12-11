@@ -11,18 +11,20 @@ import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, inputMonoClass, labelCompactClass, selectClass } from './ui/uiClasses';
 
-interface TreatmentCatalogModalProps {
-  onClose: () => void;
+export interface TreatmentCatalogPanelProps {
+  onClose?: () => void;
   initialEditId?: string | null;
   initialDraftName?: string;
   onSelectCreated?: (item: TreatmentCatalogItem) => void;
+  embedded?: boolean;
 }
 
-export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
+export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
   onClose,
   initialEditId = null,
   initialDraftName = '',
   onSelectCreated,
+  embedded = false,
 }) => {
   const {
     treatmentCatalog,
@@ -127,7 +129,7 @@ export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
         resetForm();
         if (created && onSelectCreated) {
           onSelectCreated(created);
-          onClose();
+          onClose?.();
         }
       }
     } finally {
@@ -148,6 +150,223 @@ export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
   }, [treatmentCatalog, query]);
 
   return (
+    <div className="space-y-4">
+      {showForm && (
+        <form
+          onSubmit={handleSubmit}
+          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
+              {editingId ? 'Editar tratamiento del arancel' : 'Agregar tratamiento al arancel'}
+            </div>
+            <button
+              type="button"
+              onClick={resetForm}
+              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
+              aria-label="Cerrar formulario"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-6">
+              <label className={labelCompactClass}>Tratamiento / Prestación *</label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ej: Mantenimiento periodontal"
+                className={`${inputClass} bg-white dark:bg-slate-900`}
+                autoFocus
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className={labelCompactClass}>Precio *</label>
+              <input
+                type="number"
+                required
+                min="0"
+                step="0.01"
+                value={defaultPrice}
+                onChange={(e) => setDefaultPrice(e.target.value)}
+                placeholder="3000"
+                className={`${inputMonoClass} bg-white dark:bg-slate-900`}
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <label className={labelCompactClass}>Moneda *</label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                className={`${selectClass} bg-white dark:bg-slate-900`}
+              >
+                {CURRENCY_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.name} ({opt.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-4">
+              <label className={labelCompactClass}>Código (opcional)</label>
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Ej: PER-01"
+                className={`${inputMonoClass} bg-white dark:bg-slate-900`}
+              />
+            </div>
+
+            <div className="sm:col-span-8">
+              <label className={labelCompactClass}>Especialidad / Categoría (opcional)</label>
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                placeholder="Ej: Periodoncia, Endodoncia, Prótesis..."
+                className={`${inputClass} bg-white dark:bg-slate-900`}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" size="xs" onClick={resetForm}>
+              Cancelar
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              size="xs"
+              loading={saving}
+              icon={<Check className="w-3.5 h-3.5" />}
+            >
+              {editingId ? 'Guardar cambios' : 'Agregar al arancel'}
+            </Button>
+          </div>
+        </form>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="relative flex-1">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar tratamiento por nombre, código o especialidad..."
+            className={`${inputClass} pl-8`}
+          />
+        </div>
+        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+          <span className="text-[11px] font-mono tabular-nums text-slate-500">
+            {filtered.length} de {treatmentCatalog.length} tratamientos
+          </span>
+          {!showForm && (
+            <Button
+              variant="primary"
+              size="xs"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={startCreate}
+            >
+              Nuevo tratamiento
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div
+        className={`${
+          embedded ? 'max-h-[60vh]' : 'max-h-80'
+        } overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800`}
+      >
+        {filtered.length === 0 ? (
+          <div className="py-10 px-4 text-center text-xs text-slate-500 space-y-2">
+            <p>No hay tratamientos cargados con ese criterio.</p>
+            <Button
+              variant="soft"
+              size="xs"
+              icon={<Plus className="w-3.5 h-3.5" />}
+              onClick={startCreate}
+            >
+              Crear tratamiento
+            </Button>
+          </div>
+        ) : (
+          filtered.map((item) => (
+            <div
+              key={item.id}
+              className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-xs"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-slate-900 dark:text-slate-100">
+                    {item.name}
+                  </span>
+                  {item.code && (
+                    <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
+                      {item.code}
+                    </span>
+                  )}
+                  {item.category && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      · {item.category}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-300 whitespace-nowrap">
+                  {formatMoney(item.defaultPrice, item.currency || defaultCurrency, showCurrencyCode)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => startEdit(item)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+                  title="Editar tratamiento"
+                  aria-label={`Editar ${item.name}`}
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteTreatmentCatalogItem(item.id)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                  title="Eliminar del arancel"
+                  aria-label={`Eliminar ${item.name}`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+};
+
+interface TreatmentCatalogModalProps {
+  onClose: () => void;
+  initialEditId?: string | null;
+  initialDraftName?: string;
+  onSelectCreated?: (item: TreatmentCatalogItem) => void;
+}
+
+export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
+  onClose,
+  initialEditId = null,
+  initialDraftName = '',
+  onSelectCreated,
+}) => {
+  return (
     <Modal
       onClose={onClose}
       size="2xl"
@@ -159,208 +378,18 @@ export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
       }
       title="Arancel de tratamientos y precios"
       subtitle="Precargá tus prestaciones y valores para seleccionarlos al instante en Cuentas y Presupuestos."
-      headerActions={
-        !showForm ? (
-          <Button
-            variant="primary"
-            size="xs"
-            icon={<Plus className="w-3.5 h-3.5" />}
-            onClick={startCreate}
-          >
-            Nuevo tratamiento
-          </Button>
-        ) : undefined
-      }
       footer={
         <Button variant="ghost" size="sm" onClick={onClose}>
           Cerrar
         </Button>
       }
     >
-      <div className="space-y-4">
-        {showForm && (
-          <form
-            onSubmit={handleSubmit}
-            className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                {editingId ? 'Editar tratamiento del arancel' : 'Agregar tratamiento al arancel'}
-              </div>
-              <button
-                type="button"
-                onClick={resetForm}
-                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
-                aria-label="Cerrar formulario"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-              <div className="sm:col-span-6">
-                <label className={labelCompactClass}>Tratamiento / Prestación *</label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ej: Mantenimiento periodontal"
-                  className={`${inputClass} bg-white dark:bg-slate-900`}
-                  autoFocus
-                />
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className={labelCompactClass}>Precio *</label>
-                <input
-                  type="number"
-                  required
-                  min="0"
-                  step="0.01"
-                  value={defaultPrice}
-                  onChange={(e) => setDefaultPrice(e.target.value)}
-                  placeholder="3000"
-                  className={`${inputMonoClass} bg-white dark:bg-slate-900`}
-                />
-              </div>
-
-              <div className="sm:col-span-3">
-                <label className={labelCompactClass}>Moneda *</label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                  className={`${selectClass} bg-white dark:bg-slate-900`}
-                >
-                  {CURRENCY_OPTIONS.map((opt) => (
-                    <option key={opt.code} value={opt.code}>
-                      {opt.name} ({opt.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="sm:col-span-4">
-                <label className={labelCompactClass}>Código (opcional)</label>
-                <input
-                  type="text"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Ej: PER-01"
-                  className={`${inputMonoClass} bg-white dark:bg-slate-900`}
-                />
-              </div>
-
-              <div className="sm:col-span-8">
-                <label className={labelCompactClass}>Especialidad / Categoría (opcional)</label>
-                <input
-                  type="text"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  placeholder="Ej: Periodoncia, Endodoncia, Prótesis..."
-                  className={`${inputClass} bg-white dark:bg-slate-900`}
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="ghost" size="xs" onClick={resetForm}>
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                size="xs"
-                loading={saving}
-                icon={<Check className="w-3.5 h-3.5" />}
-              >
-                {editingId ? 'Guardar cambios' : 'Agregar al arancel'}
-              </Button>
-            </div>
-          </form>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar tratamiento por nombre, código o especialidad..."
-              className={`${inputClass} pl-8`}
-            />
-          </div>
-          <div className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
-            {filtered.length} de {treatmentCatalog.length} tratamientos
-          </div>
-        </div>
-
-        <div className="max-h-80 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
-          {filtered.length === 0 ? (
-            <div className="py-10 px-4 text-center text-xs text-slate-500 space-y-2">
-              <p>No hay tratamientos cargados con ese criterio.</p>
-              <Button
-                variant="soft"
-                size="xs"
-                icon={<Plus className="w-3.5 h-3.5" />}
-                onClick={startCreate}
-              >
-                Crear tratamiento
-              </Button>
-            </div>
-          ) : (
-            filtered.map((item) => (
-              <div
-                key={item.id}
-                className="px-3.5 py-2.5 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {item.name}
-                    </span>
-                    {item.code && (
-                      <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400">
-                        {item.code}
-                      </span>
-                    )}
-                    {item.category && (
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        · {item.category}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="font-mono tabular-nums font-bold text-teal-700 dark:text-teal-300 whitespace-nowrap">
-                    {formatMoney(item.defaultPrice, item.currency || defaultCurrency, showCurrencyCode)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => startEdit(item)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
-                    title="Editar tratamiento"
-                    aria-label={`Editar ${item.name}`}
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => deleteTreatmentCatalogItem(item.id)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                    title="Eliminar del arancel"
-                    aria-label={`Eliminar ${item.name}`}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      <TreatmentCatalogPanel
+        onClose={onClose}
+        initialEditId={initialEditId}
+        initialDraftName={initialDraftName}
+        onSelectCreated={onSelectCreated}
+      />
     </Modal>
   );
 };

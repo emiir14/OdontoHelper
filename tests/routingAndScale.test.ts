@@ -48,11 +48,11 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
       })
     ).toBe('/login?next=%2Fpacientes%2Fpat_101%2Fcuentas');
 
-    // Never add ?next=/dictar when already pointing to default route
+    // Never add ?next=/inicio when already pointing to default route
     expect(
       buildAppUrl({
         authRequired: true,
-        currentView: 'home',
+        currentView: 'patients-search',
         postLoginRedirect: DEFAULT_AUTHENTICATED_ROUTE,
       })
     ).toBe(LOGIN_ROUTE);
@@ -82,7 +82,7 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
     }> = [
       { input: { authRequired: false, currentView: 'home' }, expectedUrl: '/dictar' },
       { input: { authRequired: false, currentView: 'recording' }, expectedUrl: '/dictar/grabando' },
-      { input: { authRequired: false, currentView: 'privacy' }, expectedUrl: '/dictar/privacidad' },
+      { input: { authRequired: false, currentView: 'privacy' }, expectedUrl: '/herramientas/privacidad' },
       {
         input: { authRequired: false, currentView: 'detail', currentSessionId: 'session_1234' },
         expectedUrl: '/dictar/session_1234',
@@ -154,12 +154,20 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
         expectedUrl: '/herramientas/proveedores',
       },
       {
+        input: { authRequired: false, currentView: 'manage-catalog' },
+        expectedUrl: '/herramientas/arancel',
+      },
+      {
         input: { authRequired: false, currentView: 'activity-log' },
         expectedUrl: '/herramientas/actividad',
       },
       {
         input: { authRequired: false, currentView: 'settings' },
         expectedUrl: '/herramientas/configuracion',
+      },
+      {
+        input: { authRequired: false, currentView: 'profile' },
+        expectedUrl: '/perfil',
       },
       { input: { authRequired: false, currentView: 'birthdays' }, expectedUrl: '/ventana/cumpleanos' },
       {
@@ -224,6 +232,10 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
     expect(parseAppLocation('/registro').isNotFound).toBe(false);
     expect(parseAppLocation('/dictar').isNotFound).toBe(false);
     expect(parseAppLocation('/agenda').isNotFound).toBe(false);
+    expect(parseAppLocation('/perfil').currentView).toBe('profile');
+    expect(parseAppLocation('/herramientas/arancel').currentView).toBe('manage-catalog');
+    expect(parseAppLocation('/privacidad').currentView).toBe('privacy');
+    expect(parseAppLocation('/dictar/privacidad').currentView).toBe('privacy');
   });
 });
 

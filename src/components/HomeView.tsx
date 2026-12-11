@@ -20,7 +20,6 @@ import { Session } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
-import { useGroqConfig, useGroqServerStatus } from './groq/useGroq';
 import { inputClass, labelClass, selectClass } from './ui/uiClasses';
 
 export const HomeView: React.FC = () => {
@@ -67,11 +66,6 @@ export const HomeView: React.FC = () => {
     recordingQuota?.remainingSecondsThisMonth != null
       ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
       : null;
-
-  const [groqConfig] = useGroqConfig();
-  const groqServer = useGroqServerStatus();
-  const cloudReady =
-    groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
 
   const [searchQuery, setSearchQuery] = useState('');
   const statusFilter: 'all' | 'recorded' | 'transcribing' | 'completed' =
@@ -162,19 +156,9 @@ export const HomeView: React.FC = () => {
           </h1>
           <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            {cloudReady ? (
-              <>
-                <span>Transcripción en la nube con Groq</span>
-                <span aria-hidden="true">·</span>
-                <span>Mínimo 5 s de voz por dictado</span>
-              </>
-            ) : (
-              <>
-                <span>Transcripción con Groq desactivada</span>
-                <span aria-hidden="true">·</span>
-                <span>Activá Groq en Configuración para transcribir</span>
-              </>
-            )}
+            <span>Transcripción en la nube con Groq</span>
+            <span aria-hidden="true">·</span>
+            <span>Mínimo 5 s de voz por dictado</span>
           </div>
         </div>
 

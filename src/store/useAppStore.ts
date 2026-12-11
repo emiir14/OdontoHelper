@@ -707,7 +707,7 @@ interface AppState {
 }
 
 export const useAppStore = create<AppState>((set, get) => ({
-  currentView: 'home',
+  currentView: 'patients-search',
   currentSessionId: null,
   workspace: null,
   profile: null,

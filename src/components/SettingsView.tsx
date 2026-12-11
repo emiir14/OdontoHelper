@@ -6,25 +6,19 @@ import {
   Trash2,
   Plus,
   Check,
-  Sun,
-  Moon,
   Laptop,
   RotateCw,
   Radio,
   Download,
   Upload,
-  LogOut,
   Coins,
   Cloud,
   Landmark,
   Lock,
-  User,
-  KeyRound,
-  BookMarked,
   Clock,
   FileArchive,
+  ShieldCheck,
 } from 'lucide-react';
-import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
 import {
   buildWorkspaceTransferCode,
   evaluateSubscriptionStatus,
@@ -46,7 +40,6 @@ import {
 } from '../core/runtime/deviceIdentity';
 import { CurrencyCode } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
-import { TreatmentCatalogModal } from './TreatmentCatalogModal';
 import { GroqSettingsCard } from './groq/GroqSettingsCard';
 import { Button } from './ui/Button';
 import {
@@ -75,16 +68,9 @@ export const SettingsView: React.FC = () => {
     showToast,
     exportGlossaryBackup,
     importGlossaryBackup,
-    authEmail,
-    signOutCloudflare,
-    professionals,
-    activeProfessionalId,
-    profile,
-    updatePersonalPractitioner,
     workspace,
     workspaceSubscription,
     recordingQuota,
-    treatmentCatalog,
     transferRequests,
     openTransferModal,
     patients,
@@ -92,9 +78,9 @@ export const SettingsView: React.FC = () => {
     financialTransactions,
     exportingFullBackup,
     exportFullClinicBackup,
+    setView,
   } = useAppStore();
 
-  const [showCatalogModal, setShowCatalogModal] = useState(false);
   const [usdRateDraft, setUsdRateDraft] = useState(
     String(settings?.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE)
   );
@@ -102,25 +88,6 @@ export const SettingsView: React.FC = () => {
   const [newIncorrect, setNewIncorrect] = useState('');
   const [newCorrect, setNewCorrect] = useState('');
   const [isAddingGlossary, setIsAddingGlossary] = useState(false);
-
-  const [showPasswordForm, setShowPasswordForm] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [changingPassword, setChangingPassword] = useState(false);
-
-  const activePractitioner =
-    professionals.find((p) => p.id === activeProfessionalId) || professionals[0];
-  const [practitionerName, setPractitionerName] = useState(
-    activePractitioner?.fullName || profile?.fullName || ''
-  );
-  const [practitionerSpecialty, setPractitionerSpecialty] = useState(
-    activePractitioner?.specialty || 'Odontología General'
-  );
-  const [practitionerLicense, setPractitionerLicense] = useState(
-    activePractitioner?.licenseNumber || ''
-  );
-  const [savingPractitioner, setSavingPractitioner] = useState(false);
 
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [isTestingMic, setIsTestingMic] = useState(false);
@@ -160,40 +127,10 @@ export const SettingsView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    setPractitionerName(activePractitioner?.fullName || profile?.fullName || '');
-    setPractitionerSpecialty(activePractitioner?.specialty || 'Odontología General');
-    setPractitionerLicense(activePractitioner?.licenseNumber || '');
-  }, [
-    activePractitioner?.id,
-    activePractitioner?.fullName,
-    activePractitioner?.specialty,
-    activePractitioner?.licenseNumber,
-    profile?.fullName,
-  ]);
-
-  useEffect(() => {
     if (settings?.usdExchangeRate) {
       setUsdRateDraft(String(settings.usdExchangeRate));
     }
   }, [settings?.usdExchangeRate]);
-
-  const handleSavePractitioner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!practitionerName.trim()) {
-      showToast('Ingresá tu nombre y apellido profesional.', 'warning');
-      return;
-    }
-    setSavingPractitioner(true);
-    try {
-      await updatePersonalPractitioner({
-        fullName: practitionerName.trim(),
-        specialty: practitionerSpecialty.trim() || undefined,
-        licenseNumber: practitionerLicense.trim() || undefined,
-      });
-    } finally {
-      setSavingPractitioner(false);
-    }
-  };
 
   const handleRefreshDevices = async () => {
     try {
@@ -298,32 +235,6 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentPassword || newPassword.length < 6) {
-      showToast('Ingresá tu contraseña actual y una nueva de al menos 6 caracteres.', 'warning');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      showToast('La nueva contraseña y su confirmación no coinciden.', 'warning');
-      return;
-    }
-    setChangingPassword(true);
-    try {
-      await changeCloudflarePassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setShowPasswordForm(false);
-      showToast('Contraseña actualizada correctamente', 'success');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'No se pudo cambiar la contraseña';
-      showToast(msg, 'warning');
-    } finally {
-      setChangingPassword(false);
-    }
-  };
-
   const handleAddGlossarySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newIncorrect.trim() && newCorrect.trim()) {
@@ -385,94 +296,9 @@ export const SettingsView: React.FC = () => {
           Configuración
         </h1>
         <p className={pageSubtitleClass}>
-          Moneda del consultorio, apariencia visual, ajustes de dictado por voz con Groq y gestión del audio en sesión.
+          Moneda del consultorio, ajustes de dictado por voz con Groq, respaldos, audio en sesión y términos legales.
         </p>
       </div>
-
-      {authEmail && (
-        <section className={`${cardClass} p-4 sm:p-5 space-y-4`}>
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 break-words">
-                Cuenta conectada: {authEmail}
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {authEmail === 'drtest' || authEmail === 'drtest@odontohelper.local'
-                  ? 'Sesión de demostración activa (drtest). Tus datos de prueba se almacenan aislados en Cloudflare D1 y el audio capturado permanece únicamente en la memoria de esta pestaña.'
-                  : 'Tus fichas clínicas, pacientes, radiografías y agenda se sincronizan de forma segura en Cloudflare D1 por consultorio. El dictado por voz se procesa vía Groq.'}
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-              <Button
-                variant="subtle"
-                size="sm"
-                icon={<KeyRound className="w-3.5 h-3.5" />}
-                className="justify-center"
-                onClick={() => setShowPasswordForm((prev) => !prev)}
-              >
-                {showPasswordForm ? 'Cancelar cambio' : 'Cambiar contraseña'}
-              </Button>
-              <Button
-                variant="subtle"
-                size="sm"
-                icon={<LogOut className="w-3.5 h-3.5" />}
-                className="justify-center"
-                onClick={() => signOutCloudflare()}
-              >
-                Cerrar sesión
-              </Button>
-            </div>
-          </div>
-
-          {showPasswordForm && (
-            <form
-              onSubmit={handleChangePassword}
-              className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end"
-            >
-              <div>
-                <label className={labelCompactClass}>Contraseña actual</label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className={`${inputClass} bg-white dark:bg-slate-900`}
-                  placeholder="••••••••"
-                />
-              </div>
-              <div>
-                <label className={labelCompactClass}>Nueva contraseña (mín. 6)</label>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className={`${inputClass} bg-white dark:bg-slate-900`}
-                  placeholder="••••••••"
-                />
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-                <div className="flex-1">
-                  <label className={labelCompactClass}>Confirmar nueva</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className={`${inputClass} bg-white dark:bg-slate-900`}
-                    placeholder="••••••••"
-                  />
-                </div>
-                <Button type="submit" variant="primary" size="sm" loading={changingPassword}>
-                  Actualizar
-                </Button>
-              </div>
-            </form>
-          )}
-        </section>
-      )}
 
       {/* Section 0: Plan, Prueba Gratuita y Suscripción por Transferencia */}
       {(() => {
@@ -670,67 +496,6 @@ export const SettingsView: React.FC = () => {
         );
       })()}
 
-      {/* Section 0a: Perfil profesional personal (Uso individual) */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <User className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Perfil profesional personal
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Tus datos como odontólogo titular para historias clínicas, presupuestos y encabezados de reportes.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSavePractitioner} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className={labelCompactClass}>Nombre y apellido del odontólogo *</label>
-              <input
-                type="text"
-                required
-                value={practitionerName}
-                onChange={(e) => setPractitionerName(e.target.value)}
-                placeholder="Ej: Dra. Sofía Martínez"
-                className={`${inputClass} bg-white dark:bg-slate-900`}
-              />
-            </div>
-
-            <div>
-              <label className={labelCompactClass}>Especialidad</label>
-              <input
-                type="text"
-                value={practitionerSpecialty}
-                onChange={(e) => setPractitionerSpecialty(e.target.value)}
-                placeholder="Odontología General"
-                className={`${inputClass} bg-white dark:bg-slate-900`}
-              />
-            </div>
-
-            <div>
-              <label className={labelCompactClass}>Matrícula profesional (opcional)</label>
-              <input
-                type="text"
-                value={practitionerLicense}
-                onChange={(e) => setPractitionerLicense(e.target.value)}
-                placeholder="Ej: MP 4521 / CJPPU"
-                className={`${inputClass} bg-white dark:bg-slate-900 font-mono`}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-center sm:justify-end">
-            <Button type="submit" variant="primary" size="sm" loading={savingPractitioner} className="w-full sm:w-auto">
-              {savingPractitioner ? 'Guardando...' : 'Guardar perfil profesional'}
-            </Button>
-          </div>
-        </form>
-      </section>
-
       {/* Section 0b: Moneda del sistema (Moneda única configurable) */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
         <div className="flex items-center gap-3">
@@ -846,36 +611,6 @@ export const SettingsView: React.FC = () => {
             </div>
           );
         })()}
-      </section>
-
-      {/* Section 0c: Arancel de tratamientos y precios */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-3`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-              <BookMarked className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Arancel de tratamientos y precios
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Administrá tus prestaciones precargadas y precios para elegirlas rápido en Cuentas y Presupuestos ({treatmentCatalog.length} activas).
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            icon={<BookMarked className="w-3.5 h-3.5" />}
-            onClick={() => setShowCatalogModal(true)}
-            className="w-full sm:w-auto justify-center"
-          >
-            Administrar arancel
-          </Button>
-        </div>
       </section>
 
       {/* Section 1: Vocabulary Context for Groq Dictation */}
@@ -1269,42 +1004,6 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {/* Section 4: Visual Theme */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Aspecto visual
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            El modo claro utiliza una paleta cálida antifatiga visual (lino y porcelana suave) bajo la luz del consultorio.
-          </p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-          {[
-            { id: 'light', label: 'Claro cálido', icon: Sun },
-            { id: 'dark', label: 'Oscuro', icon: Moon },
-            { id: 'system', label: 'Sistema', icon: Laptop },
-          ].map((item) => {
-            const Icon = item.icon;
-            const isSelected = (settings?.theme || 'light') === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => updateSettings({ theme: item.id as 'light' | 'dark' | 'system' })}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl text-xs font-semibold border transition-all min-h-[44px] ${
-                  isSelected
-                    ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 shadow-xs'
-                    : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
       {/* Section 5: Session In-Memory Audio & Cleanup */}
       <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
         <div className="flex items-center gap-3">
@@ -1467,9 +1166,35 @@ export const SettingsView: React.FC = () => {
         </div>
       </section>
 
-      {showCatalogModal && (
-        <TreatmentCatalogModal onClose={() => setShowCatalogModal(false)} />
-      )}
+      {/* Section 6: Privacidad y Términos y Condiciones */}
+      <section className={`${cardClass} p-4 sm:p-6 space-y-3`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Privacidad y Términos y Condiciones
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Consultá la política de privacidad clínica, el manejo de audio y voz en la nube, y los términos generales de uso de OdontoHelper.
+              </p>
+            </div>
+          </div>
+
+          <Button
+            type="button"
+            variant="subtle"
+            size="sm"
+            icon={<ShieldCheck className="w-3.5 h-3.5" />}
+            onClick={() => setView('privacy')}
+            className="w-full sm:w-auto justify-center shrink-0"
+          >
+            Ver Privacidad y Términos
+          </Button>
+        </div>
+      </section>
     </div>
   );
 };

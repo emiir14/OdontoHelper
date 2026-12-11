@@ -27,19 +27,53 @@ function normalizeSpokenEmail(text: string): string {
 }
 
 function extractPhone(text: string): string {
-  const labeled = text.match(
-    /(?:tel[eé]fono|cel(?:ular)?|whatsapp|wsp|contacto\s+telef[oó]nico|m[oó]vil)\s*(?:es|:|n[uú]mero)?\s*([+\d][\d\s\-().]{6,20}\d)/i
+  // Exclude secondary / emergency phones so primary phone doesn't capture them
+  const sanitized = text
+    .replace(
+      /(?:tel[eé]fono|cel(?:ular)?)\s+(?:de\s+emergencia|alternativo|particular|fijo|secundario)\s*(?:es|:|n[uú]mero)?\s*[+\d][\d\s\-().]{6,20}\d/gi,
+      ' '
+    );
+  const labeled = sanitized.match(
+    /(?:tel[eé]fono(?:\s+m[oó]vil)?|cel(?:ular)?|whatsapp|wsp|contacto\s+telef[oó]nico|m[oó]vil)\s*(?:es|:|n[uú]mero)?\s*([+\d][\d\s\-().]{6,20}\d)/i
   );
   if (labeled?.[1]) {
     return cleanExtractedValue(labeled[1]);
   }
-  const generic = text.match(/(?:\+?\d{1,3}[\s-]?)?(?:0?\d{2,4}[\s-]?)?\d{3,4}[\s-]?\d{4}\b/);
+  const generic = sanitized.match(/(?:\+?\d{1,3}[\s-]?)?(?:0?\d{2,4}[\s-]?)?\d{3,4}[\s-]?\d{4}\b/);
   return generic ? cleanExtractedValue(generic[0]) : '';
+}
+
+function extractSecondaryPhone(text: string): string {
+  const labeled = text.match(
+    /(?:tel[eé]fono\s+(?:alternativo|particular|fijo|secundario)|particular|tel[eé]fono\s+fijo)\s*(?:es|:|n[uú]mero)?\s*([+\d][\d\s\-().]{6,20}\d)/i
+  );
+  return labeled?.[1] ? cleanExtractedValue(labeled[1]) : '';
+}
+
+function extractEmergencyPhone(text: string): string {
+  const labeled = text.match(
+    /(?:tel[eé]fono|cel(?:ular)?)\s+de\s+emergencia\s*(?:es|:|n[uú]mero)?\s*([+\d][\d\s\-().]{6,20}\d)/i
+  );
+  return labeled?.[1] ? cleanExtractedValue(labeled[1]) : '';
+}
+
+function extractDocumentType(text: string): PatientDraftInput['documentType'] | undefined {
+  if (/\b(?:pasaporte)\b/i.test(text)) return 'Pasaporte';
+  if (/\b(?:dni|d\.n\.i\.)\b/i.test(text)) return 'DNI';
+  if (/\b(?:c[eé]dula(?:\s+de\s+identidad)?|c\.i\.|\bci\b)\b/i.test(text)) return 'CI';
+  return undefined;
+}
+
+function extractGender(text: string): PatientDraftInput['gender'] | undefined {
+  if (/\b(?:sexo\s+femenino|g[eé]nero\s+femenino|femenin[oa]|sexo\s+f)\b/i.test(text)) return 'F';
+  if (/\b(?:sexo\s+masculino|g[eé]nero\s+masculino|masculin[oa]|sexo\s+m)\b/i.test(text)) return 'M';
+  if (/\b(?:no\s+binari[oa]|sexo\s+x|g[eé]nero\s+x)\b/i.test(text)) return 'X';
+  return undefined;
 }
 
 function extractDni(text: string): string {
   const labeled = text.match(
-    /(?:dni|d\.n\.i\.|c[eé]dula|documento|pasaporte)\s*(?:n[uú]mero|nro\.?|n[°º])?\s*(?:es|:)?\s*([\d.\-\s]{6,14})/i
+    /(?:dni|d\.n\.i\.|c[eé]dula(?:\s+de\s+identidad)?|\bci\b|c\.i\.|documento|pasaporte)\s*(?:n[uú]mero|nro\.?|n[°º])?\s*(?:es|:)?\s*([\d.\-\s]{6,14})/i
   );
   if (labeled?.[1]) {
     const compact = labeled[1].replace(/\s+/g, '').replace(/[.-]+$/, '');
@@ -47,7 +81,7 @@ function extractDni(text: string): string {
       return compact;
     }
   }
-  const dottedDni = text.match(/\b(\d{1,2}\.\d{3}\.\d{3})\b/);
+  const dottedDni = text.match(/\b(\d{1,2}\.\d{3}\.\d{3}(?:-\d)?)\b/);
   if (dottedDni?.[1]) return dottedDni[1];
   return '';
 }
@@ -123,10 +157,56 @@ function extractClause(text: string, regex: RegExp): string {
 }
 
 const STOP_BOUNDARY =
-  '(?=\\.|,|;|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|afiliado|alergi|antecedente|motivo|edad|fecha|tiene\\s+\\d|cuit|rut|contacto|categor[ií]a|rubro|producto|condici[oó]n|pago|nota)|$)';
+  '(?=\\.|,|;|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|tipo\\s+de\\s+documento|pasaporte|sexo|g[eé]nero|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|mutual|cobertura|afiliado|ocupaci[oó]n|estado\\s+civil|contacto\\s+de\\s+emergencia|alergi|antecedente|medicaci[oó]n|enfermedad\\s+actual|motivo|edad|fecha|tiene\\s+\\d|examen\\s+(?:extraoral|intraoral)|hallazgos|diagn[oó]stico|plan\\s+de\\s+tratamiento|procedimiento|anestesia|indicaciones|pr[oó]ximo\\s+control|observaciones|consentimiento|cuit|rut|contacto|categor[ií]a|rubro|producto|condici[oó]n|pago|nota)|$)';
+
+const STOP_LIST_BOUNDARY =
+  '(?=\\.|;|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|tipo\\s+de\\s+documento|pasaporte|sexo|g[eé]nero|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|mutual|cobertura|afiliado|ocupaci[oó]n|estado\\s+civil|contacto\\s+de\\s+emergencia|alergi|antecedente|medicaci[oó]n|enfermedad\\s+actual|motivo|edad|fecha|tiene\\s+\\d|examen\\s+(?:extraoral|intraoral)|hallazgos|diagn[oó]stico|plan\\s+de\\s+tratamiento|procedimiento|anestesia|indicaciones|pr[oó]ximo\\s+control|observaciones|consentimiento|cuit|rut|contacto|categor[ií]a|rubro|producto|condici[oó]n|pago|nota)|$)';
 
 const ADDRESS_STOP_BOUNDARY =
-  '(?=,|;|\\n|\\.$|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|afiliado|alergi|antecedente|motivo|edad|fecha|tiene\\s+\\d|cuit|rut|contacto|categor[ií]a|rubro|producto|condici[oó]n|pago|nota)|$)';
+  '(?=,|;|\\n|\\.$|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|sexo|g[eé]nero|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|mutual|cobertura|afiliado|ocupaci[oó]n|estado\\s+civil|contacto\\s+de\\s+emergencia|alergi|antecedente|medicaci[oó]n|enfermedad\\s+actual|motivo|edad|fecha|tiene\\s+\\d|cuit|rut|contacto|categor[ií]a|rubro|producto|condici[oó]n|pago|nota)|$)';
+
+const NEGATION_PREFIX_REGEX =
+  /\b(?:no|niega|sin|ning[uú]n|ninguna|descarta|negativo(?:\s+para)?)\s+(?:presenta|refiere|tiene|padece|sufre|toma|es|ser)?\s*$/i;
+
+export function extractAnamnesisFlagsFromText(
+  text: string
+): NonNullable<PatientDraftInput['anamnesis']> {
+  const clauses = text
+    .split(/[,.;\n]+|\s+pero\s+|\s+y\s+(?=(?:no|sin|niega|presenta|refiere|tiene|padece|toma|es)\b)/i)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  const flags: NonNullable<PatientDraftInput['anamnesis']> = {};
+
+  const checks: Array<[keyof NonNullable<PatientDraftInput['anamnesis']>, RegExp]> = [
+    ['hypertension', /\b(?:hipertens[oa]|hipertensi[oó]n(?:\s+arterial)?|presi[oó]n\s+alta|hta)\b/i],
+    ['diabetes', /\b(?:diabetes|diab[eé]tic[oa])\b/i],
+    ['heartCondition', /\b(?:cardiopat[ií]as?|card[ií]ac[oa]|marcapasos|arritmia|infarto|stent|insuficiencia\s+card[ií]aca|soplo)\b/i],
+    ['coagulationDisorder', /\b(?:trastornos?\s+de\s+coagulaci[oó]n|coagulaci[oó]n|anticoagulan\w*|hemofilia|sangrado\s+prolongado|antiagregante)\b/i],
+    ['anesthesiaReaction', /\b(?:reacci[oó]n(?:\s+adversa)?\s+(?:a\s+)?(?:la\s+)?anestesia|al[eé]rgic[oa]\s+a\s+(?:la\s+)?anestesia|intolerancia\s+a\s+(?:la\s+)?(?:anestesia|lidoca[ií]na))\b/i],
+    ['bruxism', /\b(?:bruxism\w*|aprieta\s+los\s+dientes|rechina\w*|dolor\s+(?:de\s+)?atm|trastorno\s+de\s+atm|placa\s+de\s+descarga)\b/i],
+    ['smoking', /\b(?:tabaquism\w*|fuma(?:dor|dora)?|cigarrillos?|tabaco)\b/i],
+    ['pregnancy', /\b(?:embaraz(?:o|ada)|gestaci[oó]n|lactancia|amamantando)\b/i],
+    ['infectiousHistory', /\b(?:antecedentes?\s+infecciosos?|hepatitis|vih|hiv|tuberculosis)\b/i],
+    ['takesMedication', /\b(?:tom[ao]\s+medicaci[oó]n|medicaci[oó]n\s+habitual|medicamento\s+diario|toma\s+(?:enalapril|losart[aá]n|metformina|levotiroxina|aspirina|omeprazol|atorvastatina|insulina)|tratamiento\s+farmacol[oó]gico)\b/i],
+  ];
+
+  for (const clause of clauses) {
+    for (const [key, rx] of checks) {
+      const m = rx.exec(clause);
+      if (!m) continue;
+      const beforeMatch = clause.slice(Math.max(0, m.index - 45), m.index);
+      const isClauseNegated =
+        NEGATION_PREFIX_REGEX.test(beforeMatch) ||
+        /^\s*(?:no|niega|sin|ning[uú]n|ninguna|descarta)\b/i.test(clause);
+      if (!isClauseNegated) {
+        flags[key] = true as never;
+      }
+    }
+  }
+
+  return flags;
+}
 
 /**
  * Extracts structured patient fields 100% locally from a transcribed voice recording.
@@ -139,15 +219,18 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
     extractClause(
       text,
       new RegExp(
-        `(?:nuevo\\s+paciente|paciente|nombre(?:\\s+y\\s+apellido|\\s+completo)?|se\\s+llama)\\s*(?:es|:)?\\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){1,4})${STOP_BOUNDARY}`,
+        `(?:nuevo\\s+paciente|paciente(?:\\s+femenin[oa]|\\s+masculin[oa])?|nombre(?:\\s+y\\s+apellido|\\s+completo)?|se\\s+llama)\\s*(?:es|:)?\\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){1,4})${STOP_BOUNDARY}`,
         'i'
       )
     ) || '';
 
+  const documentType = extractDocumentType(text);
   const dni = extractDni(text);
   const birthDate = extractBirthDate(text);
   const age = extractAge(text);
+  const gender = extractGender(text);
   const phone = extractPhone(text);
+  const secondaryPhone = extractSecondaryPhone(text);
   const email = normalizeSpokenEmail(text);
 
   const address = extractClause(
@@ -171,6 +254,32 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
     /(?:n[uú]mero\s+de\s+afiliado|afiliado\s*(?:n[uú]mero|nro\.?|n[°º])?|credencial|socio\s*(?:n[°º])?)\s*(?:es|:)?\s*([\w\d\-/.]{4,25})/i
   );
 
+  const occupation = extractClause(
+    text,
+    new RegExp(
+      `(?:ocupaci[oó]n|profesi[oó]n|trabaja\\s+de|trabaja\\s+como)\\s*(?:es|:)?\\s+([^.,;\\n]{2,50}?)${STOP_BOUNDARY}`,
+      'i'
+    )
+  );
+
+  const maritalStatus = extractClause(
+    text,
+    new RegExp(
+      `(?:estado\\s+civil)\\s*(?:es|:)?\\s+([^.,;\\n]{2,35}?)${STOP_BOUNDARY}`,
+      'i'
+    )
+  );
+
+  const emergencyContactName = extractClause(
+    text,
+    new RegExp(
+      `(?:contacto\\s+de\\s+emergencia)\\s*(?:es|:)?\\s+([^.,;\\n]{2,70}?)${STOP_BOUNDARY}`,
+      'i'
+    )
+  );
+
+  const emergencyContactPhone = extractEmergencyPhone(text);
+
   let allergies = extractClause(
     text,
     new RegExp(
@@ -182,18 +291,37 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
     allergies = 'Sin alergias conocidas';
   }
 
+const STOP_MEDICAL_LIST_BOUNDARY =
+  '(?=\\.|;|\\s+(?:dni|d\\.n\\.i|c[eé]dula|documento|tipo\\s+de\\s+documento|pasaporte|sexo|g[eé]nero|tel[eé]fono|cel(?:ular)?|whatsapp|mail|correo|email|domicilio|direcci[oó]n|obra\\s+social|prepaga|mutual|cobertura|afiliado|ocupaci[oó]n|estado\\s+civil|contacto\\s+de\\s+emergencia|alergias?\\s*:|antecedentes?(?:\\s+m[eé]dicos)?\\s*:|medicaci[oó]n(?:\\s+habitual)?|enfermedad\\s+actual|motivo\\s+de\\s+consulta|edad|fecha|tiene\\s+\\d|examen\\s+(?:extraoral|intraoral)|hallazgos|diagn[oó]stico|plan\\s+de\\s+tratamiento|procedimiento|anestesia\\s*:|indicaciones|pr[oó]ximo\\s+control|observaciones|consentimiento)|$)';
+
   const medicalHistory = extractClause(
     text,
     new RegExp(
-      `(?:antecedentes(?:\\s+m[eé]dicos|\\s+personales)?|patolog[ií]as?|enfermedades?)\\s*(?:es|son|:)?\\s+([^.;\\n]{3,140}?)${STOP_BOUNDARY}`,
+      `(?:antecedentes(?:\\s+m[eé]dicos|\\s+personales|\\s+cl[ií]nicos)?|patolog[ií]as?|enfermedades?)\\s*(?:es|son|:)?\\s+([^.;\\n]{3,400}?)${STOP_MEDICAL_LIST_BOUNDARY}`,
+      'i'
+    )
+  );
+
+  const medicationMatch = extractClause(
+    text,
+    new RegExp(
+      `(?:medicaci[oó]n\\s+habitual|medicamento\\s+habitual|toma\\s+medicaci[oó]n(?:\\s+habitual)?|medicaci[oó]n\\s+diaria)\\s*(?:es|:)?\\s+([^.;\\n]{2,140}?)${STOP_LIST_BOUNDARY}`,
       'i'
     )
   );
 
   const chiefComplaint = extractClause(
     text,
-    /(?:motivo\s+de\s+consulta|consulta\s+por|viene\s+por|refiere)\s*(?:es|:)?\s+((?:[^.\n]|\.(?=\d)){3,180})/i
+    /(?:motivo\s+de\s+consulta|consulta\s+por|viene\s+por|acude\s+por|refiere)\s*(?:es|:)?\s+((?:[^.\n]|\.(?=\d)){3,180})/i
   );
+
+  const anamnesisFlags = extractAnamnesisFlagsFromText(text);
+  if (medicationMatch && !anamnesisFlags.takesMedication) {
+    anamnesisFlags.takesMedication = true;
+    anamnesisFlags.medicationDetail = medicationMatch;
+  } else if (medicationMatch) {
+    anamnesisFlags.medicationDetail = medicationMatch;
+  }
 
   const teeth = extractFdiTeeth(text);
   const notesParts: string[] = [];
@@ -202,19 +330,29 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
   }
   notesParts.push(`Transcripción original: ${text}`);
 
+  const hasAnamnesis = Object.keys(anamnesisFlags).length > 0;
+
   return {
     ...(fullName ? { fullName: toTitleCase(fullName) } : {}),
+    ...(documentType ? { documentType } : {}),
     ...(dni ? { dni } : {}),
     ...(birthDate ? { birthDate } : {}),
     ...(age ? { age } : {}),
+    ...(gender ? { gender } : {}),
     ...(phone ? { phone } : {}),
+    ...(secondaryPhone ? { secondaryPhone } : {}),
     ...(email ? { email } : {}),
     ...(address ? { address } : {}),
     ...(insuranceProvider ? { insuranceProvider } : {}),
     ...(insuranceNumber ? { insuranceNumber } : {}),
+    ...(occupation ? { occupation: toTitleCase(occupation) } : {}),
+    ...(maritalStatus ? { maritalStatus: toTitleCase(maritalStatus) } : {}),
+    ...(emergencyContactName ? { emergencyContactName: toTitleCase(emergencyContactName) } : {}),
+    ...(emergencyContactPhone ? { emergencyContactPhone } : {}),
     ...(allergies ? { allergies } : {}),
     ...(medicalHistory ? { medicalHistory } : {}),
     ...(chiefComplaint ? { chiefComplaint } : {}),
+    ...(hasAnamnesis ? { anamnesis: anamnesisFlags } : {}),
     notes: notesParts.join('\n'),
   };
 }
