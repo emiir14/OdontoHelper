@@ -5,8 +5,6 @@ import {
   Check,
   ChevronDown,
   FileText,
-  Landmark,
-  Lock,
   Menu,
   Mic,
   Play,
@@ -20,7 +18,6 @@ import clinicDeskImg from '../../assets/images/clinic_consultation_desk_17955308
 import {
   BILLING_CYCLE_OPTIONS,
   SUBSCRIPTION_PLANS,
-  URUGUAY_BANK_TRANSFER_INFO,
   calculatePlanPricing,
 } from '../../core/clinic/subscriptionPlans';
 import { openDemoWhatsapp } from '../../core/marketing/demoRequest';
@@ -111,7 +108,7 @@ const CLINICAL_CAPABILITIES = [
   {
     icon: Wallet,
     title: 'Presupuestos, caja y laboratorio',
-    desc: 'Trabajá en $ UYU o USD, registrá señas y cuotas, y controlá trabajos de prótesis antes de confirmar la cita del paciente.',
+    desc: 'Operá en $ UYU o USD, registrá cobros y saldos pendientes, y seguí tus órdenes de laboratorio antes de confirmar cada cita.',
   },
   {
     icon: ShieldCheck,
@@ -119,6 +116,61 @@ const CLINICAL_CAPABILITIES = [
     desc: 'Notificaciones anticipadas dentro del sistema para que renueves con tiempo y nunca se interrumpa tu agenda diaria.',
   },
 ];
+
+type DividerVariant = 'wave' | 'arch' | 'tilt';
+
+const SectionDivider: React.FC<{
+  variant: DividerVariant;
+  bgClass: string;
+  fillClass: string;
+  flip?: boolean;
+}> = ({ variant, bgClass, fillClass, flip = false }) => {
+  const paths: Record<DividerVariant, { back: string; front: string; line: string }> = {
+    wave: {
+      back: 'M0,48 C260,12 520,76 820,44 C1060,18 1280,52 1440,30 L1440,80 L0,80 Z',
+      front: 'M0,58 C300,20 580,78 900,48 C1140,26 1310,56 1440,38 L1440,80 L0,80 Z',
+      line: 'M0,58 C300,20 580,78 900,48 C1140,26 1310,56 1440,38',
+    },
+    arch: {
+      back: 'M0,62 Q720,-4 1440,56 L1440,80 L0,80 Z',
+      front: 'M0,68 Q720,8 1440,64 L1440,80 L0,80 Z',
+      line: 'M0,68 Q720,8 1440,64',
+    },
+    tilt: {
+      back: 'M0,26 C380,68 980,14 1440,56 L1440,80 L0,80 Z',
+      front: 'M0,36 C420,74 1020,22 1440,64 L1440,80 L0,80 Z',
+      line: 'M0,36 C420,74 1020,22 1440,64',
+    },
+  };
+
+  const shape = paths[variant];
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`relative w-full overflow-hidden leading-none select-none -mt-px ${bgClass}`}
+    >
+      <svg
+        viewBox="0 0 1440 80"
+        preserveAspectRatio="none"
+        className={`w-full h-10 sm:h-14 lg:h-16 block ${flip ? '-scale-x-100' : ''}`}
+      >
+        <path
+          d={shape.back}
+          className="fill-teal-500/12 dark:fill-teal-400/10"
+        />
+        <path d={shape.front} className={fillClass} />
+        <path
+          d={shape.line}
+          fill="none"
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+          className="stroke-teal-600/20 dark:stroke-teal-400/20"
+        />
+      </svg>
+    </div>
+  );
+};
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   activeRoute,
@@ -330,8 +382,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       <main>
         {/* Hero Split Section (OdontoSys crisp light cyan-white clinical framing) */}
-        <section className="bg-gradient-to-b from-[#F2FAFB] via-[#F7FCFC] to-white dark:from-slate-900 dark:via-slate-950 dark:to-slate-950 border-b border-slate-200/70 dark:border-slate-800/80">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-14 lg:pt-16 lg:pb-20">
+        <section className="bg-gradient-to-b from-[#E7F4F5] via-[#F2FAFA] to-[#F6FBFB] dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-10 pb-10 lg:pt-16 lg:pb-14">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
               <div className="lg:col-span-6 space-y-6">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-300 tracking-wide">
@@ -353,7 +405,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Check className="w-4 h-4 text-teal-600 shrink-0" />
-                    <span>Historia clínica, Odontograma FDI, caja en $ UYU / USD y laboratorio</span>
+                    <span>Historia clínica, Odontograma FDI, caja en $ UYU o USD y laboratorio</span>
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Check className="w-4 h-4 text-teal-600 shrink-0" />
@@ -379,7 +431,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       const el = document.getElementById('funciones');
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-teal-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Play className="w-3.5 h-3.5 text-teal-600 fill-current" />
                     <span>Ver cómo funciona</span>
@@ -399,12 +451,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
-        {/* OdontoSys-Style Alternating Feature Showcases */}
-        <section id="funciones" className="scroll-mt-20 max-w-6xl mx-auto px-4 sm:px-6 py-16 lg:py-24 space-y-20">
-          <AlternatingModuleShowcases />
+        <SectionDivider
+          variant="wave"
+          bgClass="bg-[#F6FBFB] dark:bg-slate-900"
+          fillClass="fill-white dark:fill-slate-950"
+        />
 
-          {/* Concise 6-Module Grid */}
-          <div className="pt-8 border-t border-slate-200/80 dark:border-slate-800 space-y-10">
+        {/* Core Modules Section (Positioned directly below Hero) */}
+        <section id="funciones" className="scroll-mt-20 bg-white dark:bg-slate-950">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12 lg:py-18 space-y-10">
             <div className="max-w-2xl space-y-2">
               <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
                 Sistema completo para consultorios
@@ -414,16 +469,34 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {CLINICAL_CAPABILITIES.map((cap) => {
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+              {CLINICAL_CAPABILITIES.map((cap, idx) => {
                 const Icon = cap.icon;
+                const spanClasses = [
+                  'md:col-span-7',
+                  'md:col-span-5',
+                  'md:col-span-5',
+                  'md:col-span-7',
+                  'md:col-span-6',
+                  'md:col-span-6',
+                ];
+                const isFeaturedCard = idx === 0 || idx === 3;
                 return (
                   <div
                     key={cap.title}
-                    className="p-6 rounded-3xl bg-[#F9FCFC] dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-3"
+                    className={`${spanClasses[idx] || 'md:col-span-6'} p-6 rounded-3xl border space-y-3 transition-colors ${
+                      isFeaturedCard
+                        ? 'bg-[#F3FAFA] dark:bg-slate-900 border-teal-200/70 dark:border-slate-800'
+                        : 'bg-[#F9FCFC] dark:bg-slate-900/70 border-slate-200/80 dark:border-slate-800'
+                    }`}
                   >
-                    <div className="w-10 h-10 rounded-2xl bg-teal-600/10 dark:bg-teal-950/60 flex items-center justify-center text-teal-700 dark:text-teal-300">
-                      <Icon className="w-5 h-5" />
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-teal-600/10 dark:bg-teal-950/60 flex items-center justify-center text-teal-700 dark:text-teal-300">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <span className="font-mono text-xs font-semibold text-slate-400 dark:text-slate-500 tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
+                      </span>
                     </div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">
                       {cap.title}
@@ -474,10 +547,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           </div>
         </section>
 
+        <SectionDivider
+          variant="arch"
+          bgClass="bg-white dark:bg-slate-950"
+          fillClass="fill-[#EAF4F5] dark:fill-slate-900"
+        />
+
+        {/* Interactive Odontogram & Referral Showcase */}
+        <section className="bg-[#EAF4F5] dark:bg-slate-900">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 lg:py-20">
+            <AlternatingModuleShowcases />
+          </div>
+        </section>
+
+        <SectionDivider
+          variant="tilt"
+          bgClass="bg-[#EAF4F5] dark:bg-slate-900"
+          fillClass="fill-white dark:fill-slate-950"
+        />
+
         {/* Pricing Section */}
         <section
           id="planes"
-          className="scroll-mt-20 py-14 lg:py-20 bg-[#F4F8F8] dark:bg-slate-900/50 border-y border-slate-200/80 dark:border-slate-800/80"
+          className="scroll-mt-20 py-14 lg:py-20 bg-white dark:bg-slate-950"
         >
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -494,7 +586,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               {/* Billing Cycle Toggle */}
-              <div className="inline-flex rounded-2xl bg-white dark:bg-slate-900 p-1.5 border border-slate-200 dark:border-slate-800 self-start">
+              <div className="inline-flex rounded-2xl bg-[#F4F8F8] dark:bg-slate-900 p-1.5 border border-slate-200 dark:border-slate-800 self-start">
                 {BILLING_CYCLE_OPTIONS.map((opt) => {
                   const active = selectedCycle === opt.id;
                   return (
@@ -522,10 +614,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 return (
                   <div
                     key={plan.id}
-                    className={`p-6 sm:p-7 rounded-3xl flex flex-col justify-between gap-6 border bg-white dark:bg-slate-900 ${
+                    className={`p-6 sm:p-7 rounded-3xl flex flex-col justify-between gap-6 border ${
                       isFeatured
-                        ? 'border-teal-600 ring-1 ring-teal-600 shadow-md'
-                        : 'border-slate-200/90 dark:border-slate-800 shadow-xs'
+                        ? 'bg-[#F5FAFA] dark:bg-slate-900 border-teal-600 ring-1 ring-teal-600 shadow-md'
+                        : 'bg-[#FAFDFD] dark:bg-slate-900/70 border-slate-200/90 dark:border-slate-800 shadow-xs'
                     }`}
                   >
                     <div className="space-y-5">
@@ -541,7 +633,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         </p>
                       </div>
 
-                      <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-1 tabular-nums">
+                      <div className="pt-4 border-t border-slate-200/70 dark:border-slate-800 space-y-1 tabular-nums">
                         <div className="flex items-baseline gap-2">
                           <span className="text-4xl font-bold font-mono tracking-tight text-slate-900 dark:text-white">
                             USD {calc.effectiveMonthlyUsd}
@@ -595,77 +687,71 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 );
               })}
             </div>
-
-            {/* Bank Transfer Note */}
-            <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
-                  <Landmark className="w-5 h-5" />
-                </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
-                    Pago directo por transferencia exclusivamente en USD
-                  </div>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                    Aceptamos transferencias en dólares ({URUGUAY_BANK_TRANSFER_INFO.banks.map((b) => b.name).join(' · ')}). Informás tu comprobante dentro de Configuración y activamos tu consultorio en el día.
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 shrink-0">
-                <Lock className="w-3.5 h-3.5 text-teal-600" />
-                <span>Solo en USD · Sin débito automático</span>
-              </div>
-            </div>
           </div>
         </section>
+
+        <SectionDivider
+          variant="wave"
+          bgClass="bg-white dark:bg-slate-950"
+          fillClass="fill-[#EDF5F6] dark:fill-slate-900"
+          flip
+        />
 
         {/* Visual Gallery Section */}
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14 lg:py-20 space-y-10">
-          <div className="max-w-2xl space-y-2.5">
-            <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-              Hecho para odontólogos en Uruguay
-            </p>
-            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-              Pensado para el ritmo entre el sillón y el escritorio
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-              Adaptado a consultorios individuales y clínicas multidisciplinarias de Montevideo e interior, con historia clínica, agenda y caja en un mismo lugar.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-7 aspect-[16/9] rounded-3xl overflow-hidden bg-gradient-to-br from-teal-50 to-slate-100 dark:from-slate-800 dark:to-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-              <img
-                src={clinicOperatoryImg}
-                alt="Sillón odontológico y box clínico luminoso en consultorio moderno de Uruguay"
-                width={1200}
-                height={675}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+        <section className="bg-[#EDF5F6] dark:bg-slate-900 py-14 lg:py-20">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-10">
+            <div className="max-w-2xl space-y-2.5">
+              <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                Hecho para odontólogos en Uruguay
+              </p>
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
+                Pensado para el ritmo entre el sillón y el escritorio
+              </h2>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+                Adaptado a consultorios individuales y clínicas multidisciplinarias de Montevideo e interior, con historia clínica, agenda y caja en un mismo lugar.
+              </p>
             </div>
 
-            <div className="lg:col-span-5 aspect-[16/9] lg:aspect-auto rounded-3xl overflow-hidden bg-gradient-to-br from-slate-100 to-teal-50 dark:from-slate-800 dark:to-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-              <img
-                src={clinicDeskImg}
-                alt="Escritorio de consulta odontológica con vista al sillón clínico"
-                width={960}
-                height={540}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-7 aspect-[16/9] rounded-3xl overflow-hidden bg-gradient-to-br from-teal-50 to-slate-100 dark:from-slate-800 dark:to-slate-950 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                <img
+                  src={clinicOperatoryImg}
+                  alt="Sillón odontológico y box clínico luminoso en consultorio moderno de Uruguay"
+                  width={1200}
+                  height={675}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="lg:col-span-5 aspect-[16/9] lg:aspect-auto rounded-3xl overflow-hidden bg-gradient-to-br from-slate-100 to-teal-50 dark:from-slate-800 dark:to-slate-950 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                <img
+                  src={clinicDeskImg}
+                  alt="Escritorio de consulta odontológica con vista al sillón clínico"
+                  width={960}
+                  height={540}
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
             </div>
           </div>
         </section>
+
+        <SectionDivider
+          variant="arch"
+          bgClass="bg-[#EDF5F6] dark:bg-slate-900"
+          fillClass="fill-white dark:fill-slate-950"
+        />
 
         {/* FAQ Section */}
         <section
           id="preguntas"
-          className="scroll-mt-20 py-14 lg:py-20 bg-[#F4F8F8] dark:bg-slate-900/50 border-t border-slate-200/80 dark:border-slate-800/80"
+          className="scroll-mt-20 py-14 lg:py-20 bg-white dark:bg-slate-950"
         >
           <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-8">
             <div className="space-y-2">
@@ -683,7 +769,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 return (
                   <div
                     key={faq.question}
-                    className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 overflow-hidden"
+                    className="rounded-2xl bg-[#F8FCFC] dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 overflow-hidden"
                   >
                     <button
                       type="button"
@@ -731,10 +817,16 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             </div>
           </div>
         </section>
+
+        <SectionDivider
+          variant="tilt"
+          bgClass="bg-white dark:bg-slate-950"
+          fillClass="fill-[#F1F6F6] dark:fill-slate-900"
+        />
       </main>
 
       {/* Structured Quiet Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950">
+      <footer className="bg-[#F1F6F6] dark:bg-slate-900">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-10 space-y-10">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
             {/* Brand & Position */}
@@ -888,8 +980,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 Suscripción por transferencia
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Abono directo en USD sin débito automático vía{' '}
-                {URUGUAY_BANK_TRANSFER_INFO.banks.map((b) => b.name).join(', ')}.
+                Abono mensual, semestral o anual en USD sin débito automático.
               </p>
               <div className="pt-1">
                 <a

@@ -25,7 +25,6 @@ import {
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
-  DEFAULT_USD_EXCHANGE_RATE,
   downloadTextFile,
   formatMoney,
   getCurrencyMeta,
@@ -73,10 +72,6 @@ export const SettingsView: React.FC = () => {
     setView,
   } = useAppStore();
 
-  const [usdRateDraft, setUsdRateDraft] = useState(
-    String(settings?.usdExchangeRate || DEFAULT_USD_EXCHANGE_RATE)
-  );
-
   const [newIncorrect, setNewIncorrect] = useState('');
   const [newCorrect, setNewCorrect] = useState('');
   const [isAddingGlossary, setIsAddingGlossary] = useState(false);
@@ -115,12 +110,6 @@ export const SettingsView: React.FC = () => {
       stopMicTest();
     };
   }, []);
-
-  useEffect(() => {
-    if (settings?.usdExchangeRate) {
-      setUsdRateDraft(String(settings.usdExchangeRate));
-    }
-  }, [settings?.usdExchangeRate]);
 
   const handleRefreshDevices = async () => {
     try {
@@ -544,43 +533,6 @@ export const SettingsView: React.FC = () => {
                     }`}
                   />
                 </button>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Tipo de cambio USD de referencia ({activeCurrency} → USD)
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-lg leading-relaxed">
-                    Equivalencia para expresar en dólares importes cargados en moneda local ({activeCurrency}). La retribución por derivación es fija (10% con tope de USD 100 por paciente derivado).
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={usdRateDraft}
-                    onChange={(e) => setUsdRateDraft(e.target.value)}
-                    aria-label="Cotización USD de referencia"
-                    className={`${inputClass} w-24 font-mono tabular-nums bg-white dark:bg-slate-900`}
-                  />
-                  <Button
-                    type="button"
-                    variant="subtle"
-                    size="sm"
-                    onClick={() => {
-                      const parsed = Number(usdRateDraft);
-                      if (!Number.isFinite(parsed) || parsed <= 0) {
-                        showToast('Ingresá una cotización USD válida mayor a 0.', 'warning');
-                        return;
-                      }
-                      void updateSettings({ usdExchangeRate: parsed });
-                    }}
-                  >
-                    Guardar
-                  </Button>
-                </div>
               </div>
             </div>
           );

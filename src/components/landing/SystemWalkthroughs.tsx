@@ -591,9 +591,8 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
 };
 
 /**
- * Interactive 2-column visual showcases:
- * 1. Historia clínica, Odontograma FDI con piezas vectoriales y derivación privada a colegas
- * 2. Presupuestos, caja diaria ($ UYU / USD) y seguimiento de trabajos de laboratorio
+ * Interactive visual showcase:
+ * Historia clínica, Odontograma FDI con piezas vectoriales y derivación privada a colegas
  */
 export const AlternatingModuleShowcases: React.FC = () => {
   const [markedTeeth, setMarkedTeeth] = useState<Record<string, string>>({
@@ -602,10 +601,6 @@ export const AlternatingModuleShowcases: React.FC = () => {
     '46': 'Corona',
   });
   const [colleagueView, setColleagueView] = useState(false);
-  const [demoCurrency, setDemoCurrency] = useState<'UYU' | 'USD'>('UYU');
-  const [labStage, setLabStage] = useState<'sin_enviar' | 'en_laboratorio' | 'en_clinica' | 'instalado'>(
-    'en_laboratorio'
-  );
 
   const cycleTooth = (fdi: string) => {
     const order = ['', 'Resina', 'Endodoncia', 'Corona'];
@@ -623,16 +618,9 @@ export const AlternatingModuleShowcases: React.FC = () => {
     });
   };
 
-  const labStatusHint: Record<typeof labStage, string> = {
-    sin_enviar: 'Recordatorio en Agenda: impresión aún pendiente de retiro por el laboratorio.',
-    en_laboratorio: 'En confección en Lab. Dental Sur · Entrega prevista viernes 15:00 h.',
-    en_clinica: 'Trabajo recibido en el consultorio · Listo para prueba en sillón.',
-    instalado: 'Corona instalada y cementada · Orden cerrada sin alertas pendientes.',
-  };
-
   return (
-    <div className="space-y-16 lg:space-y-24">
-      {/* Row 1: Historia Clínica, Odontograma FDI y Derivación */}
+    <div>
+      {/* Historia Clínica, Odontograma FDI y Derivación */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
         <div className="lg:col-span-5 space-y-4">
           <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
@@ -787,127 +775,6 @@ export const AlternatingModuleShowcases: React.FC = () => {
               </div>
             </div>
           </div>
-        </div>
-      </div>
-
-      {/* Row 2: Presupuestos, Caja diaria ($ UYU / USD) & Trabajos de Laboratorio */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-        <div className="lg:col-span-7 order-2 lg:order-1">
-          <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-md space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white">
-                  Caja diaria y trabajos de laboratorio
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Alterná la moneda del consultorio o probá los estados del protésico
-                </div>
-              </div>
-
-              <div className="inline-flex rounded-xl bg-slate-100 dark:bg-slate-800 p-1">
-                {(['UYU', 'USD'] as const).map((curr) => (
-                  <button
-                    key={curr}
-                    type="button"
-                    onClick={() => setDemoCurrency(curr)}
-                    className={`px-3 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      demoCurrency === curr
-                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {curr === 'UYU' ? '$ UYU' : 'USD'}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Cobrado en el día</div>
-                <div className="text-base sm:text-lg font-mono font-bold text-teal-700 dark:text-teal-300 mt-1">
-                  {demoCurrency === 'UYU' ? '$ 24.800' : 'USD 620'}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Gastos laboratorio</div>
-                <div className="text-base sm:text-lg font-mono font-bold text-slate-900 dark:text-white mt-1">
-                  {demoCurrency === 'UYU' ? '$ 5.400' : 'USD 135'}
-                </div>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Saldo neto</div>
-                <div className="text-base sm:text-lg font-mono font-bold text-emerald-700 dark:text-emerald-300 mt-1">
-                  {demoCurrency === 'UYU' ? '$ 19.400' : 'USD 485'}
-                </div>
-              </div>
-            </div>
-
-            {/* Interactive Lab Order Tracking Row */}
-            <div className="p-4 rounded-2xl bg-[#F4F8F8] dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-900 dark:text-white">
-                  Trabajo de prótesis · Corona Zirconia pieza 46 (Lab. Dental Sur)
-                </span>
-                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
-                  Entrega: Viernes 15:00 h
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: 'sin_enviar', label: 'Sin enviar' },
-                    { id: 'en_laboratorio', label: 'En laboratorio' },
-                    { id: 'en_clinica', label: 'En clínica' },
-                    { id: 'instalado', label: 'Instalado' },
-                  ] as const
-                ).map((stage) => {
-                  const active = labStage === stage.id;
-                  return (
-                    <button
-                      key={stage.id}
-                      type="button"
-                      onClick={() => setLabStage(stage.id)}
-                      className={`py-2 px-2.5 rounded-xl text-[11px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-teal-600 text-white border-teal-700'
-                          : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
-                      }`}
-                    >
-                      {stage.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <p className="text-[11px] text-slate-600 dark:text-slate-300">
-                {labStatusHint[labStage]}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 order-1 lg:order-2 space-y-4">
-          <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-            Presupuestos, caja y laboratorio
-          </p>
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-            Controlá cobros en pesos uruguayos, dólares y órdenes al protesista
-          </h2>
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-            Armá presupuestos claros, registrá señas o pagos en cuotas (efectivo, transferencia o POS) y verificá si la prótesis ya llegó al consultorio antes de confirmar el turno.
-          </p>
-          <ul className="space-y-2 text-sm text-slate-700 dark:text-slate-200 pt-1">
-            <li className="flex items-start gap-2">
-              <Check className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-              <span>Avisos automáticos en Agenda si un trabajo sigue en el laboratorio.</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Check className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
-              <span>Cierre diario de caja, saldos pendientes y liquidación por profesional.</span>
-            </li>
-          </ul>
         </div>
       </div>
     </div>
