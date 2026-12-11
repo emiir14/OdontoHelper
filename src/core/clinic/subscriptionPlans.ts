@@ -440,7 +440,7 @@ export const URUGUAY_BANK_TRANSFER_INFO = {
     { name: 'Santander / Itaú / BBVA Uruguay', detail: 'Transferencia bancaria exclusivamente en dólares (USD)' },
     { name: 'Prex / OCA Blue', detail: 'Transferencia directa en USD sin comisiones de tarjeta' },
   ],
-  whatsappNumber: '59899000000',
+  whatsappNumber: '5493517887715',
 };
 
 export function buildWorkspaceTransferCode(workspaceId: string): string {

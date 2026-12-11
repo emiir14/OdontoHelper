@@ -235,10 +235,10 @@ curl -X POST https://tu-dominio/api/admin/invitations \
   -d '{"email":"dra@consultorio.uy","fullName":"Dra. Ana Pérez","intendedPlan":"base","expiresInDays":7}'
 ```
 
-**Demo por WhatsApp:** configurá el número comercial en el build con
-`VITE_DEMO_WHATSAPP_NUMBER=5989XXXXXXX` (formato internacional, sin `+`). Si no se define,
-se usa el número de `URUGUAY_BANK_TRANSFER_INFO` en
-`src/core/clinic/subscriptionPlans.ts` (hoy es un placeholder: cambialo antes de publicar).
+**Demo por WhatsApp:** el número comercial por defecto es `5493517887715` (Argentina,
+formato internacional sin `+`). Se puede pisar en el build con
+`VITE_DEMO_WHATSAPP_NUMBER=5493517887715` o cambiando
+`URUGUAY_BANK_TRANSFER_INFO` en `src/core/clinic/subscriptionPlans.ts`.
 
 ### 8.2 Emails transaccionales (Cloudflare Email Workers)
 
