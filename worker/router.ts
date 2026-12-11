@@ -9,6 +9,7 @@ import {
   DEFAULT_USD_EXCHANGE_RATE,
 } from '../src/core/clinic/clinicHelpers.ts';
 import {
+  DAY_MS,
   evaluateSubscriptionStatus,
   FOUNDING_PROMO_DAILY_RECORDING_SEC,
   FOUNDING_PROMO_FREE_DAYS,
@@ -67,6 +68,7 @@ import {
   provisionWorkspaceDefaults,
   slugifyWorkspaceName,
 } from './seed.ts';
+import { sendTransactionalEmail } from './email.ts';
 import type { AuthenticatedContext, D1Database, WorkerEnv } from './types.ts';
 
 const SESSION_COOKIE_NAME = 'oh_session';
@@ -1024,6 +1026,7 @@ const WRITE_PATHS_ALLOWED_WHEN_EXPIRED = new Set([
   '/api/auth/demo',
   '/api/auth/logout',
   '/api/auth/change-password',
+  '/api/admin/invitations',
   // Permite informar la transferencia y reactivar el plan.
   '/api/subscriptions/transfer',
 ]);
@@ -1134,15 +1137,196 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   // Auth routes
+  if (path === '/api/auth/invitation' && method === 'GET') {
+    const token = (url.searchParams.get('token') || '').trim();
+    if (!token) return errorJson('Falta el código de invitación.');
+    const tokenHash = await sha256Hex(token);
+    const row = await env.DB
+      .prepare(
+        `SELECT id, email, full_name, intended_plan, intended_cycle, expires_at, used_at
+         FROM account_invitations WHERE token_hash = ? LIMIT 1`
+      )
+      .bind(tokenHash)
+      .first<{
+        id: string;
+        email: string;
+        full_name: string | null;
+        intended_plan: string | null;
+        intended_cycle: string | null;
+        expires_at: number;
+        used_at: number | null;
+      }>();
+    if (!row) return errorJson('La invitación no es válida.', 404);
+    if (row.used_at) return errorJson('Esta invitación ya fue utilizada.', 409);
+    if (Number(row.expires_at) < Date.now()) {
+      return errorJson('La invitación venció. Pedí una nueva al equipo de OdontoHelper.', 410);
+    }
+    return json({
+      ok: true,
+      invitation: {
+        email: row.email,
+        fullName: row.full_name,
+        intendedPlan: row.intended_plan,
+        intendedCycle: row.intended_cycle,
+        expiresAt: Number(row.expires_at),
+      },
+    });
+  }
+
+  if (path === '/api/admin/invitations' && method === 'POST') {
+    const adminToken = env.ADMIN_API_TOKEN?.trim();
+    if (!adminToken) {
+      return errorJson(
+        'La creación de invitaciones no está configurada en el servidor (falta ADMIN_API_TOKEN).',
+        503
+      );
+    }
+    const provided = (request.headers.get('x-admin-token') || '').trim();
+    if (provided !== adminToken) {
+      return errorJson('No autorizado.', 401);
+    }
+
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const email = (asOptStr(body.email) || '').toLowerCase();
+    const fullName = asOptStr(body.fullName) || null;
+    const intendedPlan = body.intendedPlan === 'pro' ? 'pro' : body.intendedPlan === 'base' ? 'base' : null;
+    const intendedCycle =
+      body.intendedCycle === 'quarterly' || body.intendedCycle === 'annual'
+        ? body.intendedCycle
+        : body.intendedCycle === 'monthly'
+        ? 'monthly'
+        : null;
+    const expiresInDays = Math.min(30, Math.max(1, Number(body.expiresInDays) || 7));
+
+    if (!email || !email.includes('@')) {
+      return errorJson('Ingresá un email válido.');
+    }
+
+    const existingUser = await env.DB
+      .prepare(`SELECT id FROM users WHERE lower(email) = ? LIMIT 1`)
+      .bind(email)
+      .first<{ id: string }>();
+    if (existingUser) {
+      return errorJson('Ya existe una cuenta registrada con ese correo electrónico.', 409);
+    }
+
+    const token = generateOpaqueToken(32);
+    const tokenHash = await sha256Hex(token);
+    const now = Date.now();
+    const expiresAt = now + expiresInDays * DAY_MS;
+    const invitationId = generateRecordId('inv');
+
+    await env.DB
+      .prepare(
+        `INSERT INTO account_invitations
+           (id, email, full_name, token_hash, intended_plan, intended_cycle, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`
+      )
+      .bind(invitationId, email, fullName, tokenHash, intendedPlan, intendedCycle, expiresAt, now)
+      .run();
+
+    const siteUrl = (env.SITE_URL || url.origin).replace(/\/+$/, '');
+    const inviteUrl = `${siteUrl}/registro?invite=${encodeURIComponent(token)}`;
+
+    let emailStatus = 'not-configured';
+    try {
+      const result = await sendTransactionalEmail(env, {
+        to: email,
+        subject: 'Tu invitación a OdontoHelper',
+        text: [
+          `Hola${fullName ? ` ${fullName}` : ''}:`,
+          '',
+          'Tu acceso a OdontoHelper está listo. Creá tu contraseña desde este link:',
+          inviteUrl,
+          '',
+          `El link vence el ${new Date(expiresAt).toLocaleDateString('es-UY')} (${expiresInDays} días).`,
+          'Si no solicitaste esta invitación, ignorá este mensaje.',
+        ].join('\n'),
+      });
+      emailStatus = result.sent ? 'sent' : result.reason || 'not-configured';
+    } catch {
+      emailStatus = 'failed';
+    }
+
+    return json(
+      {
+        ok: true,
+        invitationId,
+        inviteUrl,
+        expiresAt,
+        emailStatus,
+      },
+      201
+    );
+  }
+
   if (path === '/api/auth/register' && method === 'POST') {
     const body = await readJsonBody(request);
     if (!body) return errorJson('Datos inválidos.');
-    const fullName = asOptStr(body.fullName) || 'Odontólogo';
+    const inviteToken = asOptStr(body.inviteToken) || '';
+
+    let invitation: {
+      id: string;
+      email: string;
+      full_name: string | null;
+      intended_plan: string | null;
+      intended_cycle: string | null;
+      expires_at: number;
+      used_at: number | null;
+    } | null = null;
+
+    if (inviteToken) {
+      const tokenHash = await sha256Hex(inviteToken);
+      invitation = await env.DB
+        .prepare(
+          `SELECT id, email, full_name, intended_plan, intended_cycle, expires_at, used_at
+           FROM account_invitations WHERE token_hash = ? LIMIT 1`
+        )
+        .bind(tokenHash)
+        .first<{
+          id: string;
+          email: string;
+          full_name: string | null;
+          intended_plan: string | null;
+          intended_cycle: string | null;
+          expires_at: number;
+          used_at: number | null;
+        }>();
+      if (!invitation) return errorJson('La invitación no es válida.', 404);
+      if (invitation.used_at) return errorJson('Esta invitación ya fue utilizada.', 409);
+      if (Number(invitation.expires_at) < Date.now()) {
+        return errorJson('La invitación venció. Pedí una nueva al equipo de OdontoHelper.', 410);
+      }
+    } else if (env.ALLOW_PUBLIC_SIGNUP !== '1') {
+      return json(
+        {
+          ok: false,
+          code: 'SIGNUP_INVITE_REQUIRED',
+          error:
+            'El alta de cuentas es por invitación. Agendá una demo y te enviamos tu acceso personal.',
+        },
+        403
+      );
+    }
+
+    const requestedEmail = (asOptStr(body.email) || '').toLowerCase();
+    const email = invitation ? invitation.email.toLowerCase() : requestedEmail;
+    if (
+      invitation &&
+      requestedEmail &&
+      requestedEmail !== invitation.email.toLowerCase()
+    ) {
+      return errorJson('El email no coincide con la invitación.', 400);
+    }
+    const fullName =
+      asOptStr(body.fullName) || invitation?.full_name || 'Odontólogo';
     const clinicName = asOptStr(body.clinicName) || `Consultorio ${fullName}`;
-    const email = (asOptStr(body.email) || '').toLowerCase();
     const password = typeof body.password === 'string' ? body.password : '';
-    const intendedPlan = asOptStr(body.intendedPlan) || undefined;
-    const intendedCycle = asOptStr(body.intendedCycle) || undefined;
+    const intendedPlan =
+      asOptStr(body.intendedPlan) || invitation?.intended_plan || undefined;
+    const intendedCycle =
+      asOptStr(body.intendedCycle) || invitation?.intended_cycle || undefined;
 
     if (!email || !email.includes('@')) {
       return errorJson('Ingresá un email válido.');
@@ -1157,6 +1341,16 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       .first();
     if (existing) {
       return errorJson('Ya existe una cuenta registrada con ese correo electrónico.', 409);
+    }
+
+    if (invitation) {
+      const claimed = await env.DB
+        .prepare(`UPDATE account_invitations SET used_at = ? WHERE id = ? AND used_at IS NULL`)
+        .bind(Date.now(), invitation.id)
+        .run();
+      if (Number(claimed.meta.changes || 0) === 0) {
+        return errorJson('Esta invitación ya fue utilizada.', 409);
+      }
     }
 
     const promoRow = await env.DB

@@ -14,12 +14,14 @@
     "deploy": "npm run build && wrangler deploy",
     "deploy:dry": "npm run build && wrangler deploy --dry-run --outdir .wrangler/dry-run",
     "secret:groq": "node scripts/push-groq-secret.mjs",
+    "secret:admin": "node scripts/push-groq-secret.mjs --name=ADMIN_API_TOKEN",
     "worker:dev": "npm run build && wrangler dev",
     "db:create": "wrangler d1 create odontohelper-db",
     "db:migrate": "wrangler d1 migrations apply odontohelper-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply odontohelper-db --local",
     "usage:report": "node scripts/usage-report.mjs",
-    "usage:report:local": "node scripts/usage-report.mjs --local"
+    "usage:report:local": "node scripts/usage-report.mjs --local",
+    "invite": "node scripts/create-invite.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",

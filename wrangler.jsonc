@@ -33,6 +33,14 @@
 	// "r2_buckets": [
 	//   { "binding": "FILES_BUCKET", "bucket_name": "odontohelper-files" }
 	// ],
+	// Email transaccional con Cloudflare Email Workers.
+	// Requiere un dominio propio con Email Routing activo (workers.dev no puede enviar).
+	// 1) Cloudflare Dashboard → Email → Email Routing → onboard del dominio.
+	// 2) Descomentar el binding y definir EMAIL_FROM en vars.
+	// 3) npm run deploy
+	// "send_email": [
+	//   { "name": "EMAIL" }
+	// ],
 	"vars": {
 		"GROQ_PROXY_REQUIRE_AUTH": "1"
 	}

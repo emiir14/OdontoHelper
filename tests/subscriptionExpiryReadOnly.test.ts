@@ -5,7 +5,7 @@ import { handleWorkerRequest } from '../worker/router';
 import type { D1Database, WorkerEnv } from '../worker/types';
 
 function buildEnv(db: D1Database, overrides: Partial<WorkerEnv> = {}): WorkerEnv {
-  return { DB: db, GROQ_API_KEY: '', ...overrides };
+  return { DB: db, GROQ_API_KEY: '', ALLOW_PUBLIC_SIGNUP: '1', ...overrides };
 }
 
 async function callApi(

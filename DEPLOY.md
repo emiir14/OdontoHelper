@@ -198,9 +198,77 @@ Tenés que ver:
 
 Después, en el navegador:
 
-1. Entrá con la cuenta demo (`drtest` / `test`) o registrá un consultorio nuevo.
+1. Entrá con la cuenta demo (`drtest` / `test`) o con una cuenta creada por invitación.
 2. Dictá 30 segundos y verificá que aparezca el texto.
 3. Corré `npm run usage:report` y confirmá que el consumo figura con la duración real.
+
+### 8.1 Alta de usuarios reales por invitación
+
+El registro público está cerrado: `/registro` solo funciona con un link de invitación y
+`POST /api/auth/register` responde `403 SIGNUP_INVITE_REQUIRED` si no recibe `inviteToken`.
+La landing y la pantalla de acceso ofrecen **Agendar demo** por WhatsApp.
+
+**Primer usuario real:**
+
+1. Cargá el secreto que autoriza la creación de invitaciones:
+   ```bash
+   npx wrangler secret put ADMIN_API_TOKEN
+   ```
+   Usá una cadena larga y aleatoria (por ejemplo, 32+ caracteres).
+2. Creá la invitación desde tu máquina:
+   ```bash
+   set ADMIN_API_TOKEN=la-clave-que-cargaste
+   npm run invite -- --email dra@consultorio.uy --name "Dra. Ana Pérez" --plan base
+   ```
+   En PowerShell también podés usar `$env:ADMIN_API_TOKEN="..."` antes del comando.
+3. El script imprime el link `https://tu-dominio/registro?invite=...`. Compartilo por
+   WhatsApp o email. La persona define su contraseña, su consultorio y queda con un
+   workspace propio, su profesional titular y la prueba correspondiente.
+4. Cada link se usa una sola vez y vence a los 7 días por defecto (`--days 1..30`).
+
+Si preferís hacerlo por HTTP:
+
+```bash
+curl -X POST https://tu-dominio/api/admin/invitations \
+  -H "Content-Type: application/json" \
+  -H "x-admin-token: $ADMIN_API_TOKEN" \
+  -d '{"email":"dra@consultorio.uy","fullName":"Dra. Ana Pérez","intendedPlan":"base","expiresInDays":7}'
+```
+
+**Demo por WhatsApp:** configurá el número comercial en el build con
+`VITE_DEMO_WHATSAPP_NUMBER=5989XXXXXXX` (formato internacional, sin `+`). Si no se define,
+se usa el número de `URUGUAY_BANK_TRANSFER_INFO` en
+`src/core/clinic/subscriptionPlans.ts` (hoy es un placeholder: cambialo antes de publicar).
+
+### 8.2 Emails transaccionales (Cloudflare Email Workers)
+
+El Worker ya sabe enviar invitaciones con el binding `send_email`, pero Cloudflare exige un
+**dominio propio con Email Routing activo**; `*.workers.dev` no puede enviar correo.
+
+1. En Cloudflare Dashboard → **Email** → **Email Routing**, agregá y verificá tu dominio.
+2. En `wrangler.jsonc`, descomentá el binding:
+   ```jsonc
+   "send_email": [
+     { "name": "EMAIL" }
+   ],
+   "vars": {
+     "GROQ_PROXY_REQUIRE_AUTH": "1",
+     "EMAIL_FROM": "no-reply@tu-dominio.uy"
+   }
+   ```
+3. Volvé a desplegar con `npm run deploy`.
+
+Mientras no esté configurado, la invitación **igual se crea**: la API devuelve
+`emailStatus: "not-configured"` y el link para compartir a mano por WhatsApp. Si el envío
+falla, devuelve `emailStatus: "failed"` y el link sigue disponible.
+
+### 8.3 Contraseña y recuperación
+
+- Cada usuario cambia su contraseña desde **Perfil → Cambiar contraseña de acceso**
+  (pide la actual y una nueva de 6+ caracteres; se guarda con PBKDF2-SHA256).
+- **No hay “olvidé mi contraseña” automático** todavía. Si un usuario la olvida, hoy hace
+  falta un reset administrativo manual sobre D1. Si vas a operar con muchos consultorios,
+  conviene agregar un flujo de recuperación por email usando el mismo binding `EMAIL`.
 
 ## 9. Dominio personalizado
 
@@ -233,13 +301,13 @@ npm run dev
 
 ### 11.1 Cómo se controla hoy
 
-- El consumo se registra en `recording_usage_daily` **por workspace** (cada usuario que se
-  registra tiene su propio workspace). El navegador informa los segundos grabados cada
+- El consumo se registra en `recording_usage_daily` **por workspace** (cada cuenta creada
+  tiene su propio workspace). El navegador informa los segundos grabados cada
   10 s y al importar un audio; el Worker rechaza el pedido antes de llamar a Groq si la
   cuota ya está agotada.
 - Topes por plan: 50 h/mes (Profesional), 75 h/mes (Extra), 200 h/mes (Mega).
 - **Todos los workspaces en prueba tienen 1 h/día** (los 5 Fundadores durante 30 días y
-  cualquier registro nuevo durante sus 7 días). La demo no tiene tope.
+  cualquier cuenta nueva durante sus 7 días). La demo no tiene tope.
 - El tope se puede cambiar en `src/core/clinic/subscriptionPlans.ts`
   (`TRIAL_DAILY_RECORDING_SEC` y `FOUNDING_PROMO_DAILY_RECORDING_SEC`).
 - El "día" del tope se reinicia a **medianoche de Argentina (UTC-3)**, no a medianoche
@@ -310,6 +378,8 @@ ampliá el plan antes de sumar consultorios.
 | Volver a la versión anterior | `npx wrangler rollback` |
 | Exportar/backup de D1 | `npx wrangler d1 export odontohelper-db --remote --output backup.sql` |
 | Deshabilitar el ingreso demo | `npx wrangler secret put ALLOW_DEMO_LOGIN` y cargar `0` |
+| Crear invitación de alta | `npm run invite -- --email ... --name ... --plan base` |
+| Ver invitaciones pendientes | `npx wrangler d1 execute odontohelper-db --remote --command "SELECT email, expires_at, used_at FROM account_invitations ORDER BY created_at DESC"` |
 
 ### R2 para archivos de pacientes (recomendado en producción)
 
@@ -330,8 +400,11 @@ Descomentá el bloque `r2_buckets` en `wrangler.jsonc` y volvé a desplegar con
 - [ ] `database_id` real en `wrangler.jsonc`.
 - [ ] `npm run db:migrate` aplicado sin errores.
 - [ ] `GROQ_API_KEY` cargada como secreto.
+- [ ] `ADMIN_API_TOKEN` cargado como secreto (alta por invitación).
+- [ ] `VITE_DEMO_WHATSAPP_NUMBER` definido con el número comercial real.
+- [ ] Binding `send_email` + `EMAIL_FROM` configurados (o decidido compartir links a mano).
 - [ ] `/api/health` devuelve `ok: true`, `databaseReady: true` y `groqProxyConfigured: true`.
-- [ ] Registro + dictado de prueba funcionando.
+- [ ] Demo agendada + cuenta creada por invitación + dictado de prueba funcionando.
 - [ ] `npm run usage:report` muestra el consumo del dictado de prueba.
 - [ ] Dominio personalizado y certificado activos (si corresponde).
 - [ ] Decidido free tier vs. Workers Paid y Groq free vs. pago antes de vender planes.

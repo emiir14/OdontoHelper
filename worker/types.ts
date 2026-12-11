@@ -51,6 +51,10 @@ export interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
+export interface SendEmailBinding {
+  send(message: unknown): Promise<void>;
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   ASSETS?: AssetsFetcher;
@@ -59,6 +63,16 @@ export interface WorkerEnv {
   GROQ_PROXY_REQUIRE_AUTH?: string;
   /** Poner en "0" para deshabilitar el ingreso demo en producción. */
   ALLOW_DEMO_LOGIN?: string;
+  /**
+   * Solo para tests o entornos internos. En producción el alta es por invitación
+   * y este flag debe quedar ausente.
+   */
+  ALLOW_PUBLIC_SIGNUP?: string;
+  /** Secreto para crear invitaciones vía `POST /api/admin/invitations`. */
+  ADMIN_API_TOKEN?: string;
+  /** Binding de Cloudflare Email Workers para mails transaccionales. */
+  EMAIL?: SendEmailBinding;
+  EMAIL_FROM?: string;
   AUTH_SECRET?: string;
   SITE_URL?: string;
 }

@@ -88,6 +88,7 @@ export interface ParsedRouteState {
   editingProviderId: string | null;
   selectedAgendaDate: string | null;
   shareInviteToken: string | null;
+  invitationToken: string | null;
   nextPath: string | null;
   hadForbiddenPii: boolean;
   moduleQuery: ModuleUrlQueryState;
@@ -449,6 +450,9 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     editingProviderId: null,
     selectedAgendaDate: null,
     shareInviteToken: null,
+    invitationToken: isOpaqueEntityId(safeParams.get('invite'))
+      ? (safeParams.get('invite') as string)
+      : null,
     nextPath: null,
     hadForbiddenPii,
     moduleQuery,

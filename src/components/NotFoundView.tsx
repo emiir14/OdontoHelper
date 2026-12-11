@@ -81,7 +81,7 @@ export const NotFoundView: React.FC<NotFoundViewProps> = ({
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-sm font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-teal-500 transition-colors"
             >
               {isAuthenticated ? <ArrowLeft className="w-4 h-4" /> : <Sparkles className="w-4 h-4 text-teal-600" />}
-              <span>{isAuthenticated ? 'Volver al consultorio' : 'Ver planes y prueba gratis'}</span>
+              <span>{isAuthenticated ? 'Volver al consultorio' : 'Ver planes y precios'}</span>
             </a>
           </div>
 

@@ -120,7 +120,11 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
 
   beforeEach(() => {
     db = createNodeSqliteD1(':memory:');
-    env = { DB: db, GROQ_API_KEY: 'gsk_test_server_secret' };
+    env = {
+      DB: db,
+      GROQ_API_KEY: 'gsk_test_server_secret',
+      ALLOW_PUBLIC_SIGNUP: '1',
+    };
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
       configurable: true,

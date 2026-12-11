@@ -162,11 +162,28 @@ export async function loginWithCloudflare(input: {
   return res;
 }
 
+export interface InvitationInfo {
+  email: string;
+  fullName: string | null;
+  intendedPlan: string | null;
+  intendedCycle: string | null;
+  expiresAt: number;
+}
+
+export async function fetchInvitationInfo(token: string): Promise<InvitationInfo> {
+  const res = await apiRequest<{ ok: boolean; invitation: InvitationInfo }>(
+    `/api/auth/invitation?token=${encodeURIComponent(token)}`,
+    { method: 'GET' }
+  );
+  return res.invitation;
+}
+
 export async function registerWithCloudflare(input: {
   fullName: string;
   clinicName: string;
   email: string;
   password: string;
+  inviteToken?: string;
   intendedPlan?: string;
   intendedCycle?: string;
 }): Promise<AuthSessionBundle> {

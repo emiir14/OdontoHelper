@@ -47,6 +47,11 @@ export async function forwardNodeRequestToWorker(
     GROQ_PROXY_REQUIRE_AUTH:
       envOverrides.GROQ_PROXY_REQUIRE_AUTH ?? process.env.GROQ_PROXY_REQUIRE_AUTH,
     ALLOW_DEMO_LOGIN: envOverrides.ALLOW_DEMO_LOGIN ?? process.env.ALLOW_DEMO_LOGIN,
+    ALLOW_PUBLIC_SIGNUP:
+      envOverrides.ALLOW_PUBLIC_SIGNUP ?? process.env.ALLOW_PUBLIC_SIGNUP,
+    ADMIN_API_TOKEN: envOverrides.ADMIN_API_TOKEN ?? process.env.ADMIN_API_TOKEN,
+    EMAIL: envOverrides.EMAIL,
+    EMAIL_FROM: envOverrides.EMAIL_FROM ?? process.env.EMAIL_FROM,
     AUTH_SECRET: envOverrides.AUTH_SECRET ?? process.env.AUTH_SECRET,
     SITE_URL: envOverrides.SITE_URL ?? process.env.SITE_URL,
     FILES_BUCKET: envOverrides.FILES_BUCKET,

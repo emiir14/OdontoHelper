@@ -10,19 +10,19 @@ export interface SeoMetadataSpec {
 
 export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> = [
   {
-    question: '¿Cómo funciona la prueba gratis de 7 días en OdontoHelper?',
+    question: '¿Cómo funciona la demo de OdontoHelper?',
     answer:
-      'Te registrás con tu nombre y correo electrónico en menos de un minuto, sin ingresar tarjeta. Tenés acceso completo durante 7 días corridos a historias clínicas, odontograma FDI, agenda, caja y dictado por voz para probarlo con tu consultorio real.',
+      'Agendás una demo por WhatsApp y coordinamos un horario. Conocemos tu consultorio, revisamos agenda, fichas y dictado, y luego te enviamos una invitación personal para crear tu contraseña. No hay registro abierto.',
   },
   {
-    question: '¿Cuánto cuesta el sistema después de los 7 días y cómo se paga en Uruguay?',
+    question: '¿Cuánto cuesta el sistema y cómo se paga en Uruguay?',
     answer:
       'El Plan Base (50 horas de grabación por mes) cuesta USD 20/mes contratando 12 meses (USD 240 total), USD 25/mes contratando 4 meses (USD 100 total) o USD 30 mes a mes. El Plan Pro (75 horas/mes y soporte prioritario) cuesta USD 30/mes por 12 meses. Todos los abonos se pagan exclusivamente en dólares (USD) por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue).',
   },
   {
     question: '¿Cómo funciona la privacidad de mis grabaciones e historias clínicas?',
     answer:
-      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, el audio se envía solo para transcribirlo a texto en la nube con Groq y, apenas termina la transcripción, se borra automáticamente de la memoria (no se guardan audios en la nube).',
+      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio. Al dictar, el audio se envía únicamente para transcribirlo a texto. El audio queda solo en la memoria temporal de la sesión para escucharlo o exportarlo, y se libera al borrarlo o cerrar la pestaña: no se guardan audios en la nube ni en la base.',
   },
   {
     question: '¿Cuál es la diferencia entre el Plan Base y el Plan Pro?',
@@ -35,7 +35,7 @@ export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> =
       'Sí. Para tus pacientes y tu caja diaria el sistema viene configurado en Pesos Uruguayos ($ UYU) y podés cambiarlo a USD desde Configuración en presupuestos, cuentas y laboratorio. (La suscripción al sistema sí se abona únicamente en dólares USD).',
   },
   {
-    question: '¿Qué pasa si vence mi prueba o suscripción? ¿Pierdo las fichas de mis pacientes?',
+    question: '¿Qué pasa si vence mi suscripción? ¿Pierdo las fichas de mis pacientes?',
     answer:
       'Nunca perdés tus datos. El sistema muestra avisos previos al vencimiento en todos los planes y, si se cumple la fecha, conserva tus historias clínicas, odontogramas y radiografías intactos para que retomes apenas informes tu transferencia en USD.',
   },
@@ -64,7 +64,7 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
   landing: {
     title: 'OdontoHelper Uruguay · Software Odontológico con Voz',
     description:
-      'Software odontológico en Uruguay en Cloudflare: historia clínica digital, odontograma FDI, agenda y dictado por voz con Groq. Probá 7 días gratis.',
+      'Software odontológico en Uruguay: historia clínica digital, odontograma FDI, agenda, caja en pesos o dólares y dictado por voz. Agendá una demo.',
     canonicalPath: '/',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',
@@ -78,9 +78,9 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
     ogType: 'website',
   },
   'dictado-por-voz': {
-    title: 'Dictado por Voz Dental con Groq · OdontoHelper Uruguay',
+    title: 'Dictado por Voz Dental · OdontoHelper Uruguay',
     description:
-      'Dictá historias clínicas por voz entre pacientes con transcripción rápida en la nube vía Groq y reconocimiento de piezas FDI.',
+      'Dictá historias clínicas por voz entre pacientes con transcripción rápida y reconocimiento de piezas FDI. Agendá una demo de OdontoHelper.',
     canonicalPath: '/dictado-por-voz',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',
@@ -88,7 +88,7 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
   planes: {
     title: 'Planes OdontoHelper Uruguay · Base USD 20 y Pro USD 30',
     description:
-      'Plan Base (50 h/mes) desde USD 20/mes y Plan Pro (75 h/mes + soporte prioritario) desde USD 30/mes por 12 meses. Probá 7 días gratis.',
+      'Plan Base (50 h/mes) desde USD 20/mes y Plan Pro (75 h/mes + soporte prioritario) desde USD 30/mes por 12 meses. Agendá una demo.',
     canonicalPath: '/planes',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'product',
@@ -96,7 +96,7 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
   'preguntas-frecuentes': {
     title: 'Preguntas Frecuentes · OdontoHelper Uruguay',
     description:
-      'Dudas sobre prueba gratis de 7 días, pago por transferencia en Uruguay, privacidad en Cloudflare y Groq, odontograma y resguardo clínico.',
+      'Dudas sobre la demo, pago por transferencia en Uruguay, privacidad del dictado, odontograma y resguardo clínico. Conocé OdontoHelper.',
     canonicalPath: '/preguntas-frecuentes',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'website',

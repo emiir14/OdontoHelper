@@ -23,6 +23,7 @@ import {
   URUGUAY_BANK_TRANSFER_INFO,
   calculatePlanPricing,
 } from '../../core/clinic/subscriptionPlans';
+import { openDemoWhatsapp } from '../../core/marketing/demoRequest';
 import type { PublicMarketingRoute } from '../../core/routing/appRoutes';
 import { URUGUAY_LANDING_FAQS } from '../../core/seo/seoManager';
 import type { PaidSubscriptionPlanTier, SubscriptionBillingCycle } from '../../core/types';
@@ -58,31 +59,31 @@ const ROUTE_HERO_COPY: Record<
     heading: 'Historia clínica, agenda y dictado por voz pensados para tu consultorio.',
     subtitle:
       'Organizá tus turnos con avisos por WhatsApp, Google y Apple Calendar, odontograma FDI y caja en pesos uruguayos o dólares, sin complicarte.',
-    primaryCta: 'Probar 7 días gratis',
+    primaryCta: 'Agendar demo',
   },
   funciones: {
     heading: 'Todo tu consultorio conectado en una sola plataforma web y móvil.',
     subtitle:
       'Desde la agenda diaria y el odontograma interactivo hasta trabajos de laboratorio, caja en pesos o dólares y derivación privada entre colegas.',
-    primaryCta: 'Probar 7 días sin costo',
+    primaryCta: 'Agendar demo',
   },
   'dictado-por-voz': {
     heading: 'Dictá la consulta al terminar y dejá el próximo control agendado en segundos.',
     subtitle:
       'El sistema convierte tu voz en texto directo en tu computadora o celular, reconoce piezas dentarias e indicaciones y prepara el próximo turno.',
-    primaryCta: 'Probar dictado gratis 7 días',
+    primaryCta: 'Agendar demo',
   },
   planes: {
     heading: 'Dos planes simples: Plan Base a USD 20/mes y Plan Pro a USD 30/mes.',
     subtitle:
-      'Probá 7 días gratis sin ingresar tarjeta. Elegí Plan Base (50 h/mes) o Plan Pro (75 h/mes + soporte prioritario) y aboná en USD por transferencia bancaria en Uruguay.',
-    primaryCta: 'Iniciar prueba de 7 días',
+      'Agendá una demo y conocemos tu consultorio. Elegí Plan Base (50 h/mes) o Plan Pro (75 h/mes + soporte prioritario) y aboná en USD por transferencia bancaria en Uruguay.',
+    primaryCta: 'Agendar demo',
   },
   'preguntas-frecuentes': {
     heading: 'Todo claro antes de sumar OdontoHelper a tu consultorio.',
     subtitle:
-      'Conocé cómo funciona la prueba de 7 días, la privacidad del dictado por voz, el resguardo de tus fichas y el pago por transferencia en USD.',
-    primaryCta: 'Crear cuenta gratis 7 días',
+      'Conocé cómo funciona la demo, la privacidad del dictado por voz, el resguardo de tus fichas y el pago por transferencia en USD.',
+    primaryCta: 'Agendar demo',
   },
 };
 
@@ -157,24 +158,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       onGoToWorkspace();
       return;
     }
-    onNavigateAuth('signup', 'base', selectedCycle);
+    openDemoWhatsapp();
   };
 
   const getRouteHref = (route: PublicMarketingRoute): string =>
     route === 'landing' ? '/' : `/${route}`;
-
-  const getAuthHref = (
-    mode: 'login' | 'signup',
-    plan?: PaidSubscriptionPlanTier,
-    cycle?: SubscriptionBillingCycle
-  ): string => {
-    if (mode === 'login') return '/login';
-    const params = new URLSearchParams();
-    if (plan) params.set('plan', plan);
-    if (cycle) params.set('ciclo', cycle);
-    const q = params.toString();
-    return q ? `/registro?${q}` : '/registro';
-  };
 
   return (
     <div className="min-h-dvh overflow-x-clip bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -265,17 +253,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 >
                   Iniciar sesión
                 </a>
-                <a
-                  href={getAuthHref('signup', 'base', selectedCycle)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onNavigateAuth('signup', 'base', selectedCycle);
-                  }}
+                <button
+                  type="button"
+                  onClick={() => openDemoWhatsapp({ planTier: 'base', billingCycle: selectedCycle })}
                   className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <span>Prueba 7 días</span>
+                  <span>Agendar demo</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </a>
+                </button>
               </>
             )}
 
@@ -402,7 +387,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  Plan Base: USD 20/mes (12 meses) · Plan Pro: USD 30/mes (12 meses) · Sin tarjeta
+                  Plan Base: USD 20/mes (12 meses) · Plan Pro: USD 30/mes (12 meses) · Demo sin cargo
                 </p>
               </div>
 
@@ -498,7 +483,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
               <div className="max-w-2xl space-y-2">
                 <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                  Precios transparentes · 7 días gratis en cualquier plan
+                  Precios transparentes · Demo personalizada sin cargo
                 </p>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
                   Elegí tu plan y aboná exclusivamente en USD por transferencia
@@ -592,7 +577,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       onClick={() =>
                         isAuthenticated && onGoToWorkspace
                           ? onGoToWorkspace()
-                          : onNavigateAuth('signup', plan.id, selectedCycle)
+                          : openDemoWhatsapp({
+                              planTier: plan.id,
+                              billingCycle: selectedCycle,
+                            })
                       }
                       className={`w-full py-3 px-4 rounded-2xl text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
                         isFeatured
@@ -600,7 +588,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white'
                       }`}
                     >
-                      <span>{isAuthenticated ? 'Ver plan en mi consultorio' : 'Probar 7 días gratis'}</span>
+                      <span>{isAuthenticated ? 'Ver plan en mi consultorio' : 'Agendar demo'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -726,10 +714,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="p-6 sm:p-8 rounded-3xl bg-[#0D2B2D] text-white flex flex-col sm:flex-row sm:items-center justify-between gap-6">
               <div className="space-y-1.5">
                 <h3 className="text-xl font-bold tracking-tight">
-                  Empezá hoy con 7 días gratis en tu consultorio
+                  Conocé OdontoHelper en una demo de tu consultorio
                 </h3>
                 <p className="text-sm text-teal-100/80">
-                  Cargá tus primeros pacientes, probá el dictado por voz con agenda automática y decidí con tranquilidad.
+                  Coordinamos un horario, revisamos tu agenda y tus fichas, y te acompañamos en el alta.
                 </p>
               </div>
               <button
@@ -737,7 +725,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 onClick={handlePrimaryAction}
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-sm font-semibold bg-teal-500 hover:bg-teal-400 text-slate-950 transition-colors shrink-0 cursor-pointer"
               >
-                <span>{isAuthenticated ? 'Ir a mi consultorio' : 'Crear cuenta gratis'}</span>
+                <span>{isAuthenticated ? 'Ir a mi consultorio' : 'Agendar demo'}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -791,7 +779,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span aria-hidden="true">·</span>
                 <span>Operación en $ UYU o USD</span>
                 <span aria-hidden="true">·</span>
-                <span>7 días gratis sin tarjeta</span>
+                <span>Demo personalizada sin cargo</span>
               </div>
             </div>
 
@@ -875,16 +863,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   </a>
                 </li>
                 <li>
-                  <a
-                    href={getAuthHref('signup', 'base', selectedCycle)}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      handlePrimaryAction();
-                    }}
-                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  <button
+                    type="button"
+                    onClick={handlePrimaryAction}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    {isAuthenticated ? 'Panel principal' : 'Crear cuenta gratis'}
-                  </a>
+                    {isAuthenticated ? 'Panel principal' : 'Agendar demo'}
+                  </button>
                 </li>
                 <li>
                   <a

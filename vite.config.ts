@@ -20,6 +20,9 @@ function cloudflareWorkerDevPlugin(envVars: Record<string, string>): Plugin {
           envVars.GROQ_PROXY_REQUIRE_AUTH || process.env.GROQ_PROXY_REQUIRE_AUTH,
         AUTH_SECRET: envVars.AUTH_SECRET || process.env.AUTH_SECRET,
         SITE_URL: envVars.SITE_URL || process.env.SITE_URL,
+        ADMIN_API_TOKEN: envVars.ADMIN_API_TOKEN || process.env.ADMIN_API_TOKEN,
+        ALLOW_PUBLIC_SIGNUP:
+          envVars.ALLOW_PUBLIC_SIGNUP || process.env.ALLOW_PUBLIC_SIGNUP,
       }).catch((err) => {
         console.error('Worker API middleware error:', err);
         if (!res.headersSent) {

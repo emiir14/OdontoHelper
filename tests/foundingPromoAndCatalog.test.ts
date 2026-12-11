@@ -7,6 +7,7 @@ function buildEnv(db: D1Database, overrides: Partial<WorkerEnv> = {}): WorkerEnv
   return {
     DB: db,
     GROQ_API_KEY: '',
+    ALLOW_PUBLIC_SIGNUP: '1',
     ...overrides,
   };
 }

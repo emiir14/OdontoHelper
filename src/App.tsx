@@ -276,6 +276,7 @@ export default function App() {
         initialMode={parsed.isSignupRoute ? 'signup' : 'login'}
         initialPlan={parsed.requestedPlan}
         initialCycle={parsed.requestedCycle}
+        invitationToken={parsed.invitationToken}
         onBackToLanding={() => navigateToUrl('/')}
       />
     </Suspense>

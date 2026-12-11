@@ -38,6 +38,17 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS account_invitations (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    full_name TEXT,
+    token_hash TEXT NOT NULL UNIQUE,
+    intended_plan TEXT,
+    intended_cycle TEXT,
+    expires_at INTEGER NOT NULL,
+    used_at INTEGER,
+    created_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS settings (
     workspace_id TEXT PRIMARY KEY,
     theme TEXT NOT NULL DEFAULT 'system',
@@ -424,6 +435,7 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
     PRIMARY KEY (workspace_id, day_key)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_auth_sessions_token ON auth_sessions(token_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_account_invitations_email ON account_invitations(email)`,
   `CREATE INDEX IF NOT EXISTS idx_patients_ws ON patients(workspace_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_providers_ws ON providers(workspace_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_appointments_ws_date ON appointments(workspace_id, deleted_at, date)`,

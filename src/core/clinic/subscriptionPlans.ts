@@ -134,11 +134,11 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
     monthlyRecordingHours: BASE_PLAN_MONTHLY_RECORDING_HOURS,
     highlighted: true,
     available: true,
-    availabilityLabel: '50 horas/mes de grabación · 7 días gratis',
+    availabilityLabel: '50 horas/mes de grabación · alta asistida',
     features: [
       'Hasta 50 horas por mes de grabación y dictado clínico por voz',
       'Historias clínicas completas, odontograma FDI y periodontograma accesibles desde cualquier dispositivo',
-      'El audio se envía solo para transcribirlo y se borra de la memoria al terminar; nunca se guarda en la nube',
+      'El audio se envía solo para transcribirlo y se libera al borrarlo o cerrar la sesión; nunca se guarda en la nube',
       'Agenda ordenada con avisos por WhatsApp, Google Calendar y Apple Calendar',
       'Presupuestos con arancel propio, caja en pesos o dólares y derivación entre colegas (10% hasta USD 100)',
       'Subí radiografías o fotos clínicas, generá reportes en CSV/PDF y descargá un respaldo completo en un clic (fichas, evoluciones y caja para vos o tu contador)',
