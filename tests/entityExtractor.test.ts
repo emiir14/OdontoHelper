@@ -79,6 +79,73 @@ describe('extractPatientFromTranscript', () => {
     );
     expect(negated.anamnesis).toBeUndefined();
   });
+
+  it('autocompleta la ficha completa y organiza las notas desde un dictado de urgencia', () => {
+    const transcript = [
+      'Paciente Lucía Fernández, sexo femenino, documento DNI 35420118, 36 años de edad, fecha de nacimiento el 12 de mayo del 1990.',
+      'Su teléfono es 099 412 890. Teléfono alternativo es 2408 1122. Correo lucía.fernandez.gmail.com.',
+      'Ella vive en, su domicilio es, avenida 18 de julio 1234.',
+      'Su cobertura es FONASA. Su número de afiliado es 405012.',
+      'Su ocupación es docente, estado civil casada, contacto de emergencia Juan Gómez, teléfono de emergencia 098 123 456,',
+      'alergias a la penicilina, antecedentes médicos, hipertensión arterial controlada.',
+      'Diabetes tipo 2, cardiopatía leve, trastornos de coagulación, reacción adversa a la anestesia, bruxismo nocturno, tabaquismo, embarazo de 14 semanas.',
+      'Antecedentes infecciosos previos. Medicación habitual en alapril 10 miligramos. Metformina 850 miligramos.',
+      'Tipo de consulta, urgencia. Motivo de consulta, dolor agudo al morder en pieza 4.6,',
+      'enfermedad actual comenzó hace 4 días, con sensibilidad al frío y dolor pulsátil nocturno.',
+      'Examen extraoral, ATM sin ruidos, ganglios submandilares no palpables, hallazgos intraorales.',
+      'Caries penetrantes en la pieza 4.6 con percusión vertical positiva.',
+      'Diagnóstico, pulpitis irreversible sintomática en pieza 4.6.',
+      'Su plan de tratamiento es, endodoncia mecanizada y restauración con composite.',
+      'Procedimiento realizado, apertura cameral, conductometría e irrigación con hipoclorito, anestesia lidocaina al 2% con hipinefrina técnica troncular.',
+      'Indicaciones, ibuprofeno 600mg cada 8 horas por 3 días y dieta blanda.',
+      'Su próximo control sería en 7 días desde hoy, para una obturación definitiva.',
+      'Observaciones, se adjunta radiografía periapical de conductometría, consentimiento informado otorgado y firmado por el paciente.',
+    ].join(' ');
+
+    const res = extractPatientFromTranscript(transcript);
+
+    expect(res.fullName).toBe('Lucía Fernández');
+    expect(res.documentType).toBe('DNI');
+    expect(res.dni).toBe('35420118');
+    expect(res.gender).toBe('F');
+    expect(res.age).toBe('36');
+    expect(res.birthDate).toBe('1990-05-12');
+    expect(res.phone).toBe('099 412 890');
+    expect(res.secondaryPhone).toBe('2408 1122');
+    expect(res.email).toBe('lucia.fernandez@gmail.com');
+    expect(res.address).toBe('avenida 18 de julio 1234');
+    expect(res.insuranceProvider).toBe('FONASA');
+    expect(res.insuranceNumber).toBe('405012');
+    expect(res.occupation).toBe('Docente');
+    expect(res.maritalStatus).toBe('Casada');
+    expect(res.emergencyContactName).toBe('Juan Gómez');
+    expect(res.emergencyContactPhone).toBe('098 123 456');
+    expect(res.allergies).toBe('penicilina');
+    expect(res.chiefComplaint).toBe('Dolor agudo al morder en pieza 4.6');
+    expect(res.medicalHistory).toContain('hipertensión arterial controlada');
+    expect(res.medicalHistory).toContain('Diabetes tipo 2');
+    expect(res.medicalHistory).toContain('Antecedentes infecciosos previos');
+    expect(res.medicalHistory).toContain('enalapril 10 mg');
+    expect(res.medicalHistory).toContain('Metformina 850 mg');
+    expect(res.anamnesis).toMatchObject({
+      hypertension: true,
+      diabetes: true,
+      heartCondition: true,
+      coagulationDisorder: true,
+      anesthesiaReaction: true,
+      bruxism: true,
+      smoking: true,
+      pregnancy: true,
+      infectiousHistory: true,
+      takesMedication: true,
+    });
+    expect(res.notes).not.toContain('Transcripción original');
+    expect(res.notes).toContain('Tipo de consulta: Urgencia');
+    expect(res.notes).toContain('Motivo de consulta: Dolor agudo al morder en pieza 4.6');
+    expect(res.notes).toContain('Diagnóstico: Pulpitis irreversible sintomática en pieza 4.6');
+    expect(res.notes).toContain('Procedimiento realizado: Apertura cameral');
+    expect(res.notes).toContain('Próximo control: En 7 días');
+  });
 });
 
 describe('extractProviderFromTranscript', () => {
