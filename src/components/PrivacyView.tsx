@@ -43,7 +43,7 @@ export const PrivacyView: React.FC = () => {
               1. Audio temporal en sesión (sin guardado en la nube)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Ese audio se envía solo para transcribirlo a texto en la nube y, apenas termina la transcripción, se borra automáticamente de la memoria. Si cerrás o recargás la pestaña antes, también desaparece (antes de cerrar la sesión podés descargarlo en .wav si quisieras conservarlo por tu cuenta).
+              Ese audio se envía solo para transcribirlo a texto en la nube y se mantiene en la memoria temporal de esta pestaña para que puedas escucharlo o descargarlo en .wav. Se libera cuando lo borrás manualmente, al recargar la página o al cerrar la pestaña: nunca se guarda en la base ni en un servidor de archivos.
             </p>
           </div>
 

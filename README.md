@@ -57,10 +57,20 @@ npx wrangler login
 npm run db:create        # copiar database_id en wrangler.jsonc
 npm run db:migrate       # migraciones + seed demo
 npx wrangler secret put GROQ_API_KEY
+npx wrangler secret put ADMIN_API_TOKEN   # autoriza crear invitaciones de alta
 npm run deploy
 ```
 
 Verificación: `GET /api/health` debe devolver `ok: true` y `groqProxyConfigured: true`.
+
+El registro público está cerrado. La landing ofrece **Agendar demo** por WhatsApp y las cuentas
+se crean con una invitación de un solo uso:
+
+```bash
+npm run invite -- --email dra@consultorio.uy --name "Dra. Ana Pérez" --plan base
+```
+
+El comando imprime el link `/registro?invite=...` para compartir. Ver [DEPLOY.md](DEPLOY.md) §8.1.
 
 Seguimiento de consumo de dictado por consultorio:
 
