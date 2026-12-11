@@ -197,6 +197,19 @@ export const DEFAULT_DENTAL_GLOSSARY: DentalGlossaryPair[] = [
 ];
 
 /**
+ * Correcciones seguras para dictado general (filiación, anamnesis y farmacología).
+ * No incluyen términos que puedan cambiar el sentido de una conversación común.
+ */
+export const DEFAULT_GENERAL_GLOSSARY: DentalGlossaryPair[] = [
+  { incorrect: 'en alapril', correct: 'enalapril' },
+  { incorrect: 'alapril', correct: 'enalapril' },
+  { incorrect: 'hipinefrina', correct: 'epinefrina' },
+  { incorrect: 'submandilares', correct: 'submandibulares' },
+  { incorrect: 'lidocaina', correct: 'lidocaína' },
+  { incorrect: 'losartan', correct: 'losartán' },
+];
+
+/**
  * Apply glossary transformations safely using word boundaries and case insensitivity
  */
 export function applyGlossary(text: string, glossary: DentalGlossaryPair[]): string {

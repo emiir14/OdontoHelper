@@ -1334,17 +1334,17 @@ export const DetailView: React.FC = () => {
                     </h2>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
                       {isTranscribingThisSession
-                        ? 'Procesando en la nube con Groq'
+                        ? 'Procesando audio...'
                         : activeTranscript.length > 0
-                        ? `${activeTranscript.length} fragmentos ya guardados`
+                        ? `${activeTranscript.length} fragmentos ya transcritos`
                         : cloudReady
-                        ? 'Groq listo: transcripción rápida (mínimo 5 s de voz)'
-                        : 'Aceptá el aviso inicial de Groq para transcribir este audio'}
+                        ? 'Transcripción rápida disponible (mínimo 5 s de voz)'
+                        : 'Aceptá el aviso de privacidad para transcribir este audio'}
                     </p>
                     {!isTranscribingThisSession && groqConfig.enabled && groqServer.checked && !cloudReady && (
                       <div className="space-y-1.5">
                         <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                          Nube no disponible: {cloudIssue || 'revisá la configuración en Ajustes.'}
+                          Transcripción no disponible: {cloudIssue || 'revisá la configuración en Ajustes.'}
                         </p>
                         {!groqConfig.consentAccepted && (
                           <button
@@ -1356,7 +1356,7 @@ export const DetailView: React.FC = () => {
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors min-h-[32px]"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Aceptar aviso y transcribir con Groq</span>
+                            <span>Aceptar aviso y transcribir</span>
                           </button>
                         )}
                       </div>
@@ -1377,10 +1377,10 @@ export const DetailView: React.FC = () => {
                     )}
                     <span
                       className="inline-flex items-center gap-1"
-                      title="Procesando en la nube con Groq"
+                      title="Procesando audio..."
                     >
                       <Cloud className="w-3.5 h-3.5 text-teal-600" />
-                      GROQ
+                      EN VIVO
                     </span>
                   </div>
                 )}
@@ -1436,7 +1436,7 @@ export const DetailView: React.FC = () => {
                       <span>Guardado incremental activo</span>
                     </div>
                     <p className="text-[10.5px] leading-relaxed text-amber-800/90 dark:text-amber-300/90">
-                      Cada fragmento transcrito se guarda de inmediato en Cloudflare D1.
+                      Cada fragmento transcrito se guarda de inmediato en la historia clínica.
                     </p>
                   </div>
 
@@ -1475,8 +1475,8 @@ export const DetailView: React.FC = () => {
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                     {activeTranscriptionMode === 'dental'
-                      ? 'Groq segmentará el audio, filtrará silencios y aplicará tu glosario odontológico.'
-                      : 'Groq transcribirá el audio en español general sin forzar términos odontológicos.'}
+                      ? 'Se segmentará el audio, se filtrarán silencios y se aplicará tu glosario odontológico.'
+                      : 'Se transcribirá el audio en español general sin forzar términos odontológicos.'}
                   </p>
                   <button
                     onClick={() => startTranscription(activeSession.id)}
@@ -1488,8 +1488,8 @@ export const DetailView: React.FC = () => {
                       {isAudioRemoteOtherDevice
                         ? 'Audio no disponible en esta sesión'
                         : activeTranscript.length > 0
-                        ? 'Reanudar transcripción con Groq'
-                        : 'Iniciar transcripción con Groq'}
+                        ? 'Reanudar transcripción'
+                        : 'Iniciar transcripción'}
                     </span>
                   </button>
                 </div>
@@ -1551,7 +1551,7 @@ export const DetailView: React.FC = () => {
                         className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                        <span>Aceptar aviso y transcribir en la nube</span>
+                        <span>Aceptar aviso y transcribir</span>
                       </button>
                     )}
 
@@ -1559,7 +1559,7 @@ export const DetailView: React.FC = () => {
                       onClick={() => {
                         openConfirm({
                           title: '¿Borrar archivo de audio?',
-                          description: 'Se liberará el audio en memoria de esta sesión. La transcripción de texto se conservará intacta en Cloudflare D1.',
+                          description: 'Se liberará el audio en memoria de esta sesión. La transcripción de texto se conservará intacta.',
                           confirmText: 'Borrar solo audio',
                           cancelText: 'Cancelar',
                           isDestructive: false,
@@ -1930,8 +1930,8 @@ export const DetailView: React.FC = () => {
           <div className="p-3 rounded-2xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/60 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-amber-200">
             <span>
               {restoredDraftAt
-                ? 'Se recuperó un borrador automático sin guardar en Cloudflare D1.'
-                : 'Borrador temporal en edición (falta confirmar con "Guardar ficha" en Cloudflare D1).'}
+                ? 'Se recuperó un borrador automático sin guardar.'
+                : 'Borrador temporal en edición (falta confirmar con "Guardar ficha").'}
             </span>
             <button
               type="button"

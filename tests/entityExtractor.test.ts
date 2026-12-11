@@ -24,7 +24,7 @@ describe('extractPatientFromTranscript', () => {
     expect(res.allergies).toContain('penicilina');
     expect(res.medicalHistory).toContain('hipertensión controlada');
     expect(res.chiefComplaint).toContain('pieza 3.6');
-    expect(res.notes).toContain('3.6');
+    expect(res.notes).toBe('');
   });
 
   it('extracts all filiation fields and ticks every positive anamnesis checkbox while respecting negations', () => {
@@ -141,7 +141,9 @@ describe('extractPatientFromTranscript', () => {
     });
     expect(res.notes).not.toContain('Transcripción original');
     expect(res.notes).toContain('Tipo de consulta: Urgencia');
-    expect(res.notes).toContain('Motivo de consulta: Dolor agudo al morder en pieza 4.6');
+    expect(res.notes).not.toContain('Motivo de consulta:');
+    expect(res.notes).not.toContain('hipertensión arterial controlada');
+    expect(res.notes).not.toContain('enalapril');
     expect(res.notes).toContain('Diagnóstico: Pulpitis irreversible sintomática en pieza 4.6');
     expect(res.notes).toContain('Procedimiento realizado: Apertura cameral');
     expect(res.notes).toContain('Próximo control: En 7 días');

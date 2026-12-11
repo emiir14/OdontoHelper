@@ -47,12 +47,12 @@ export const DictateHubView: React.FC = () => {
               {hasDailyLimit
                 ? recordingQuota?.blocked
                   ? quotaCopy.shortBadge
-                  : `Groq · Restan ${remainingMin} / ${limitMin} min hoy`
+                  : `Restan ${remainingMin} / ${limitMin} min hoy`
                 : hasMonthlyLimit
                 ? recordingQuota?.blocked
                   ? quotaCopy.shortBadge
-                  : `Groq · Restan ${remainingHours} / ${limitHours} h este mes`
-                : 'Transcripción por voz en la nube con Groq'}
+                  : `Restan ${remainingHours} / ${limitHours} h este mes`
+                : 'Transcripción por voz'}
             </span>
           </div>
         </div>

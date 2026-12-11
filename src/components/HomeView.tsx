@@ -156,7 +156,7 @@ export const HomeView: React.FC = () => {
           </h1>
           <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>Transcripción en la nube con Groq</span>
+            <span>Transcripción por voz</span>
             <span aria-hidden="true">·</span>
             <span>Mínimo 5 s de voz por dictado</span>
           </div>
@@ -396,7 +396,7 @@ export const HomeView: React.FC = () => {
           <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
             {searchQuery
               ? 'Probá modificando el término de búsqueda o limpiá el filtro.'
-              : 'Presioná "Grabar consulta" para capturar audio desde el micrófono, exportarlo en .wav o transcribirlo con Groq.'}
+              : 'Presioná "Grabar consulta" para capturar audio desde el micrófono, exportarlo en .wav o transcribirlo.'}
           </p>
           {!searchQuery && (
             <button

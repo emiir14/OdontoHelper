@@ -72,16 +72,27 @@ function extractEmergencyPhone(text: string): string {
 
 function extractDocumentType(text: string): PatientDraftInput['documentType'] | undefined {
   if (/\b(?:pasaporte)\b/i.test(text)) return 'Pasaporte';
-  if (/\b(?:dni|d\.n\.i\.)\b/i.test(text)) return 'DNI';
+  if (/\b(?:dni|d\.n\.i\.|documento\s+nacional\s+de\s+identidad)\b/i.test(text)) return 'DNI';
   if (/\b(?:c[eé]dula(?:\s+de\s+identidad)?|c\.i\.|\bci\b)\b/i.test(text)) return 'CI';
   return undefined;
 }
 
 function extractGender(text: string): PatientDraftInput['gender'] | undefined {
-  if (/\b(?:sexo\s+femenino|g[eé]nero\s+femenino|femenin[oa]|sexo\s+f)\b/i.test(text)) return 'F';
-  if (/\b(?:sexo\s+masculino|g[eé]nero\s+masculino|masculin[oa]|sexo\s+m)\b/i.test(text)) return 'M';
+  if (/\b(?:sexo\s+femenino|g[eé]nero\s+femenino|femenin[oa]|mujer|sexo\s+f)\b/i.test(text))
+    return 'F';
+  if (/\b(?:sexo\s+masculino|g[eé]nero\s+masculino|masculin[oa]|var[oó]n|hombre|sexo\s+m)\b/i.test(text))
+    return 'M';
   if (/\b(?:no\s+binari[oa]|sexo\s+x|g[eé]nero\s+x)\b/i.test(text)) return 'X';
   return undefined;
+}
+
+function extractMaritalStatus(text: string, clause: string): string {
+  if (clause) return clause;
+  const match = text.match(
+    /\b(solter[oa]|casad[oa]|divorciad[oa]|viud[oa]|concubin[oa]|separad[oa]|uni[oó]n\s+libre)\b/i
+  );
+  if (!match?.[1]) return '';
+  return capitalizeFirst(match[1].toLowerCase());
 }
 
 function extractDni(text: string): string {
@@ -293,8 +304,24 @@ const CLINICAL_SECTION_LABELS: ClinicalSection[] = [
   { label: 'Observaciones', matcher: /\bobservaciones\b/i },
 ];
 
-/** Organiza el dictado clínico en secciones legibles en lugar de volcar el texto crudo. */
-function buildClinicalNotes(text: string): string {
+function normalizeForComparison(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Organiza el dictado clínico en secciones legibles.
+ * Omite secciones que ya se volcaron en campos estructurados para no duplicar datos.
+ */
+function buildClinicalNotes(text: string, capturedFields: string[] = []): string {
+  const captured = capturedFields
+    .map(normalizeForComparison)
+    .filter((value) => value.length >= 8);
   const found = CLINICAL_SECTION_LABELS.map((section) => {
     const match = section.matcher.exec(text);
     if (!match) return null;
@@ -310,6 +337,8 @@ function buildClinicalNotes(text: string): string {
   const lines: string[] = [];
   for (let i = 0; i < found.length; i += 1) {
     const current = found[i];
+    // El motivo de consulta ya se guarda en su propio campo del formulario.
+    if (current.section.label === 'Motivo de consulta') continue;
     const nextStart = i + 1 < found.length ? found[i + 1].start : text.length;
     let value = text.slice(current.end, nextStart);
     value = value.replace(
@@ -317,10 +346,18 @@ function buildClinicalNotes(text: string): string {
       ''
     );
     value = capitalizeFirst(cleanExtractedValue(value));
-    if (value) lines.push(`${current.section.label}: ${value}`);
+    if (!value) continue;
+    const normalizedValue = normalizeForComparison(value);
+    const alreadyCaptured =
+      normalizedValue.length >= 8 &&
+      captured.some(
+        (field) => field.includes(normalizedValue) || normalizedValue.includes(field)
+      );
+    if (alreadyCaptured) continue;
+    lines.push(`${current.section.label}: ${value}`);
   }
 
-  return lines.length > 0 ? lines.join('\n') : cleanExtractedValue(text);
+  return lines.join('\n');
 }
 
 const STOP_BOUNDARY =
@@ -422,11 +459,14 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
     )
   );
 
-  const maritalStatus = extractClause(
+  const maritalStatus = extractMaritalStatus(
     text,
-    new RegExp(
-      `(?:estado\\s+civil)\\s*(?:es|:)?\\s+([^.,;\\n]{2,35}?)${STOP_BOUNDARY}`,
-      'i'
+    extractClause(
+      text,
+      new RegExp(
+        `(?:estado\\s+civil)\\s*(?:es|:)?\\s+([^.,;\\n]{2,35}?)${STOP_BOUNDARY}`,
+        'i'
+      )
     )
   );
 
@@ -471,7 +511,25 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
     anamnesisFlags.medicationDetail = medicationDetail;
   }
 
-  const notes = buildClinicalNotes(text);
+  const notes = buildClinicalNotes(text, [
+    fullName,
+    dni,
+    birthDate,
+    age,
+    phone,
+    secondaryPhone,
+    email,
+    address,
+    insuranceProvider,
+    insuranceNumber,
+    occupation,
+    maritalStatus,
+    emergencyContactName,
+    emergencyContactPhone,
+    allergies,
+    medicalHistory,
+    chiefComplaint,
+  ]);
   const hasAnamnesis = Object.keys(anamnesisFlags).length > 0;
 
   return {

@@ -7,7 +7,10 @@ import { TranscriptionMode } from '../types';
  */
 
 const CLINICAL_WHISPER_INITIAL_PROMPT =
-  'Conversación clínica odontológica en español rioplatense. Buen día, revisamos la pieza 36, evaluamos caries oclusal, endodoncia o composite y registramos las indicaciones.';
+  'Conversación clínica odontológica en español rioplatense. Se registran datos del paciente: nombre completo, documento DNI o cédula de identidad, fecha de nacimiento, sexo femenino o masculino, teléfono, correo electrónico, domicilio, ocupación, estado civil, contacto de emergencia, obra social o FONASA. ' +
+  'Antecedentes médicos: hipertensión arterial, diabetes, cardiopatía, trastornos de coagulación, alergia a la penicilina, embarazo, bruxismo, tabaquismo, medicación habitual como enalapril, metformina, ibuprofeno o amoxicilina. ' +
+  'Odontograma FDI: pieza 11, 16, 26, 36, 46. Diagnóstico: caries oclusal, pulpitis irreversible, periodontitis, gingivitis. Tratamiento: endodoncia, conductometría, obturación con composite, exodoncia, implante, profilaxis. ' +
+  'Se dictan indicaciones, próximo control y observaciones con puntuación clara.';
 
 const GENERAL_WHISPER_INITIAL_PROMPT =
   'Conversación natural en español rioplatense con palabras claras y puntuación correcta.';

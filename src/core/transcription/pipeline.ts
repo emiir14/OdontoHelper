@@ -1,4 +1,4 @@
-import { applyGlossary } from '../../../config/glossary';
+import { applyGlossary, DEFAULT_GENERAL_GLOSSARY } from '../../../config/glossary';
 import { isConsecutiveDuplicate, isHallucination } from '../../../config/hallucinations';
 import type {
   IAudioStore,
@@ -106,7 +106,7 @@ export class TranscriptionPipeline {
         currentSegment: 0,
         totalSegments: 1,
         estimatedRemainingSec: 0,
-        statusText: 'Preparando audio para Groq...',
+        statusText: 'Preparando audio...',
         activeBackend: 'groq',
       });
 
@@ -130,9 +130,9 @@ export class TranscriptionPipeline {
 
       if (!canUseCloud) {
         const issue = !online
-          ? 'No hay conexión a internet para transcribir con Groq.'
+          ? 'No hay conexión a internet para transcribir.'
           : getGroqReadinessIssue(currentGroqConfig) ||
-            'El servicio de transcripción en Groq no está listo.';
+            'El servicio de transcripción no está listo.';
         this.onCloudUnavailable?.(issue);
         await this.sessionRepo.update(sessionId, { status: 'error', error: issue });
         throw new Error(issue);
@@ -171,12 +171,14 @@ export class TranscriptionPipeline {
         currentSegment: 0,
         totalSegments: 1,
         estimatedRemainingSec: 0,
-        statusText: 'Enviando audio a Groq...',
+        statusText: 'Enviando audio...',
         activeBackend: 'groq',
       });
 
-      const glossaryEntries =
-        transcriptionMode === 'dental' ? await this.glossaryRepo.getAll(workspaceId) : [];
+      const glossaryEntries = [
+        ...DEFAULT_GENERAL_GLOSSARY,
+        ...(transcriptionMode === 'dental' ? await this.glossaryRepo.getAll(workspaceId) : []),
+      ];
       const prompt = buildSegmentPrompt(transcriptionMode);
 
       const cloud = await transcribeInCloud({
@@ -212,8 +214,7 @@ export class TranscriptionPipeline {
         if (!rawText) continue;
         if (isHallucination(rawText) || isConsecutiveDuplicate(rawText, previousText)) continue;
 
-        const processedText =
-          transcriptionMode === 'dental' ? applyGlossary(rawText, glossaryEntries) : rawText;
+        const processedText = applyGlossary(rawText, glossaryEntries);
 
         const segment: TranscriptSegment = {
           id: `seg_${sessionId}_${now}_${i}`,
@@ -250,7 +251,7 @@ export class TranscriptionPipeline {
         currentSegment: cloud.segments.length,
         totalSegments: cloud.segments.length,
         estimatedRemainingSec: 0,
-        statusText: '¡Transcripción completada con Groq!',
+        statusText: '¡Transcripción completada!',
         lastTranscribedText: previousText || undefined,
         activeBackend: 'groq',
       });
@@ -270,7 +271,7 @@ export class TranscriptionPipeline {
         await this.sessionRepo.update(sessionId, { status: 'recorded' });
         throw new Error('Transcripción cancelada por el usuario');
       }
-      const reason = err instanceof Error ? err.message : 'No se pudo transcribir el audio con Groq.';
+      const reason = err instanceof Error ? err.message : 'No se pudo transcribir el audio.';
       await this.sessionRepo.update(sessionId, { status: 'error', error: reason });
       throw err;
     } finally {

@@ -105,11 +105,11 @@ export function describeCloudAudioShortage(
   peakAmplitude = 1
 ): string | null {
   if (!speechDetected && peakAmplitude < 0.001) {
-    return `No se detectó voz en el audio. Para transcribir en la nube grabá al menos ${GROQ_MIN_AUDIO_SECONDS} segundos hablando.`;
+    return `No se detectó voz en el audio. Para transcribir grabá al menos ${GROQ_MIN_AUDIO_SECONDS} segundos hablando.`;
   }
   if (sentSeconds < GROQ_MIN_AUDIO_SECONDS) {
     const measured = sentSeconds.toFixed(1).replace('.', ',');
-    return `El dictado tiene ${measured} s de voz y la nube necesita al menos ${GROQ_MIN_AUDIO_SECONDS} segundos. Grabá un poco más para transcribirlo.`;
+    return `El dictado tiene ${measured} s de voz y la transcripción necesita al menos ${GROQ_MIN_AUDIO_SECONDS} segundos. Grabá un poco más para transcribirlo.`;
   }
   return null;
 }
@@ -187,14 +187,14 @@ export async function transcribeInCloud(
       totalChunks: chunks.length,
       statusText:
         chunks.length === 1
-          ? 'Transcribiendo en la nube...'
-          : `Transcribiendo en la nube: bloque ${index + 1} de ${chunks.length}...`,
+          ? 'Transcribiendo audio...'
+          : `Transcribiendo audio: parte ${index + 1} de ${chunks.length}...`,
     });
 
     const blob = encodeWav16BitMono(chunk.samples);
     if (blob.size > maxUploadBytes) {
       throw new GroqApiError(
-        'El bloque de audio supera el límite de subida del servicio en la nube.',
+        'El bloque de audio supera el límite de subida del servicio.',
         'payload',
         413
       );

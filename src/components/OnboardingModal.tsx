@@ -14,7 +14,7 @@ export const OnboardingModal: React.FC = () => {
       onClose={closeOnboarding}
       size="lg"
       title="Bienvenido a OdontoHelper"
-      subtitle="Historias clínicas, agenda y dictado por voz en la nube para tu consultorio."
+      subtitle="Historias clínicas, agenda y dictado por voz para tu consultorio."
       icon={
         <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center text-white shadow-xs">
           <Sparkles className="w-5 h-5" />
@@ -33,7 +33,7 @@ export const OnboardingModal: React.FC = () => {
           </div>
           <div>
             <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              1. Tu consultorio sincronizado en Cloudflare D1
+              1. Tu consultorio siempre disponible
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
               Pacientes, evoluciones clínicas, odontogramas, agenda y caja quedan resguardados por consultorio y disponibles desde cualquier dispositivo.
@@ -47,10 +47,10 @@ export const OnboardingModal: React.FC = () => {
           </div>
           <div>
             <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              2. Transcripción rápida con Groq
+              2. Transcripción rápida por voz
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
-              El audio se captura en memoria y se transcribe en segundos mediante Groq sin esperar descargas pesadas ni consumir tu CPU.
+              El audio se captura en memoria y se transcribe en segundos sin esperar descargas pesadas ni consumir tu CPU.
             </p>
           </div>
         </div>
