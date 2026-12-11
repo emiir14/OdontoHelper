@@ -395,7 +395,8 @@ export function sanitizeInternalNextPath(rawNext: string | null | undefined): st
 function sanitizePlanParam(raw: string | null): PaidSubscriptionPlanTier | null {
   if (!raw) return null;
   const val = raw.trim().toLowerCase();
-  if (val === 'base' || val === 'extra' || val === 'mega') return val;
+  if (val === 'base' || val === 'pro') return val;
+  if (val === 'extra') return 'pro';
   return null;
 }
 

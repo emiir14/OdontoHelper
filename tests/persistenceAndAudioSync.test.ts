@@ -8,25 +8,13 @@ import {
   sharedPatientFileStore,
 } from '../src/adapters/repositoryRegistry';
 import {
-  CloudAudioUploadBlockedError,
-  ICloudAudioStorageAdapter,
-  NoopCloudAudioStorageAdapter,
-  guardedUploadSessionAudio,
-  resolveCloudAudioCapability,
-} from '../src/core/audio/cloudAudioSync';
-import {
   FORBIDDEN_PII_QUERY_KEYS,
   buildAppUrl,
   parseAppLocation,
   sanitizeSortParam,
   stripSensitiveQueryParams,
 } from '../src/core/routing/appRoutes';
-import {
-  buildRecordingAudioFileName,
-  detectDefaultDeviceLabel,
-  getOrCreateLocalDeviceInfo,
-  setCustomLocalDeviceLabel,
-} from '../src/core/runtime/deviceIdentity';
+import { buildRecordingAudioFileName } from '../src/core/export/formatter';
 import { AudioChunk, PatientFileAttachment } from '../src/core/types';
 import {
   clearLocalDraft,
@@ -300,105 +288,30 @@ describe('Patient Files Cloudflare Sync vs In-Memory Session Audio Architecture'
   });
 });
 
-describe('Premium Cloud Audio Guard & Future Adapter Contract', () => {
-  it('strictly blocks cloud audio upload on free tier even if an adapter is provided', async () => {
-    const mockConfiguredAdapter: ICloudAudioStorageAdapter = {
-      providerKind: 'future_cloud',
-      isConfigured: true,
-      uploadWavAudio: vi.fn(),
-    };
+describe('Ephemeral In-Memory Audio Policy', () => {
+  it('exposes no cloud audio upload action on app store and cleans chunks completely on deleteAudio', async () => {
+    expect('syncSessionAudioToCloud' in useAppStore.getState()).toBe(false);
 
-    const cap = resolveCloudAudioCapability(
-      { audioCloudTier: 'free', audioCloudAutoSync: true },
-      mockConfiguredAdapter
-    );
-    expect(cap.canUpload).toBe(false);
-    expect(cap.autoSyncEnabled).toBe(false);
-    expect(cap.blockedReason).toContain('no quedan grabados en local');
-    expect(cap.blockedReason).toContain('en memoria');
-
-    await expect(
-      guardedUploadSessionAudio(
-        {
-          workspaceId: 'ws_1',
-          sessionId: 'sess_1',
-          fileName: 'consulta.wav',
-          wavBlob: new Blob(['1234'], { type: 'audio/wav' }),
-          settings: { audioCloudTier: 'free', audioCloudAutoSync: true },
-        },
-        mockConfiguredAdapter
-      )
-    ).rejects.toMatchObject({
-      name: 'CloudAudioUploadBlockedError',
-      code: 'TIER_FREE',
+    const store = new MemoryAudioStore();
+    const pcm = new Int16Array([100, -100, 200, -200]);
+    await store.addChunk({
+      id: 'chk_ephemeral_1',
+      sessionId: 'sess_ephemeral',
+      chunkIndex: 0,
+      startTime: 0,
+      endTime: 1,
+      pcmData: pcm.buffer.slice(0),
+      samples: pcm.length,
+      sampleRate: 16000,
+      createdAt: Date.now(),
     });
-
-    expect(mockConfiguredAdapter.uploadWavAudio).not.toHaveBeenCalled();
-  });
-
-  it('blocks upload when tier is premium_audio but cloud storage provider is unconfigured', async () => {
-    const noopAdapter = new NoopCloudAudioStorageAdapter();
-    const cap = resolveCloudAudioCapability(
-      { audioCloudTier: 'premium_audio', audioCloudAutoSync: true },
-      noopAdapter
-    );
-    expect(cap.tier).toBe('premium_audio');
-    expect(cap.cloudProviderConfigured).toBe(false);
-    expect(cap.canUpload).toBe(false);
-
-    await expect(
-      guardedUploadSessionAudio(
-        {
-          workspaceId: 'ws_1',
-          sessionId: 'sess_1',
-          fileName: 'consulta.wav',
-          wavBlob: new Blob(['1234'], { type: 'audio/wav' }),
-          settings: { audioCloudTier: 'premium_audio', audioCloudAutoSync: true },
-        },
-        noopAdapter
-      )
-    ).rejects.toBeInstanceOf(CloudAudioUploadBlockedError);
-
-    await expect(noopAdapter.uploadWavAudio()).rejects.toMatchObject({
-      code: 'CLOUD_NOT_CONFIGURED',
-    });
-  });
-
-  it('allows upload only when both premium_audio entitlement and configured adapter exist', async () => {
-    const uploadSpy = vi.fn().mockResolvedValue({
-      remoteObjectKey: 'ws_1/sess_1/consulta.wav',
-      uploadedAt: 1700000100000,
-      bytes: 44,
-    });
-    const mockConfiguredAdapter: ICloudAudioStorageAdapter = {
-      providerKind: 'future_cloud',
-      isConfigured: true,
-      uploadWavAudio: uploadSpy,
-    };
-
-    const wavBlob = new Blob([new Uint8Array(44)], { type: 'audio/wav' });
-    const receipt = await guardedUploadSessionAudio(
-      {
-        workspaceId: 'ws_1',
-        sessionId: 'sess_1',
-        fileName: 'consulta.wav',
-        wavBlob,
-        settings: { audioCloudTier: 'premium_audio', audioCloudAutoSync: true },
-      },
-      mockConfiguredAdapter
-    );
-
-    expect(receipt.remoteObjectKey).toBe('ws_1/sess_1/consulta.wav');
-    expect(uploadSpy).toHaveBeenCalledWith({
-      workspaceId: 'ws_1',
-      sessionId: 'sess_1',
-      fileName: 'consulta.wav',
-      wavBlob,
-    });
+    expect(await store.hasAudio('sess_ephemeral')).toBe(true);
+    await store.deleteAudio('sess_ephemeral');
+    expect(await store.hasAudio('sess_ephemeral')).toBe(false);
   });
 });
 
-describe('Local Device Identity & Local Audio WAV Export', () => {
+describe('Local Audio WAV Export', () => {
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage());
   });
@@ -408,21 +321,7 @@ describe('Local Device Identity & Local Audio WAV Export', () => {
     vi.restoreAllMocks();
   });
 
-  it('persists deviceId, supports custom device labels, and builds deterministic WAV filenames', () => {
-    vi.stubGlobal('window', {});
-    const info1 = getOrCreateLocalDeviceInfo();
-    expect(info1.deviceId).toMatch(/^dev_/);
-    expect(info1.hasCustomLabel).toBe(false);
-    expect(info1.deviceLabel).toBe(detectDefaultDeviceLabel());
-
-    const updated = setCustomLocalDeviceLabel('Consultorio 1 · Mac Mini');
-    expect(updated.deviceId).toBe(info1.deviceId);
-    expect(updated.deviceLabel).toBe('Consultorio 1 · Mac Mini');
-    expect(updated.hasCustomLabel).toBe(true);
-
-    const cleared = setCustomLocalDeviceLabel('   ');
-    expect(cleared.hasCustomLabel).toBe(false);
-
+  it('builds deterministic WAV filenames from consultation references', () => {
     const ts = new Date(2026, 10, 19, 14, 5, 0).getTime();
     expect(buildRecordingAudioFileName('Lucía Fernández', ts)).toBe(
       'audio_lucia_fernandez_2026-11-19_1405.wav'

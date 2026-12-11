@@ -133,13 +133,8 @@ describe('Clinical FDI Parser & Structured Note Builder', () => {
     expect(parsed.entries).toEqual([{ incorrect: 'conducto metria', correct: 'conductometría' }]);
   });
 
-  it('builds dental vs general rolling prompts cleanly and formats clean plain text without timestamps', async () => {
+  it('builds clinical dental rolling prompts cleanly and formats clean plain text without timestamps', async () => {
     const { buildSegmentPrompt } = await import('../src/core/transcription/prompts');
-
-    const generalPrompt = buildSegmentPrompt('general', 'Che boludo, vamos a buscar el cofre.');
-    expect(generalPrompt).toContain('español rioplatense');
-    expect(generalPrompt).toContain('vamos a buscar el cofre.');
-    expect(generalPrompt.toLowerCase()).not.toContain('conductometría');
 
     const dentalPrompt = buildSegmentPrompt('dental', 'Pieza 3.6 con caries profunda.');
     expect(dentalPrompt).toContain('odontológica');

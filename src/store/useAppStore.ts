@@ -28,10 +28,6 @@ import {
   sharedTreatmentCatalogRepo,
   sharedTreatmentPlanRepo,
 } from '../adapters/repositoryRegistry';
-import {
-  CloudAudioUploadBlockedError,
-  resolveCloudAudioCapability,
-} from '../core/audio/cloudAudioSync';
 import { RecordingController, VuData } from '../core/audio/recordingController';
 import {
   GoogleCalendarEventItem,
@@ -84,10 +80,7 @@ import {
   parseAppLocation,
   sanitizeInternalNextPath,
 } from '../core/routing/appRoutes';
-import {
-  buildRecordingAudioFileName,
-  getOrCreateLocalDeviceInfo,
-} from '../core/runtime/deviceIdentity';
+import { buildRecordingAudioFileName } from '../core/export/formatter';
 import {
   hasGroqServerStatus,
   isGroqServerAvailable,
@@ -509,7 +502,6 @@ interface AppState {
   hasUnsavedChanges: () => boolean;
   guardNavigation: (action: () => void) => void;
   exportSessionAudioWav: (sessionId: string) => Promise<void>;
-  syncSessionAudioToCloud: (sessionId: string) => Promise<void>;
   applyParsedRoute: (parsed: ParsedRouteState) => void;
   setView: (view: AppView, sessionId?: string) => void;
   loadSessions: () => Promise<void>;
@@ -1123,11 +1115,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().sessions.find((s) => s.id === sessionId) || (await sessionRepo.getById(sessionId));
       const hasLocal = await audioStore.hasAudio(sessionId);
       if (!hasLocal || session?.audioDeleted) {
-        const origin = session?.recordedDeviceLabel
-          ? ` (grabado en ${session.recordedDeviceLabel})`
-          : '';
         get().showToast(
-          `El audio temporal de esta consulta ya no está disponible en memoria${origin} (los audios no quedan grabados en local tras cerrar la sesión).`,
+          'El audio temporal de esta consulta ya no está disponible en memoria (los audios no quedan grabados tras cerrar la sesión).',
           'warning'
         );
         return;
@@ -1144,21 +1133,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       const msg = err instanceof Error ? err.message : 'No se pudo exportar el audio.';
       get().showToast(msg, 'warning');
     }
-  },
-
-  syncSessionAudioToCloud: async (sessionId: string) => {
-    const capability = resolveCloudAudioCapability(get().settings);
-    if (!capability.canUpload) {
-      const err = new CloudAudioUploadBlockedError(
-        capability.tier === 'free' ? 'TIER_FREE' : 'CLOUD_NOT_CONFIGURED',
-        capability.blockedReason || 'La subida de audios a la nube está deshabilitada.'
-      );
-      get().showToast(err.message, 'warning');
-      return;
-    }
-    const session = await sessionRepo.getById(sessionId);
-    if (!session) return;
-    get().showToast('El almacenamiento R2 para audios del Plan Extra aún no está habilitado.', 'info');
   },
 
   applyParsedRoute: (parsed: ParsedRouteState) => {
@@ -1388,7 +1362,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         : `Consulta del ${now.toLocaleDateString('es-AR')}`;
 
     const createdAt = Date.now();
-    const deviceInfo = getOrCreateLocalDeviceInfo();
     const sessionReference =
       reference.trim() ||
       (intakeTarget === 'patient'
@@ -1411,9 +1384,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       consentGiven,
       audioDeleted: false,
       audioFileName: buildRecordingAudioFileName(sessionReference || defaultTitle, createdAt),
-      recordedDeviceId: deviceInfo.deviceId,
-      recordedDeviceLabel: deviceInfo.deviceLabel,
-      audioCloudStatus: 'local_only',
       createdAt,
       updatedAt: createdAt,
     };
@@ -1649,7 +1619,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const sessionId = `session_${Date.now()}`;
 
     const createdAt = Date.now();
-    const deviceInfo = getOrCreateLocalDeviceInfo();
     const newSession: Session = {
       id: sessionId,
       workspaceId: ws.id,
@@ -1660,9 +1629,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       consentGiven: true,
       audioDeleted: false,
       audioFileName: buildRecordingAudioFileName(`paciente_${nextIndex}`, createdAt),
-      recordedDeviceId: deviceInfo.deviceId,
-      recordedDeviceLabel: deviceInfo.deviceLabel,
-      audioCloudStatus: 'local_only',
       createdAt,
       updatedAt: createdAt,
     };
@@ -2332,7 +2298,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const sessionId = `session_import_${Date.now()}`;
     const createdAt = Date.now();
-    const deviceInfo = getOrCreateLocalDeviceInfo();
     const baseImportName = file.name.replace(/\.[^.]+$/, '') || 'audio_importado';
     const newSession: Session = {
       id: sessionId,
@@ -2344,9 +2309,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       consentGiven: true,
       audioDeleted: false,
       audioFileName: buildRecordingAudioFileName(reference.trim() || baseImportName, createdAt),
-      recordedDeviceId: deviceInfo.deviceId,
-      recordedDeviceLabel: deviceInfo.deviceLabel,
-      audioCloudStatus: 'local_only',
       createdAt,
       updatedAt: createdAt,
     };

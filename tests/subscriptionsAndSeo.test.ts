@@ -46,24 +46,21 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     expect(annual.effectiveMonthlyUsd).toBe(20);
     expect(annual.savingsUsd).toBe(120);
 
-    const extraMonthly = calculatePlanPricing('extra', 'monthly');
-    const extraQuarterly = calculatePlanPricing('extra', 'quarterly');
-    const extraAnnual = calculatePlanPricing('extra', 'annual');
-    const megaMonthly = calculatePlanPricing('mega', 'monthly');
-    expect(extraMonthly.totalUsd).toBe(42);
-    expect(extraQuarterly.effectiveMonthlyUsd).toBe(35);
-    expect(extraQuarterly.totalUsd).toBe(140);
-    expect(extraAnnual.effectiveMonthlyUsd).toBe(28);
-    expect(extraAnnual.totalUsd).toBe(336);
-    expect(megaMonthly.totalUsd).toBe(78);
+    const proMonthly = calculatePlanPricing('pro', 'monthly');
+    const proQuarterly = calculatePlanPricing('pro', 'quarterly');
+    const proAnnual = calculatePlanPricing('pro', 'annual');
+    expect(proMonthly.totalUsd).toBe(45);
+    expect(proQuarterly.effectiveMonthlyUsd).toBe(37);
+    expect(proQuarterly.totalUsd).toBe(148);
+    expect(proAnnual.effectiveMonthlyUsd).toBe(30);
+    expect(proAnnual.totalUsd).toBe(360);
 
     expect(getMonthlyRecordingLimitSecForPlan('trial')).toBeNull();
     expect(getMonthlyRecordingLimitSecForPlan('base')).toBe(50 * 3600);
-    expect(getMonthlyRecordingLimitSecForPlan('extra')).toBe(75 * 3600);
-    expect(getMonthlyRecordingLimitSecForPlan('mega')).toBe(200 * 3600);
+    expect(getMonthlyRecordingLimitSecForPlan('pro')).toBe(75 * 3600);
   });
 
-  it('evaluates expiration warnings across ALL tiers (trial, base, extra, mega)', () => {
+  it('evaluates expiration warnings across ALL tiers (trial, base, pro)', () => {
     const now = 1_750_000_000_000;
 
     // 7-day trial fresh -> ok
@@ -83,7 +80,7 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     expect(evalFreshTrial.alertLevel).toBe('ok');
 
     // Paid plans within <= 7 days (monthly) trigger warning, <= 1 day critical, <= 0 expired
-    for (const tier of ['base', 'extra', 'mega'] as const) {
+    for (const tier of ['base', 'pro'] as const) {
       const subWarning: WorkspaceSubscription = {
         ...freshTrial,
         planTier: tier,
@@ -200,15 +197,15 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     expect(dailyBlocked.headline).toContain('1 hora (60 min)');
   });
 
-  it('marks Mega Plan as unavailable while keeping Base and Extra active and USD-only transfer instructions', () => {
+  it('offers strictly Plan Base and Plan Pro (no Mega Plan) with USD-only transfer instructions', () => {
+    expect(SUBSCRIPTION_PLANS).toHaveLength(2);
     const base = SUBSCRIPTION_PLANS.find((p) => p.id === 'base');
-    const extra = SUBSCRIPTION_PLANS.find((p) => p.id === 'extra');
-    const mega = SUBSCRIPTION_PLANS.find((p) => p.id === 'mega');
+    const pro = SUBSCRIPTION_PLANS.find((p) => p.id === 'pro');
 
+    expect(base?.name).toBe('Plan Base');
     expect(base?.available).toBe(true);
-    expect(extra?.available).toBe(true);
-    expect(mega?.available).toBe(false);
-    expect(mega?.availabilityLabel.toLowerCase()).toContain('no disponible');
+    expect(pro?.name).toBe('Plan Pro');
+    expect(pro?.available).toBe(true);
 
     const bankDetails = URUGUAY_BANK_TRANSFER_INFO.banks.map((b) => b.detail).join(' ');
     expect(bankDetails).toContain('USD');
@@ -219,27 +216,7 @@ describe('Subscriptions, 7-Day Trial & All-Tier Expiration Alerts', () => {
     )
       .join(' ')
       .toLowerCase();
-    expect(allPlanSelectionCopy).not.toMatch(/\bgroq\b|\bcloudflare\b|\bwhisper\b|\br2\b|\bd1\b/);
-  });
-
-  it('reserves browser audio compression and future cloud R2 backup strictly for advanced tiers (never Base or Trial)', async () => {
-    const {
-      isPlanEligibleForCloudAudio,
-      shouldCompressAudioForPlan,
-      CLOUD_AUDIO_FAIR_USE_BYTES,
-      CLOUD_AUDIO_TARGET_BITRATE_BPS,
-    } = await import('../src/core/audio/cloudAudioSync');
-
-    expect(isPlanEligibleForCloudAudio('trial')).toBe(false);
-    expect(isPlanEligibleForCloudAudio('base')).toBe(false);
-    expect(shouldCompressAudioForPlan('trial')).toBe(false);
-    expect(shouldCompressAudioForPlan('base')).toBe(false);
-
-    expect(isPlanEligibleForCloudAudio('extra')).toBe(true);
-    expect(shouldCompressAudioForPlan('extra')).toBe(true);
-    expect(isPlanEligibleForCloudAudio('mega')).toBe(true);
-    expect(CLOUD_AUDIO_FAIR_USE_BYTES).toBe(20 * 1024 * 1024 * 1024);
-    expect(CLOUD_AUDIO_TARGET_BITRATE_BPS).toBe(24_000);
+    expect(allPlanSelectionCopy).not.toMatch(/\bgroq\b|\bcloudflare\b|\bwhisper\b|\br2\b|\bd1\b|\bmega\b/);
   });
 
   it('keeps Dr. Test (drtest) and indefinite D1 subscriptions active forever without expiration', () => {
@@ -299,10 +276,10 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
     expect(parseAppLocation('/planes').publicRoute).toBe('planes');
     expect(parseAppLocation('/dictado-por-voz').publicRoute).toBe('dictado-por-voz');
 
-    const signup = parseAppLocation('/registro', '?plan=extra&ciclo=anual');
+    const signup = parseAppLocation('/registro', '?plan=pro&ciclo=anual');
     expect(signup.isLoginRoute).toBe(true);
     expect(signup.isSignupRoute).toBe(true);
-    expect(signup.requestedPlan).toBe('extra');
+    expect(signup.requestedPlan).toBe('pro');
     expect(signup.requestedCycle).toBe('annual');
   });
 
@@ -314,7 +291,8 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
     expect(landingSeo.robots).toContain('index');
 
     const pricingSeo = getPublicSeoSpec('planes');
-    expect(pricingSeo.title).toContain('USD 20/mes');
+    expect(pricingSeo.title).toContain('Base USD 20');
+    expect(pricingSeo.title).toContain('Pro USD 30');
     expect(pricingSeo.description).toContain('50 h/mes');
     expect(pricingSeo.description).toContain('75 h/mes');
     expect(pricingSeo.canonicalPath).toBe('/planes');
@@ -333,6 +311,6 @@ describe('Public Marketing Routes & Uruguay SEO Metadata', () => {
     const faqText = URUGUAY_LANDING_FAQS.map((f) => `${f.question} ${f.answer}`).join(' ');
     expect(faqText).toContain('50 horas');
     expect(faqText).toContain('75 horas');
-    expect(faqText).toContain('no quedan grabados en local');
+    expect(faqText).toContain('no se guardan audios en la nube');
   });
 });

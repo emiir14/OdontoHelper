@@ -17,6 +17,27 @@ export function formatTimeDisplay(seconds: number): string {
   return `${pad(mins)}:${pad(secs)}`;
 }
 
+export function buildRecordingAudioFileName(reference?: string, createdAt = Date.now()): string {
+  const dt = new Date(createdAt);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const min = String(dt.getMinutes()).padStart(2, '0');
+  const cleanRef = (reference || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 32);
+
+  return cleanRef
+    ? `audio_${cleanRef}_${yyyy}-${mm}-${dd}_${hh}${min}.wav`
+    : `consulta_${yyyy}-${mm}-${dd}_${hh}${min}.wav`;
+}
+
 export const ExportFormatter = {
   toTxt(session: Session, segments: TranscriptSegment[]): string {
     const dateStr = new Date(session.createdAt).toLocaleDateString('es-AR', {

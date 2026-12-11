@@ -26,10 +26,8 @@ export interface StartRecordingOptions {
 }
 
 /**
- * RecordingController captures 16kHz Int16 PCM via AudioWorklet for Groq cloud transcription.
- * Plan Profesional ('base') never runs browser audio compression or cloud sync.
- * Future advanced plans ('extra' / 'mega') can attach an optional parallel MediaRecorder
- * (audio/webm;codecs=opus @ 24 kbps) on this MediaStream when shouldCompressAudioForPlan() is true.
+ * RecordingController captures 16kHz Int16 PCM via AudioWorklet in session memory
+ * solely for cloud transcription (and optional local WAV export before closing).
  */
 export class RecordingController {
   private audioContext: AudioContext | null = null;

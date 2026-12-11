@@ -12,7 +12,6 @@ import {
   RotateCw,
   Trash2,
   Zap,
-  Laptop,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
@@ -589,15 +588,6 @@ const SessionRow: React.FC<{
                 <span aria-hidden="true">·</span>
                 <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px] sm:max-w-[200px]">
                   {session.audioFileName}
-                </span>
-              </>
-            )}
-            {session.recordedDeviceLabel && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  <Laptop className="w-3 h-3 shrink-0" />
-                  <span>{session.recordedDeviceLabel}</span>
                 </span>
               </>
             )}

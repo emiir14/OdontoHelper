@@ -102,12 +102,10 @@ export function mapSettingsRow(row: Row): AppSettings {
     selectedAudioDeviceId: str(row.selected_audio_device_id),
     requireConsent: bool(row.require_consent, true),
     autoTranscribeOnStop: bool(row.auto_transcribe, true),
-    transcriptionMode: (str(row.transcription_mode) as TranscriptionMode) || 'dental',
+    transcriptionMode: 'dental' as TranscriptionMode,
     theme: (str(row.theme) as AppSettings['theme']) || 'system',
     currency: (str(row.currency_display) as CurrencyCode) || 'UYU',
     showCurrencyCode: bool(row.show_currency_code, false),
-    audioCloudTier: (str(row.audio_cloud_tier) as AppSettings['audioCloudTier']) || 'free',
-    audioCloudAutoSync: bool(row.audio_cloud_auto_sync, false),
     calendarFeedToken: str(row.calendar_feed_token),
     usdExchangeRate: optNum(row.usd_exchange_rate) ?? 42,
     updatedAt: num(row.updated_at),
@@ -224,13 +222,6 @@ export function mapSessionRow(row: Row): Session {
     consentGiven: bool(row.consent_given, false),
     audioDeleted: bool(row.audio_deleted, false),
     audioFileName: str(row.audio_file_name),
-    recordedDeviceId: str(row.recorded_device_id),
-    recordedDeviceLabel: str(row.recorded_device_label),
-    audioCloudStatus: str(row.audio_cloud_status) as Session['audioCloudStatus'],
-    audioCloudKey: str(row.audio_cloud_key),
-    audioCloudBytes: optNum(row.audio_cloud_bytes),
-    audioCloudCodec: str(row.audio_cloud_codec) as Session['audioCloudCodec'],
-    audioCloudDurationSec: optNum(row.audio_cloud_duration_sec),
     clinicalNote: row.clinical_note_json
       ? parseJson<ClinicalNote | undefined>(row.clinical_note_json, undefined)
       : undefined,
@@ -464,9 +455,12 @@ export function mapShareRow(row: Row): PatientShareLink {
 }
 
 export function mapSubscriptionRow(row: Row): WorkspaceSubscription {
+  const rawTier = str(row.plan_tier);
+  const planTier: SubscriptionPlanTier =
+    rawTier === 'base' || rawTier === 'pro' ? rawTier : rawTier === 'extra' ? 'pro' : 'trial';
   return {
     workspaceId: strOrEmpty(row.workspace_id),
-    planTier: (str(row.plan_tier) as SubscriptionPlanTier) || 'trial',
+    planTier,
     billingCycle: (str(row.billing_cycle) as SubscriptionBillingCycle) || 'monthly',
     status: (str(row.status) as SubscriptionStatus) || 'trialing',
     trialStartsAt: num(row.trial_starts_at),
@@ -486,11 +480,14 @@ export function mapSubscriptionRow(row: Row): WorkspaceSubscription {
 }
 
 export function mapTransferRequestRow(row: Row): SubscriptionTransferRequest {
+  const rawTier = str(row.requested_tier);
+  const requestedTier: SubscriptionTransferRequest['requestedTier'] =
+    rawTier === 'pro' || rawTier === 'extra' ? 'pro' : 'base';
   return {
     id: strOrEmpty(row.id),
     workspaceId: strOrEmpty(row.workspace_id),
     userId: str(row.user_id),
-    requestedTier: (str(row.requested_tier) as SubscriptionTransferRequest['requestedTier']) || 'base',
+    requestedTier,
     billingCycle: (str(row.billing_cycle) as SubscriptionBillingCycle) || 'monthly',
     amountUsd: num(row.amount_usd, 0),
     payerName: strOrEmpty(row.payer_name),

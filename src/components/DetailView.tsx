@@ -30,7 +30,6 @@ import {
   Truck,
   CalendarDays,
   CalendarPlus,
-  Laptop,
   RotateCcw as DiscardIcon,
   X,
 } from 'lucide-react';
@@ -57,7 +56,7 @@ import {
 import { downloadTextFile, resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
 import { ExportFormatter, formatTimeDisplay } from '../core/export/formatter';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
-import { ClinicalNote, Appointment, TranscriptSegment, TranscriptionMode } from '../core/types';
+import { ClinicalNote, Appointment, TranscriptSegment } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { audioStore, useAppStore } from '../store/useAppStore';
 import { AnchoredDropdown } from './ui/AnchoredDropdown';
@@ -388,8 +387,6 @@ export const DetailView: React.FC = () => {
     if (!transcriptSearch.trim()) return true;
     return s.text.toLowerCase().includes(transcriptSearch.toLowerCase());
   });
-
-  const activeTranscriptionMode: TranscriptionMode = settings?.transcriptionMode || 'dental';
 
   const handleCopyCleanAll = () => {
     const cleanTxt = ExportFormatter.toCleanPlainText(activeTranscript);
@@ -1138,19 +1135,11 @@ export const DetailView: React.FC = () => {
                     <Volume2 className="w-4 h-4 text-teal-600 shrink-0" />
                     <span>Reproductor de consulta</span>
                   </span>
-                  {(activeSession.audioFileName || activeSession.recordedDeviceLabel) && (
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      {activeSession.audioFileName && (
-                        <span className="font-mono truncate max-w-[220px]">
-                          {activeSession.audioFileName}
-                        </span>
-                      )}
-                      {activeSession.recordedDeviceLabel && (
-                        <span className="inline-flex items-center gap-1">
-                          <Laptop className="w-3 h-3 shrink-0" />
-                          <span>{activeSession.recordedDeviceLabel}</span>
-                        </span>
-                      )}
+                  {activeSession.audioFileName && (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="font-mono truncate max-w-[220px] inline-block">
+                        {activeSession.audioFileName}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -1251,7 +1240,7 @@ export const DetailView: React.FC = () => {
             <div className="p-5 rounded-3xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 space-y-2.5">
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
-                  <Laptop className="w-4 h-4" />
+                  <HardDrive className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 space-y-1">
                   <h2 className="text-xs font-semibold text-amber-950 dark:text-amber-100">
@@ -1261,16 +1250,10 @@ export const DetailView: React.FC = () => {
                     <div className="font-mono break-all">
                       Archivo: {activeSession.audioFileName || `audio_${activeSession.id}.wav`}
                     </div>
-                    <div>
-                      Grabado en:{' '}
-                      <span className="font-semibold">
-                        {activeSession.recordedDeviceLabel || 'Otro equipo o sesión'}
-                      </span>{' '}
-                      · Duración {formatTimeDisplay(activeSession.durationSec)}
-                    </div>
+                    <div>Duración {formatTimeDisplay(activeSession.durationSec)}</div>
                   </div>
                   <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85 leading-relaxed pt-0.5">
-                    En el plan actual el audio grabado se mantiene en memoria durante la sesión donde se capturó y no se sube al servidor. Podés ver, editar y exportar la transcripción desde cualquier dispositivo.
+                    El audio grabado se mantiene en memoria únicamente durante la sesión donde se capturó y no se sube al servidor. Podés ver, editar y exportar la transcripción desde cualquier dispositivo.
                   </p>
                 </div>
               </div>
@@ -1449,34 +1432,8 @@ export const DetailView: React.FC = () => {
                 </div>
               ) : (
                 <div className="space-y-4 pt-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                    <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                      Contexto:
-                    </span>
-                    <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 dark:bg-slate-900 rounded-xl">
-                      {([
-                        { id: 'dental', label: 'Odontología' },
-                        { id: 'general', label: 'General' },
-                      ] as const).map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => updateSettings({ transcriptionMode: m.id })}
-                          className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors min-h-[30px] ${
-                            activeTranscriptionMode === m.id
-                              ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-xs'
-                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {m.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {activeTranscriptionMode === 'dental'
-                      ? 'Se segmentará el audio, se filtrarán silencios y se aplicará tu glosario odontológico.'
-                      : 'Se transcribirá el audio en español general sin forzar términos odontológicos.'}
+                    Se segmentará el audio, se filtrarán silencios y se aplicará el vocabulario odontológico clínico junto con tu glosario.
                   </p>
                   <button
                     onClick={() => startTranscription(activeSession.id)}
@@ -1503,37 +1460,12 @@ export const DetailView: React.FC = () => {
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
                 {isAudioRemoteOtherDevice
-                  ? `El audio original se capturó en "${activeSession.recordedDeviceLabel || 'otra sesión'}". Podés ver, editar y exportar la transcripción desde cualquier dispositivo.`
-                  : 'Podés cambiar el contexto o modelo en Configuración y volver a transcribir con el audio en memoria, o liberar el archivo de audio.'}
+                  ? 'El audio temporal de esta consulta no está disponible en esta sesión (los audios no se guardan en el servidor). Podés ver, editar y exportar la transcripción desde cualquier dispositivo.'
+                  : 'Podés volver a transcribir con el audio en memoria aplicando tu glosario odontológico actual, o liberar el archivo de audio.'}
               </p>
               <div className="space-y-2.5 pt-1">
                 {hasLocalAudio && (
                   <>
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70">
-                      <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                        Contexto:
-                      </span>
-                      <div className="flex items-center gap-1 p-0.5 bg-slate-200/70 dark:bg-slate-900 rounded-xl">
-                        {([
-                          { id: 'dental', label: 'Odontología' },
-                          { id: 'general', label: 'General' },
-                        ] as const).map((m) => (
-                          <button
-                            key={m.id}
-                            type="button"
-                            onClick={() => updateSettings({ transcriptionMode: m.id })}
-                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-lg transition-colors min-h-[30px] cursor-pointer ${
-                              activeTranscriptionMode === m.id
-                                ? 'bg-white dark:bg-slate-800 text-teal-700 dark:text-teal-300 shadow-xs'
-                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
                     <button
                       onClick={handleRetranscribe}
                       className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/40 border border-teal-200/80 dark:border-teal-800/60 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"

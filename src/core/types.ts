@@ -3,7 +3,7 @@
  * Cloudflare Workers + D1 multi-tenant clinical records & Groq voice transcription.
  */
 
-export type TranscriptionMode = 'dental' | 'general';
+export type TranscriptionMode = 'dental';
 
 export type SessionStatus = 'recording' | 'recorded' | 'transcribing' | 'completed' | 'error';
 
@@ -117,13 +117,6 @@ export interface Session {
   consentGiven: boolean;
   audioDeleted: boolean;
   audioFileName?: string;
-  recordedDeviceId?: string;
-  recordedDeviceLabel?: string;
-  audioCloudStatus?: 'local_only' | 'premium_pending' | 'synced';
-  audioCloudKey?: string;
-  audioCloudBytes?: number;
-  audioCloudCodec?: 'opus_webm' | 'aac_mp4';
-  audioCloudDurationSec?: number;
   clinicalNote?: ClinicalNote;
   error?: string;
   createdAt: number;
@@ -175,12 +168,10 @@ export interface AppSettings {
   selectedAudioDeviceId?: string;
   requireConsent: boolean;
   autoTranscribeOnStop: boolean;
-  transcriptionMode?: TranscriptionMode; // 'dental' uses dental prompt + glossary; 'general' avoids dental bias
+  transcriptionMode?: TranscriptionMode; // 'dental' (único modo clínico odontológico)
   theme: 'light' | 'dark' | 'system';
   currency?: CurrencyCode;
   showCurrencyCode?: boolean;
-  audioCloudTier?: 'free' | 'premium_audio';
-  audioCloudAutoSync?: boolean;
   calendarFeedToken?: string;
   usdExchangeRate?: number;
   updatedAt: number;
@@ -742,9 +733,9 @@ export interface ActivityLogEntry {
 
 /* ---- Subscriptions, 7-Day Free Trial & Bank Transfer Requests ---- */
 
-export type SubscriptionPlanTier = 'trial' | 'base' | 'extra' | 'mega';
+export type SubscriptionPlanTier = 'trial' | 'base' | 'pro';
 
-export type PaidSubscriptionPlanTier = 'base' | 'extra' | 'mega';
+export type PaidSubscriptionPlanTier = 'base' | 'pro';
 
 export type SubscriptionBillingCycle = 'monthly' | 'quarterly' | 'annual';
 

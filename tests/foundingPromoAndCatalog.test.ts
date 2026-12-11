@@ -236,10 +236,10 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(blockedData.recordingQuota.remainingSecondsToday).toBe(0);
   });
 
-  it('enforces 50 h/month limit on Plan Profesional (base) and expands to 75 h/month on Plan Extra (extra)', async () => {
+  it('enforces 50 h/month limit on Plan Base (base) and expands to 75 h/month on Plan Pro (pro)', async () => {
     const proUser = await registerUser(env, 1);
 
-    // Upgrade workspace to Plan Profesional (base) without daily Founding cap
+    // Upgrade workspace to Plan Base (base) without daily Founding cap
     await db
       .prepare(
         `UPDATE workspace_subscriptions
@@ -315,14 +315,14 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(over50hData.code).toBe('MONTHLY_RECORDING_QUOTA_EXCEEDED');
     expect(over50hData.error).toContain('75 h/mes');
 
-    // Upgrade same workspace to Plan Extra (75 h/mes) -> unlocks 25 extra hours immediately
+    // Upgrade same workspace to Plan Pro (75 h/mes) -> unlocks 25 extra hours immediately
     await db
-      .prepare(`UPDATE workspace_subscriptions SET plan_tier = 'extra' WHERE workspace_id = ?`)
+      .prepare(`UPDATE workspace_subscriptions SET plan_tier = 'pro' WHERE workspace_id = ?`)
       .bind(proUser.workspace.id)
       .run();
 
-    const extraQuotaRes = await callApi(env, '/api/recording-quota', { token: proUser.token });
-    const extraQuota = (await extraQuotaRes.json()) as {
+    const proQuotaRes = await callApi(env, '/api/recording-quota', { token: proUser.token });
+    const proQuota = (await proQuotaRes.json()) as {
       recordingQuota: {
         planTier: string;
         monthlyLimitSec: number | null;
@@ -330,10 +330,10 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
         blocked: boolean;
       };
     };
-    expect(extraQuota.recordingQuota.planTier).toBe('extra');
-    expect(extraQuota.recordingQuota.monthlyLimitSec).toBe(75 * 3600);
-    expect(extraQuota.recordingQuota.remainingSecondsThisMonth).toBe(25 * 3600);
-    expect(extraQuota.recordingQuota.blocked).toBe(false);
+    expect(proQuota.recordingQuota.planTier).toBe('pro');
+    expect(proQuota.recordingQuota.monthlyLimitSec).toBe(75 * 3600);
+    expect(proQuota.recordingQuota.remainingSecondsThisMonth).toBe(25 * 3600);
+    expect(proQuota.recordingQuota.blocked).toBe(false);
   });
 
   it('supports doctor-managed treatment catalog CRUD with strict tenant isolation', async () => {

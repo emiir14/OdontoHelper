@@ -1,53 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import {
   Calendar,
-  CalendarPlus,
   Check,
   CheckCircle2,
-  FlaskConical,
+  FileText,
   Lock,
   Mic,
   Pause,
   Play,
-  RotateCcw,
+  Search,
   Share2,
   Sparkles,
   Square,
-  Stethoscope,
-  UserCheck,
-  Wallet,
 } from 'lucide-react';
 
-const WAVE_BARS = [24, 52, 78, 44, 88, 65, 34, 72, 92, 54, 42, 82, 60, 36, 74, 48];
-
-const DICTATION_WORDS = [
-  'Paciente',
-  'Lucía',
-  'Méndez.',
-  'Pieza',
-  '36',
-  'con',
-  'pulpitis',
-  'irreversible.',
-  'Aislamiento',
-  'absoluto,',
-  'conductometría',
-  'en',
-  'tres',
-  'conductos',
-  'e',
-  'hidróxido',
-  'de',
-  'calcio.',
-  'Agendar',
-  'control',
-  'el',
-  'próximo',
-  'jueves',
-  'a',
-  'las',
-  '10:30.',
-];
+const WAVE_BARS = [26, 54, 82, 46, 92, 68, 36, 76, 96, 58, 44, 84, 62, 38, 78, 50];
 
 /**
  * Crisp anatomical-style SVG tooth icon used in the interactive FDI dental chart
@@ -103,13 +70,39 @@ const ToothSilhouette: React.FC<{
   );
 };
 
+// 192 ticks * 50ms = 9.6s smooth 20fps loop (estrictamente <= 10 segundos, altura fija sin saltos)
+const HERO_TOTAL_TICKS = 192;
+const HERO_TICK_MS = 50;
+
+const HERO_DICTATION_LINES = [
+  'Paciente Lucía Méndez, pieza 36 con pulpitis irreversible.',
+  'Aislamiento absoluto, conductometría 3 conductos, Ca(OH)₂.',
+  'Agendar próximo control el jueves 26 a las 10:30 horas.',
+];
+
+const HERO_DICTATION_WORDS = HERO_DICTATION_LINES.join(' ').split(' ');
+
+const HERO_STAGE_META = [
+  { id: 0 as const, startTick: 0, label: 'Grabar', timeRange: '0–1.8s' },
+  { id: 1 as const, startTick: 36, label: 'Dictado', timeRange: '1.8–4.8s' },
+  { id: 2 as const, startTick: 96, label: 'Ficha', timeRange: '4.8–7.4s' },
+  { id: 3 as const, startTick: 148, label: 'Agenda', timeRange: '7.4–9.6s' },
+];
+
+const CLINICAL_CHECKLIST_ITEMS = [
+  { label: 'Consentimiento informado registrado', triggerTick: 112 },
+  { label: 'Pieza 36 marcada en Odontograma FDI', triggerTick: 120 },
+  { label: 'Próximo turno detectado: Jue 26 · 10:30', triggerTick: 128 },
+];
+
 /**
- * Clean, frameless multi-device product showcase for the Hero section:
- * Removes fake browser URL bars and tiny pixelated thumbnails while animating
- * live voice-to-agenda synchronization across desktop and mobile.
+ * Fixed-height, zero-layout-shift kinetic product animation inspired by voice-hero.mp4
+ * and strictly faithful to OdontoHelper's real sidebar, recording, clinical note & agenda UI.
  */
 export const HeroMultiDeviceShowcase: React.FC = () => {
-  const [heroBeat, setHeroBeat] = useState(0);
+  const [tick, setTick] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
     if (
@@ -117,68 +110,132 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches
     ) {
+      setReducedMotion(true);
+      setTick(124);
       return;
     }
-    const id = window.setInterval(() => {
-      setHeroBeat((b) => (b + 1) % 8);
-    }, 850);
-    return () => window.clearInterval(id);
-  }, []);
+    if (!isPlaying) return;
 
-  const isHighlightedSync = heroBeat >= 4;
+    const id = window.setInterval(() => {
+      setTick((t) => (t + 1) % HERO_TOTAL_TICKS);
+    }, HERO_TICK_MS);
+    return () => window.clearInterval(id);
+  }, [isPlaying]);
+
+  const effectiveTick = reducedMotion ? 132 : tick;
+  const stage: 0 | 1 | 2 | 3 =
+    effectiveTick < 36 ? 0 : effectiveTick < 96 ? 1 : effectiveTick < 148 ? 2 : 3;
+
+  // Stage-specific smooth sub-progress (0 -> 1)
+  const stage0Progress = Math.min(1, effectiveTick / 36);
+  const stage1Progress = Math.max(0, Math.min(1, (effectiveTick - 36) / 60));
+  const isCursorPressingMic = effectiveTick >= 22 && effectiveTick < 36;
+  const isCursorClickingAgenda = effectiveTick >= 136 && effectiveTick < 148;
+  const isSkeletonMorphing = stage === 2 && effectiveTick < 108;
+
+  const visibleWordCount =
+    stage === 1
+      ? Math.max(2, Math.min(HERO_DICTATION_WORDS.length, Math.ceil(stage1Progress * HERO_DICTATION_WORDS.length)))
+      : HERO_DICTATION_WORDS.length;
+
+  const elapsedSecStr = ((effectiveTick * HERO_TICK_MS) / 1000).toFixed(1);
+  const loopProgress = (effectiveTick + 1) / HERO_TOTAL_TICKS;
+
+  const sidebarNav: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    active: boolean;
+  }> = [
+    { id: 'patients', label: 'Pacientes', icon: Search, active: false },
+    { id: 'record', label: 'Grabar', icon: Mic, active: stage === 0 || stage === 1 },
+    { id: 'note', label: 'Historia', icon: FileText, active: stage === 2 },
+    { id: 'agenda', label: 'Agenda', icon: Calendar, active: stage === 3 },
+  ];
+
+  const getStagePanelClass = (targetStage: 0 | 1 | 2 | 3) =>
+    `absolute inset-4 flex flex-col justify-between transition-all duration-300 ease-out ${
+      stage === targetStage
+        ? 'opacity-100 translate-y-0 pointer-events-auto'
+        : 'opacity-0 translate-y-2 pointer-events-none'
+    }`;
 
   return (
-    <div className="relative mx-auto w-full max-w-[600px] pb-10 sm:pb-12">
-      {/* Subtle architectural canvas framing */}
+    <div className="relative mx-auto w-full max-w-[600px] select-none">
       <div
         aria-hidden="true"
-        className="absolute -inset-3 rounded-[32px] bg-gradient-to-br from-teal-500/12 via-cyan-500/6 to-slate-200/20 dark:from-teal-500/15 dark:via-cyan-500/10 dark:to-transparent pointer-events-none"
+        className="absolute -inset-3 rounded-[32px] bg-gradient-to-br from-teal-500/12 via-cyan-500/5 to-slate-200/20 dark:from-teal-500/15 dark:via-cyan-500/10 dark:to-transparent pointer-events-none"
       />
 
-      {/* Native Clinical App Window (No Browser Chrome, No URL Bar) */}
+      {/* Real OdontoHelper Browser Frame (Strict Fixed Height — Zero Reflow) */}
       <div className="relative rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xl overflow-hidden">
-        {/* Clean Application Header */}
-        <div className="px-4 py-3 bg-[#F6FAFA] dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+        {/* Top Window Chrome (Fixed 48px) */}
+        <div className="h-12 px-4 bg-[#F6FAFA] dark:bg-slate-950 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-6 h-6 rounded-lg bg-teal-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
-              O
-            </span>
+            <div className="w-6 h-6 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <svg className="w-3.5 h-3.5" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path
+                  d="M16 4.5C11.2 4.5 8 7.5 8 12.2C8 16.5 9.8 19.8 10.9 24.4C11.5 26.8 12.7 27.8 13.9 27.8C15 27.8 15.5 25.4 16 23.8C16.5 25.4 17 27.8 18.1 27.8C19.3 27.8 20.5 26.8 21.1 24.4C22.2 19.8 24 16.5 24 12.2C24 7.5 20.8 4.5 16 4.5Z"
+                  fill="currentColor"
+                  fillOpacity="0.24"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
             <div className="min-w-0">
               <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                OdontoHelper · Consultorio Pocitos
+                OdontoHelper · Lucía Méndez
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                Dra. Sofía Méndez · Agenda y dictado clínico
+              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                {stage === 0 && 'Nueva consulta · Esperando dictado'}
+                {stage === 1 && 'Grabación clínica en curso'}
+                {stage === 2 && 'Historia clínica y odontograma FDI'}
+                {stage === 3 && 'Agenda · Control confirmado'}
               </div>
             </div>
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0 tabular-nums">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Jueves 26 de noviembre</span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-mono text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums w-[74px] text-right">
+              {elapsedSecStr}s / 9.6s
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              aria-label={isPlaying ? 'Pausar demostración' : 'Reproducir demostración'}
+              className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:border-teal-500 transition-colors cursor-pointer"
+            >
+              {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
 
-        {/* App Body: Crisp Navigation + Day Schedule */}
-        <div className="grid grid-cols-12 min-h-[280px] sm:min-h-[330px]">
-          {/* Clean App Sidebar */}
-          <div className="hidden sm:flex sm:col-span-4 md:col-span-3 bg-[#F4F8F8] dark:bg-slate-950/60 border-r border-slate-200/80 dark:border-slate-800 p-3 flex-col justify-between">
+        {/* Continuous Progress Bar */}
+        <div className="h-0.5 w-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+          <div
+            className="h-full bg-teal-600 transition-transform duration-75 ease-linear origin-left"
+            style={{ transform: `scaleX(${loopProgress})` }}
+          />
+        </div>
+
+        {/* Fixed-Height OdontoHelper App Body (Zero Height Change Across All Stages) */}
+        <div className="h-[344px] sm:h-[356px] flex overflow-hidden bg-white dark:bg-slate-900">
+          {/* Faithful OdontoHelper Left Sidebar (Desktop/Tablet within card) */}
+          <aside className="hidden sm:flex w-[132px] shrink-0 bg-[#F8F9F5] dark:bg-slate-950/75 border-r border-slate-200/80 dark:border-slate-800 p-2.5 flex-col justify-between">
             <div className="space-y-1">
-              {[
-                { label: 'Dictar consulta', active: false, icon: Mic },
-                { label: 'Pacientes', active: false, icon: UserCheck },
-                { label: 'Agenda', active: true, icon: Calendar },
-                { label: 'Odontograma', active: false, icon: Stethoscope },
-                { label: 'Caja ($ UYU)', active: false, icon: Wallet },
-                { label: 'Laboratorio', active: false, icon: FlaskConical },
-              ].map((item) => {
+              <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                Consultorio
+              </div>
+              {sidebarNav.map((item) => {
                 const Icon = item.icon;
                 return (
                   <div
-                    key={item.label}
-                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-medium transition-colors ${
+                    key={item.id}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-[11px] font-semibold transition-colors duration-200 ${
                       item.active
-                        ? 'bg-teal-600 text-white font-semibold shadow-xs'
+                        ? 'bg-teal-600 text-white shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
                     }`}
                   >
@@ -189,633 +246,345 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
               })}
             </div>
 
-            <div className="pt-3 border-t border-slate-200/70 dark:border-slate-800 space-y-1 text-[10px] text-slate-500 dark:text-slate-400">
-              <div className="font-semibold text-slate-700 dark:text-slate-200">
-                Sincronización activa
+            <div className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-0.5">
+              <div className="text-[10.5px] font-bold text-slate-900 dark:text-white truncate">
+                Dra. Sofía Méndez
               </div>
-              <div>Google · Apple · WhatsApp</div>
-            </div>
-          </div>
-
-          {/* Main Agenda List */}
-          <div className="col-span-12 sm:col-span-8 md:col-span-9 p-4 sm:p-5 space-y-3 bg-white dark:bg-slate-900">
-            <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                  Turnos del día
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Jueves 26 · Recordatorios automáticos listos
-                </div>
+              <div className="text-[9.5px] text-slate-500 dark:text-slate-400 truncate">
+                Odontología · MSP
               </div>
-              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
-                4 pacientes
-              </span>
             </div>
+          </aside>
 
-            <div className="space-y-2 tabular-nums">
-              {[
-                {
-                  time: '09:00',
-                  patient: 'Martín Silva',
-                  task: 'Limpieza y control semestral',
-                  status: 'Atendido',
-                  tone: 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/80 dark:bg-emerald-950/40 border-emerald-200/80 dark:border-emerald-800/60',
-                },
-                {
-                  time: '09:45',
-                  patient: 'Carolina Vega',
-                  task: 'Resina estética pieza 14',
-                  status: 'En atención',
-                  tone: 'text-sky-700 dark:text-sky-300 bg-sky-50/80 dark:bg-sky-950/40 border-sky-200/80 dark:border-sky-800/60',
-                },
-                {
-                  time: '10:30',
-                  patient: 'Lucía Méndez',
-                  task: 'Control de endodoncia pieza 36 (captado por voz)',
-                  status: isHighlightedSync ? 'Agendado ahora' : 'Confirmado',
-                  highlight: true,
-                  tone: isHighlightedSync
-                    ? 'text-white bg-teal-600 border-teal-700'
-                    : 'text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border-teal-300 dark:border-teal-700',
-                },
-                {
-                  time: '11:30',
-                  patient: 'Federico Acosta',
-                  task: 'Prueba de corona sobre implante 26',
-                  status: 'Pendiente',
-                  tone: 'text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30 border-amber-200/80 dark:border-amber-800/60',
-                },
-              ].map((slot) => (
-                <div
-                  key={slot.time}
-                  className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border text-xs transition-all duration-300 ${
-                    slot.highlight
-                      ? isHighlightedSync
-                        ? 'border-teal-500 bg-teal-50/90 dark:bg-teal-950/50 shadow-sm'
-                        : 'border-teal-400/70 bg-teal-50/50 dark:bg-teal-950/30'
-                      : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/30'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-100 shrink-0">
-                      {slot.time}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-semibold text-slate-900 dark:text-white truncate">
-                        {slot.patient}
-                      </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {slot.task}
-                      </div>
-                    </div>
-                  </div>
+          {/* Main Stage Viewport (Strictly Contained & Non-Growing) */}
+          <div className="flex-1 min-w-0 h-full relative overflow-hidden">
+            {/* STAGE 0: Click "Iniciar dictado" */}
+            <div className={getStagePanelClass(0)}>
+              <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="font-bold text-slate-900 dark:text-white">
+                  Consultas odontológicas
+                </span>
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">00:00</span>
+              </div>
+
+              <div className="flex-1 flex flex-col items-center justify-center gap-4">
+                <div className="relative">
+                  {/* Soft expanding ring before click */}
                   <span
-                    className={`text-[10px] font-semibold px-2.5 py-1 rounded-lg border shrink-0 transition-colors ${slot.tone}`}
+                    aria-hidden="true"
+                    className={`absolute inset-0 rounded-full bg-teal-500/20 transition-transform duration-300 ${
+                      isCursorPressingMic ? 'scale-125 opacity-100' : 'scale-100 opacity-0'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTick(36);
+                      setIsPlaying(true);
+                    }}
+                    aria-label="Iniciar dictado odontológico"
+                    className={`relative w-16 h-16 rounded-full flex items-center justify-center text-white shadow-md transition-transform duration-200 cursor-pointer ${
+                      isCursorPressingMic
+                        ? 'bg-teal-700 scale-92'
+                        : 'bg-teal-600 hover:bg-teal-700 scale-100'
+                    }`}
                   >
-                    {slot.status}
-                  </span>
+                    <Mic className="w-6 h-6" />
+                  </button>
+
+                  {/* Smooth Gliding Pointer Cursor */}
+                  {!reducedMotion && (
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      style={{
+                        transform: isCursorPressingMic
+                          ? 'translate(-4px, -4px) scale(0.88)'
+                          : `translate(${Math.round((1 - stage0Progress) * 26)}px, ${Math.round(
+                              (1 - stage0Progress) * 18
+                            )}px) scale(1)`,
+                      }}
+                      className="w-6 h-6 absolute -bottom-2 -right-3 text-slate-900 dark:text-white drop-shadow transition-transform duration-150 ease-out pointer-events-none"
+                    >
+                      <path
+                        d="M5 3L19 12L12.5 13.8L15 20L12.5 21L10 14.8L5 18V3Z"
+                        fill="currentColor"
+                        stroke="#ffffff"
+                        strokeWidth="1.4"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
 
-      {/* Floating Mobile Dictation Card (Synced with Desktop Schedule) */}
-      <div className="hidden sm:block absolute -bottom-2 -right-3 w-[230px] rounded-[24px] bg-slate-900 p-1.5 shadow-2xl border border-slate-700">
-        <div className="rounded-[18px] bg-white dark:bg-slate-950 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-            <span className="flex items-center gap-1.5 text-teal-700 dark:text-teal-300">
-              <Mic className="w-3 h-3" />
-              Dictado desde el celular
-            </span>
-            <span className="font-mono tabular-nums">00:{String(36 + heroBeat).padStart(2, '0')}</span>
-          </div>
+                <div className="text-center space-y-1">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    Dictar evolución al terminar
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    Un clic desde tu PC o celular al despedir al paciente
+                  </div>
+                </div>
+              </div>
 
-          <div className="p-2.5 rounded-xl bg-teal-50/90 dark:bg-teal-950/50 border border-teal-200/80 dark:border-teal-800/60 space-y-2">
-            <div className="text-[11px] font-bold text-slate-900 dark:text-white">
-              Lucía Méndez · Pieza 36
-            </div>
-            <div className="flex items-end gap-0.5 h-6">
-              {WAVE_BARS.slice(0, 12).map((h, i) => {
-                const mod = ((i + heroBeat) % 3) * 14;
-                const height = Math.max(22, Math.min(100, h - mod));
-                return (
-                  <span
-                    key={i}
-                    style={{ height: `${height}%` }}
-                    className="flex-1 rounded-full bg-teal-600 dark:bg-teal-400 transition-all duration-300"
-                  />
-                );
-              })}
-            </div>
-            <p className="text-[10px] leading-snug text-slate-700 dark:text-slate-200">
-              “...control de endodoncia 36 el jueves a las 10:30.”
-            </p>
-          </div>
-
-          <div className="flex items-center justify-between gap-1.5 text-[10px] font-semibold">
-            <span className="text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-              <Check className="w-3 h-3" />
-              {isHighlightedSync ? 'Turno agregado' : 'Cita detectada'}
-            </span>
-            <span className="text-teal-700 dark:text-teal-300 font-mono tabular-nums">
-              Jue 10:30
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-interface WalkthroughStep {
-  id: string;
-  stepNum: number;
-  title: string;
-  subtitle: string;
-}
-
-const WALKTHROUGH_STEPS: WalkthroughStep[] = [
-  {
-    id: 'record',
-    stepNum: 1,
-    title: '1. Grabás al terminar',
-    subtitle: 'Dictado fluido desde PC o celular',
-  },
-  {
-    id: 'transcribe',
-    stepNum: 2,
-    title: '2. Se ordena la ficha',
-    subtitle: 'Nota clínica + próximo control detectado',
-  },
-  {
-    id: 'calendar',
-    stepNum: 3,
-    title: '3. Pasa a tu Agenda',
-    subtitle: 'Turno guardado + aviso por WhatsApp',
-  },
-  {
-    id: 'patient',
-    stepNum: 4,
-    title: '4. Odontograma actualizado',
-    subtitle: 'Pieza 36 marcada e historial listo',
-  },
-];
-
-const TICKS_PER_STEP = 8;
-
-/**
- * High-craft interactive animated walkthrough (smooth GIF-style loop):
- * Live word-by-word voice capture -> structured clinical card -> schedule insertion -> FDI tooth chart.
- */
-export const VoiceToCalendarWalkthrough: React.FC = () => {
-  const [stepIndex, setStepIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [tick, setTick] = useState(0);
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    if (
-      typeof window !== 'undefined' &&
-      window.matchMedia &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
-    }
-
-    const timer = window.setInterval(() => {
-      setTick((t) => {
-        const next = t + 1;
-        if (next % TICKS_PER_STEP === 0) {
-          setStepIndex((s) => (s + 1) % WALKTHROUGH_STEPS.length);
-        }
-        return next;
-      });
-    }, 520);
-
-    return () => window.clearInterval(timer);
-  }, [isPlaying]);
-
-  const handleSelectStep = (idx: number) => {
-    setStepIndex(idx);
-    setTick(idx * TICKS_PER_STEP);
-  };
-
-  const stepSubTick = tick % TICKS_PER_STEP;
-  const recordingSeconds = 36 + stepSubTick;
-  const revealedWordsCount =
-    stepIndex === 0
-      ? Math.min(DICTATION_WORDS.length, 8 + stepSubTick * 3)
-      : DICTATION_WORDS.length;
-  const pointerOnAddButton = stepIndex === 1 && stepSubTick >= 4;
-  const appointmentInserted = stepIndex >= 2;
-  const stepProgressPct = ((stepSubTick + 1) / TICKS_PER_STEP) * 100;
-
-  return (
-    <div className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-lg overflow-hidden">
-      {/* Top Simulation Toolbar */}
-      <div className="px-4 sm:px-6 py-3.5 bg-[#F2F7F7] dark:bg-slate-950/70 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-bold text-slate-900 dark:text-white">
-            Recorrido en vivo: Del micrófono a la historia clínica y la Agenda
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsPlaying((p) => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-teal-500 transition-colors cursor-pointer"
-          >
-            {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isPlaying ? 'Pausar demo' : 'Reproducir'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              handleSelectStep(0);
-              setIsPlaying(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reiniciar</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Clickable Timeline Tabs */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
-        {WALKTHROUGH_STEPS.map((st, idx) => {
-          const active = stepIndex === idx;
-          const completed = stepIndex > idx;
-          return (
-            <button
-              key={st.id}
-              type="button"
-              onClick={() => handleSelectStep(idx)}
-              className={`relative px-4 py-3 text-left transition-colors cursor-pointer ${
-                active
-                  ? 'bg-white dark:bg-slate-900'
-                  : 'hover:bg-white/70 dark:hover:bg-slate-900/50'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-xs font-bold ${
-                    active
-                      ? 'text-teal-700 dark:text-teal-300'
-                      : 'text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  {st.title}
+              <div className="h-[52px] px-3.5 rounded-2xl bg-[#F8F9F5] dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs shrink-0">
+                <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                  Lucía Méndez · CI 4.512.890-1
                 </span>
-                {completed && <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 shrink-0" />}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                {st.subtitle}
-              </div>
-              {active && (
-                <div
-                  aria-hidden="true"
-                  className="absolute bottom-0 left-0 right-0 h-0.5 bg-teal-100 dark:bg-teal-950 overflow-hidden"
-                >
-                  <div
-                    className="h-full bg-teal-600 transition-transform duration-500 ease-out origin-left"
-                    style={{ transform: `scaleX(${stepProgressPct / 100})` }}
-                  />
-                </div>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Animated Viewport Frame */}
-      <div className="p-4 sm:p-6 lg:p-8 bg-slate-50/40 dark:bg-slate-950/30">
-        {stepIndex === 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-5 shadow-xs">
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 pb-3 border-b border-slate-100 dark:border-slate-800">
-                <span className="flex items-center gap-2 font-medium text-teal-700 dark:text-teal-300">
-                  <Mic className="w-3.5 h-3.5" />
-                  Grabación continua · Captura en memoria en tu equipo
+                <span className="font-semibold text-teal-700 dark:text-teal-300 shrink-0">
+                  Ficha vinculada
                 </span>
-                <span className="font-mono text-[11px] text-slate-500">Consultorio Centro</span>
+              </div>
+            </div>
+
+            {/* STAGE 1: Real RecordingView Wave + Pre-Allocated Fixed-Height Transcript */}
+            <div className={getStagePanelClass(1)}>
+              <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                  <span>Dictado clínico · Lucía Méndez</span>
+                </div>
+                <span className="font-mono font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                  00:{String(Math.min(14, Math.max(1, Math.floor((effectiveTick - 34) / 4)))).padStart(2, '0')}
+                </span>
               </div>
 
-              <div className="text-center space-y-2 py-2">
-                <div className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                  Dictado clínico · Lucía Méndez (CI 4.512.890-1)
-                </div>
-                <div className="text-4xl sm:text-5xl font-mono font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                  00:{String(recordingSeconds).padStart(2, '0')}
-                </div>
-                <div className="max-w-xs mx-auto flex items-end justify-center gap-1.5 h-10 pt-2">
+              {/* Compact Waveform + Controls */}
+              <div className="flex items-center justify-between gap-4 px-3.5 py-2.5 rounded-2xl bg-[#F8F9F5] dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                <div className="flex-1 flex items-center gap-1 h-7">
                   {WAVE_BARS.map((h, i) => {
-                    const delta = ((i + tick) % 4) * 12;
-                    const pct = Math.max(18, Math.min(100, h - delta));
+                    const phase = Math.abs(Math.sin((effectiveTick * 0.28) + i * 0.65));
+                    const heightPct = Math.max(22, Math.min(100, Math.round(h * (0.45 + 0.55 * phase))));
                     return (
                       <span
                         key={i}
-                        style={{ height: `${pct}%` }}
-                        className="w-2 rounded-full bg-teal-600 dark:bg-teal-400 transition-all duration-300"
+                        style={{ height: `${heightPct}%` }}
+                        className="flex-1 rounded-full bg-teal-600 dark:bg-teal-400 transition-transform duration-75"
                       />
                     );
                   })}
                 </div>
-              </div>
 
-              <div className="flex items-center justify-center gap-3 pt-1">
-                <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200">
-                  <Pause className="w-3.5 h-3.5" />
-                  Pausar
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-teal-600 text-white">
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  Finalizar y pasar a texto
-                </span>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 space-y-3">
-              <div className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                Lo que decís en voz alta al terminar la consulta:
-              </div>
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm leading-relaxed text-slate-700 dark:text-slate-200 shadow-xs min-h-[136px]">
-                “
-                {DICTATION_WORDS.slice(0, revealedWordsCount).map((w, idx) => {
-                  const isScheduleClause = idx >= 18;
-                  return (
-                    <React.Fragment key={idx}>
-                      <span
-                        className={
-                          isScheduleClause
-                            ? 'text-teal-700 dark:text-teal-300 font-semibold'
-                            : undefined
-                        }
-                      >
-                        {w}
-                      </span>{' '}
-                    </React.Fragment>
-                  );
-                })}
-                ”
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                El audio se captura de forma continua y se transcribe en segundos con Groq al finalizar la consulta.
-              </p>
-            </div>
-          </div>
-        )}
-
-        {stepIndex === 1 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div className="text-xs font-bold text-slate-900 dark:text-white">
-                  Evolución clínica ordenada al instante
-                </div>
-                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                  Transcripción privada
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-rose-600 text-white shrink-0">
+                  <Square className="w-3 h-3 fill-current" />
+                  <span>Finalizar y transcribir</span>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                  <div className="font-semibold text-slate-500 dark:text-slate-400 text-[11px]">
-                    Pieza y diagnóstico
-                  </div>
-                  <div className="text-slate-900 dark:text-white font-semibold mt-1">
-                    Pieza 36 · Pulpitis irreversible sintomática
-                  </div>
+              {/* Fixed-Height Transcript Box (Never Expands Container!) */}
+              <div className="h-[138px] p-3.5 rounded-2xl bg-[#F6FAFA] dark:bg-slate-950/70 border border-teal-200/80 dark:border-teal-800/70 flex flex-col justify-between overflow-hidden shrink-0">
+                <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                  Voz reconocida (contexto odontológico)
                 </div>
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
-                  <div className="font-semibold text-slate-500 dark:text-slate-400 text-[11px]">
-                    Procedimiento realizado
-                  </div>
-                  <div className="text-slate-900 dark:text-white mt-1">
-                    Conductometría 3 conductos, NaOCl 2,5%, Ca(OH)₂ y provisorio.
-                  </div>
+                <p className="text-xs sm:text-[12.5px] leading-relaxed text-slate-800 dark:text-slate-100 h-[76px] overflow-hidden">
+                  “{HERO_DICTATION_WORDS.slice(0, visibleWordCount).join(' ')}”
+                </p>
+                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                  Pieza 36 y fecha de control detectadas automáticamente
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 text-xs">
-                <div className="font-semibold text-slate-500 dark:text-slate-400 text-[11px]">
-                  Indicaciones post-consulta
-                </div>
-                <div className="text-slate-700 dark:text-slate-200 mt-1">
-                  Ibuprofeno 600 mg cada 8 horas si presenta molestia. Evitar masticar del lado izquierdo hasta la obturación definitiva.
-                </div>
+              <div className="h-[36px] flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                <span>Glosario dental uruguayo activo</span>
+                <span className="font-semibold text-teal-700 dark:text-teal-300">
+                  Audio solo en memoria de sesión
+                </span>
               </div>
             </div>
 
-            <div className="lg:col-span-5 rounded-2xl bg-teal-50/80 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800/70 p-5 flex flex-col justify-between gap-4">
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 text-xs font-bold text-teal-800 dark:text-teal-200">
-                  <Sparkles className="w-4 h-4 text-teal-600" />
-                  <span>Próximo turno detectado en tu dictado</span>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-800 space-y-2 text-xs tabular-nums">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Paciente</span>
-                    <span className="font-bold text-slate-900 dark:text-white">Lucía Méndez</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Día y hora</span>
-                    <span className="font-bold font-mono text-teal-700 dark:text-teal-300">
-                      Jueves 26 · 10:30 h
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Motivo</span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200">
-                      Control de endodoncia pza. 36
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Profesional</span>
-                    <span className="font-medium text-slate-800 dark:text-slate-200">Dra. Sofía Méndez</span>
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => handleSelectStep(2)}
-                className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                  pointerOnAddButton
-                    ? 'bg-teal-700 text-white ring-4 ring-teal-500/30 scale-[1.02]'
-                    : 'bg-teal-600 hover:bg-teal-700 text-white'
-                }`}
-              >
-                <CalendarPlus className="w-4 h-4" />
-                <span>Confirmar turno en Agenda</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {stepIndex === 2 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-8 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 sm:p-5 space-y-3 shadow-xs">
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white">
-                    Agenda semanal · Noviembre 2026
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Horarios de sillón · 09:00 a 12:30
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                  Jueves 26 confirmado
+            {/* STAGE 2: Skeleton Morph -> Real Clinical Record Form (Checkboxes + FDI + Next Visit) */}
+            <div className={getStagePanelClass(2)}>
+              <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                  <Sparkles className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span className="truncate">
+                    {isSkeletonMorphing
+                      ? 'Llenando historia clínica...'
+                      : 'Historia clínica completada'}
+                  </span>
+                </span>
+                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 shrink-0">
+                  Pieza 36 · FDI
                 </span>
               </div>
 
-              <div className="grid grid-cols-4 gap-2 text-[11px] text-center font-semibold text-slate-500 dark:text-slate-400 pb-1">
-                <div>Hora</div>
-                <div>Miércoles 25</div>
-                <div className="text-teal-700 dark:text-teal-300">Jueves 26</div>
-                <div>Viernes 27</div>
-              </div>
-
-              <div className="space-y-2 text-[11px] tabular-nums">
-                <div className="grid grid-cols-4 gap-2 items-center">
-                  <div className="font-mono font-semibold text-slate-500 text-center">09:30</div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 truncate text-slate-700 dark:text-slate-200">
-                    P. Sosa · Resina
+              {/* Fixed Height Inner Region: Either Shimmer or Real Structured Clinical Note */}
+              <div className="flex-1 min-h-0 flex flex-col justify-between py-2">
+                {isSkeletonMorphing ? (
+                  <div className="space-y-2.5 my-auto animate-pulse">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="h-14 rounded-xl bg-teal-50 dark:bg-teal-950/40" />
+                      <div className="h-14 rounded-xl bg-slate-100 dark:bg-slate-800/80" />
+                    </div>
+                    <div className="h-16 rounded-xl bg-slate-100 dark:bg-slate-800/80" />
+                    <div className="h-12 rounded-xl bg-slate-100 dark:bg-slate-800/80" />
                   </div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 truncate text-slate-700 dark:text-slate-200">
-                    C. Vega · Limpieza
-                  </div>
-                  <div className="p-2 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 text-slate-400 text-center">
-                    Disponible
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 items-center">
-                  <div className="font-mono font-bold text-teal-700 dark:text-teal-300 text-center">
-                    10:30
-                  </div>
-                  <div className="p-2 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 text-slate-400 text-center">
-                    Disponible
-                  </div>
-                  <div
-                    className={`p-2 rounded-lg border font-semibold transition-all duration-300 ${
-                      appointmentInserted
-                        ? 'bg-teal-600 text-white border-teal-700 shadow-sm'
-                        : 'bg-teal-50 text-teal-800 border-teal-300'
-                    }`}
-                  >
-                    <div className="truncate">Lucía Méndez</div>
-                    <div className="text-[10px] opacity-90 truncate">Control endodoncia 36</div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 truncate text-slate-700 dark:text-slate-200">
-                    M. Pérez · Implante
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 items-center">
-                  <div className="font-mono font-semibold text-slate-500 text-center">11:30</div>
-                  <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 truncate text-slate-700 dark:text-slate-200">
-                    A. Rodríguez · Control
-                  </div>
-                  <div className="p-2 rounded-lg bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-800/60 truncate text-amber-800 dark:text-amber-200">
-                    F. Acosta · Corona
-                  </div>
-                  <div className="p-2 rounded-lg border border-dashed border-slate-200 dark:border-slate-800 text-slate-400 text-center">
-                    Disponible
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 space-y-3 shadow-xs">
-              <div className="flex items-center gap-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Turno agendado sin tipear de nuevo</span>
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Queda vinculado al historial del paciente y sincronizado con Google Calendar o Apple Calendar para avisarle por WhatsApp.
-              </p>
-              <div className="p-3 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/60 text-[11px] text-emerald-900 dark:text-emerald-200">
-                “Hola Lucía, te recordamos tu control de endodoncia el jueves 26 a las 10:30 h en Consultorio Centro.”
-              </div>
-            </div>
-          </div>
-        )}
-
-        {stepIndex === 3 && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
-                <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
-                    Lucía Méndez · Ficha clínica
-                  </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Odontograma FDI al día · Próximo turno Jue 26 · 10:30 h
-                  </div>
-                </div>
-                <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">
-                  Evolución guardada
-                </span>
-              </div>
-
-              <div className="grid grid-cols-6 gap-2 text-center tabular-nums">
-                {['34', '35', '36', '37', '46', '47'].map((fdi) => {
-                  const isTarget = fdi === '36';
-                  return (
-                    <div
-                      key={fdi}
-                      className={`p-2.5 rounded-xl border ${
-                        isTarget
-                          ? 'bg-teal-600 text-white border-teal-700 shadow-xs'
-                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200'
-                      }`}
-                    >
-                      <ToothSilhouette fdi={fdi} active={isTarget} />
-                      <div className="font-mono text-xs font-bold mt-1">{fdi}</div>
-                      <div className="text-[10px] opacity-90">
-                        {isTarget ? 'Endodoncia' : 'Sana'}
+                ) : (
+                  <>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="p-2.5 rounded-xl bg-[#F8F9F5] dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Diagnóstico
+                        </div>
+                        <div className="font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                          Pulpitis irreversible (36)
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-[#F8F9F5] dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                          Procedimiento
+                        </div>
+                        <div className="font-semibold text-slate-900 dark:text-white truncate mt-0.5">
+                          Conductometría + Ca(OH)₂
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
+
+                    {/* Animated Auto-Checked Clinical Options (faithful to "opciones que se tildan") */}
+                    <div className="space-y-1.5 py-1">
+                      {CLINICAL_CHECKLIST_ITEMS.map((item) => {
+                        const checked = effectiveTick >= item.triggerTick;
+                        return (
+                          <div
+                            key={item.label}
+                            className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200"
+                          >
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center border transition-all duration-200 shrink-0 ${
+                                checked
+                                  ? 'bg-teal-600 border-teal-600 text-white scale-100'
+                                  : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-transparent scale-95'
+                              }`}
+                            >
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
               </div>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 text-xs space-y-1">
-                <div className="font-semibold text-slate-900 dark:text-white">
-                  Última evolución · Hoy · Dictada por voz
-                </div>
-                <p className="text-slate-600 dark:text-slate-300">
-                  Pieza 36: conductometría de 3 conductos, irrigación con hipoclorito al 2,5%, medicación intraconducto Ca(OH)₂. Control agendado Jue 26 10:30 h.
-                </p>
+              {/* Action Bar with Pointer Hover/Click into Agenda */}
+              <div className="relative h-[44px] flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 shrink-0">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  Sugerencia: Jue 26 · 10:30
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setTick(148)}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold text-white transition-transform duration-150 cursor-pointer shrink-0 ${
+                    isCursorClickingAgenda ? 'bg-teal-700 scale-95' : 'bg-teal-600 hover:bg-teal-700'
+                  }`}
+                >
+                  Confirmar en Agenda
+                </button>
               </div>
             </div>
 
-            <div className="lg:col-span-5 space-y-3">
-              <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2.5 shadow-xs">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white">
-                  <Share2 className="w-4 h-4 text-teal-600" />
-                  <span>¿Derivás el caso a un colega?</span>
-                </div>
-                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                  Mandás un enlace seguro por WhatsApp al endodoncista, cirujano o protesista. El especialista ve la ficha clínica, el odontograma y radiografías,{' '}
-                  <strong className="font-semibold">sin ver tus honorarios ni la caja.</strong>
-                </p>
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-1">
-                  <Lock className="w-3.5 h-3.5 text-teal-600" />
-                  <span>Presupuestos y saldos ocultos para colegas externos</span>
-                </div>
+            {/* STAGE 3: Real OdontoHelper Agenda Slot + WhatsApp Ready */}
+            <div className={getStagePanelClass(3)}>
+              <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                <span className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5 truncate">
+                  <Calendar className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                  <span>Agenda · Jueves 26 de noviembre</span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Guardado</span>
+                </span>
+              </div>
+
+              <div className="flex-1 flex flex-col justify-center gap-2 text-xs tabular-nums">
+                {[
+                  {
+                    time: '09:45',
+                    patient: 'Carolina Vega',
+                    task: 'Resina estética pieza 14',
+                    highlight: false,
+                  },
+                  {
+                    time: '10:30',
+                    patient: 'Lucía Méndez',
+                    task: 'Control de endodoncia pieza 36',
+                    highlight: true,
+                  },
+                  {
+                    time: '11:30',
+                    patient: 'Federico Acosta',
+                    task: 'Corona sobre implante 26',
+                    highlight: false,
+                  },
+                ].map((slot) => (
+                  <div
+                    key={slot.time}
+                    className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border transition-all duration-300 ${
+                      slot.highlight
+                        ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                        : 'border-slate-200/80 dark:border-slate-800 bg-[#F8F9F5] dark:bg-slate-950/40 text-slate-800 dark:text-slate-100'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono font-bold shrink-0">{slot.time}</span>
+                      <div className="min-w-0">
+                        <div className="font-semibold truncate">{slot.patient}</div>
+                        <div
+                          className={`text-[10.5px] truncate ${
+                            slot.highlight ? 'text-teal-50' : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {slot.task}
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10px] font-semibold shrink-0 ${
+                        slot.highlight ? 'text-white' : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {slot.highlight ? 'Agendado' : 'En agenda'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="h-[44px] px-3 rounded-xl bg-emerald-50/85 dark:bg-emerald-950/35 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2 text-[11px] text-emerald-900 dark:text-emerald-200 shrink-0">
+                <span className="truncate">Aviso por WhatsApp listo para enviar a Lucía</span>
+                <span className="font-mono font-semibold shrink-0">Jue 10:30</span>
               </div>
             </div>
           </div>
-        )}
+        </div>
+
+        {/* Fixed 4-Step Timeline Selector Footer */}
+        <div className="h-[54px] px-3 bg-[#F6FAFA] dark:bg-slate-950 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-4 gap-1.5 items-center">
+          {HERO_STAGE_META.map((item) => {
+            const active = stage === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTick(item.startTick)}
+                className={`px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-800 hover:border-teal-400'
+                }`}
+              >
+                <div className="text-[11px] font-bold truncate leading-tight">{item.label}</div>
+                <div
+                  className={`text-[9.5px] font-mono tabular-nums leading-tight ${
+                    active ? 'text-teal-100' : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {item.timeRange}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

@@ -133,9 +133,8 @@ export class TranscriptionPipeline {
         throw new Error('No se encontraron datos de audio para esta sesión.');
       }
 
-      const settings = await this.settingsRepo.get(workspaceId);
-      const transcriptionMode: TranscriptionMode =
-        runOptions.modeOverride || settings.transcriptionMode || 'dental';
+      await this.settingsRepo.get(workspaceId);
+      const transcriptionMode: TranscriptionMode = 'dental';
 
       const groqConfig = readGroqConfig({ force: true });
       if (groqConfig.enabled && (!hasGroqServerStatus() || !isGroqServerAvailable())) {
@@ -193,10 +192,10 @@ export class TranscriptionPipeline {
         activeBackend: 'groq',
       });
 
-      const glossaryEntries =
-        transcriptionMode === 'dental'
-          ? mergeGlossaryEntries(DEFAULT_DENTAL_GLOSSARY, await this.glossaryRepo.getAll(workspaceId))
-          : [];
+      const glossaryEntries = mergeGlossaryEntries(
+        DEFAULT_DENTAL_GLOSSARY,
+        await this.glossaryRepo.getAll(workspaceId)
+      );
       const prompt = buildSegmentPrompt(transcriptionMode);
 
       const cloud = await transcribeInCloud({
@@ -232,8 +231,7 @@ export class TranscriptionPipeline {
         if (!rawText) continue;
         if (isHallucination(rawText) || isConsecutiveDuplicate(rawText, previousText)) continue;
 
-        const processedText =
-          transcriptionMode === 'dental' ? applyGlossary(rawText, glossaryEntries) : rawText;
+        const processedText = applyGlossary(rawText, glossaryEntries);
 
         const segment: TranscriptSegment = {
           id: `seg_${sessionId}_${now}_${i}`,

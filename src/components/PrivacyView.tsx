@@ -40,10 +40,10 @@ export const PrivacyView: React.FC = () => {
               <HardDrive className="w-5 h-5" />
             </div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              1. Audio temporal en sesión (sin guardado en local)
+              1. Audio temporal en sesión (sin guardado en la nube)
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Los audios no quedan grabados en local ni archivados en servidores: solo se mantienen temporalmente en memoria mientras dura la sesión para transcribirlos con Groq o descargarlos en .wav antes de cerrar.
+              Ese audio se envía solo para transcribirlo a texto en la nube y, apenas termina la transcripción, se borra automáticamente de la memoria. Si cerrás o recargás la pestaña antes, también desaparece (antes de cerrar la sesión podés descargarlo en .wav si quisieras conservarlo por tu cuenta).
             </p>
           </div>
 
@@ -122,7 +122,7 @@ export const PrivacyView: React.FC = () => {
               <span>3. Planes, período de prueba y cupos de dictado</span>
             </h3>
             <p>
-              Las cuentas nuevas disponen de un período de prueba gratuita (7 días o mes promocional para consultorios fundadores) antes de seleccionar un plan pago (Profesional con 50 h/mes o Extra con 75 h/mes). Una vez vencido el período vigente, el consultorio conserva acceso de solo lectura para consultar y exportar su información histórica hasta regularizar o renovar su suscripción.
+              Las cuentas nuevas disponen de un período de prueba gratuita (7 días o mes promocional para consultorios fundadores) antes de seleccionar un plan pago (Plan Base con 50 h/mes o Plan Pro con 75 h/mes). Una vez vencido el período vigente, el consultorio conserva acceso de solo lectura para consultar y exportar su información histórica hasta regularizar o renovar su suscripción.
             </p>
           </div>
 

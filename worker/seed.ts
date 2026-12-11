@@ -300,8 +300,8 @@ export async function provisionWorkspaceDefaults(
            workspace_id, theme, transcription_mode, currency_display, show_currency_code,
            noise_suppression, selected_audio_device_id, require_consent, auto_transcribe,
            sample_rate, active_professional_id, onboarding_completed, calendar_feed_token,
-           audio_cloud_tier, audio_cloud_auto_sync, usd_exchange_rate, catalog_seeded, updated_at
-         ) VALUES (?, 'system', 'dental', 'UYU', 0, 1, NULL, 1, 1, 16000, ?, 1, ?, 'free', 0, 42, 1, ?)`
+           usd_exchange_rate, catalog_seeded, updated_at
+         ) VALUES (?, 'system', 'dental', 'UYU', 0, 1, NULL, 1, 1, 16000, ?, 1, ?, 42, 1, ?)`
       )
       .bind(input.workspaceId, input.ownerProfessionalId, feedToken, now),
 
@@ -326,7 +326,7 @@ export async function provisionWorkspaceDefaults(
         foundingSlot,
         dailyRecordingLimitSec,
         input.isDemoWorkspace
-          ? 'Plan Profesional activo · Cuenta demo Dr. Test'
+          ? 'Plan Base activo · Cuenta demo Dr. Test'
           : isFoundingPromo
           ? `Mes gratis promocional (#${foundingSlot}/5) · Tope 1 h/día de grabación`
           : input.intendedPlan
@@ -412,7 +412,7 @@ const initializedDbs = new WeakMap<object, Promise<void>>();
  * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
  * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
  */
-const SCHEMA_VERSION = '2026-12-08.1';
+const SCHEMA_VERSION = '2026-12-11.1';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const existing = initializedDbs.get(db as unknown as object);

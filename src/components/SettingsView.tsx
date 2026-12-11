@@ -6,15 +6,12 @@ import {
   Trash2,
   Plus,
   Check,
-  Laptop,
   RotateCw,
   Radio,
   Download,
   Upload,
   Coins,
-  Cloud,
   Landmark,
-  Lock,
   Clock,
   FileArchive,
   ShieldCheck,
@@ -25,7 +22,6 @@ import {
   getCycleDisplayLabel,
   getTierDisplayLabel,
 } from '../core/clinic/subscriptionPlans';
-import { resolveCloudAudioCapability } from '../core/audio/cloudAudioSync';
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
@@ -34,10 +30,6 @@ import {
   formatMoney,
   getCurrencyMeta,
 } from '../core/clinic/clinicHelpers';
-import {
-  getOrCreateLocalDeviceInfo,
-  setCustomLocalDeviceLabel,
-} from '../core/runtime/deviceIdentity';
 import { CurrencyCode } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { GroqSettingsCard } from './groq/GroqSettingsCard';
@@ -92,8 +84,6 @@ export const SettingsView: React.FC = () => {
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [testVuLevel, setTestVuLevel] = useState(0);
-  const [deviceInfo, setDeviceInfo] = useState(() => getOrCreateLocalDeviceInfo());
-  const [deviceLabelInput, setDeviceLabelInput] = useState(() => getOrCreateLocalDeviceInfo().deviceLabel);
 
   const testStreamRef = useRef<MediaStream | null>(null);
   const testContextRef = useRef<AudioContext | null>(null);
@@ -272,22 +262,6 @@ export const SettingsView: React.FC = () => {
   const transcribedLocalAudioCount = sessions.filter(
     (s) => s.status === 'completed' && localAudioAvailability[s.id]
   ).length;
-  const cloudAudioCap = resolveCloudAudioCapability(settings);
-
-  const handleSaveDeviceLabel = (e: React.FormEvent) => {
-    e.preventDefault();
-    const updated = setCustomLocalDeviceLabel(deviceLabelInput);
-    setDeviceInfo(updated);
-    setDeviceLabelInput(updated.deviceLabel);
-    showToast(`Nombre del dispositivo guardado: ${updated.deviceLabel}`, 'success');
-  };
-
-  const handleResetDeviceLabel = () => {
-    const updated = setCustomLocalDeviceLabel('');
-    setDeviceInfo(updated);
-    setDeviceLabelInput(updated.deviceLabel);
-    showToast('Nombre del dispositivo restablecido al detectado automáticamente', 'info');
-  };
 
   return (
     <div className={`${pageContainerNarrowClass} py-8 space-y-8`}>
@@ -611,57 +585,6 @@ export const SettingsView: React.FC = () => {
             </div>
           );
         })()}
-      </section>
-
-      {/* Section 1: Vocabulary Context for Groq Dictation */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
-        <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            Contexto del vocabulario (Dictado con Groq)
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Elegí si querés priorizar terminología odontológica o español general sin sesgo médico (reuniones, charlas, notas libres).
-          </p>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {[
-            {
-              id: 'dental' as const,
-              title: 'Odontología (Clínico)',
-              desc: 'Aplica vocabulario dental, piezas FDI y corrección automática del glosario.',
-            },
-            {
-              id: 'general' as const,
-              title: 'General / Conversación libre',
-              desc: 'Español rioplatense neutro sin glosario dental para evitar palabras forzadas.',
-            },
-          ].map((modeOption) => {
-            const activeMode = settings?.transcriptionMode || 'dental';
-            const isSelected = activeMode === modeOption.id;
-            return (
-              <button
-                key={modeOption.id}
-                type="button"
-                onClick={() => updateSettings({ transcriptionMode: modeOption.id })}
-                className={`p-3.5 rounded-2xl border text-left transition-all min-h-[44px] ${
-                  isSelected
-                    ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 ring-1 ring-teal-600'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    {modeOption.title}
-                  </span>
-                  {isSelected && <Check className="w-4 h-4 text-teal-600 shrink-0" />}
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {modeOption.desc}
-                </p>
-              </button>
-            );
-          })}
-        </div>
       </section>
 
       {/* Transcripción en la nube (Groq) */}
@@ -1074,95 +997,6 @@ export const SettingsView: React.FC = () => {
           >
             Vaciar audios en memoria
           </Button>
-        </div>
-      </section>
-
-      {/* Section 5b: Device Identity & Optional Cloud Audio Archive */}
-      <section className={`${cardClass} p-4 sm:p-6 space-y-5`}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
-              <Cloud className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Identificación de terminal y Respaldo de audios (Plan Extra)
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tus transcripciones, radiografías y fichas clínicas se sincronizan en la nube; el archivo persistente de audio permanece desactivado por defecto.
-              </p>
-            </div>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 self-start sm:self-auto shrink-0">
-            <Lock className="w-3.5 h-3.5 text-amber-600" />
-            <span>
-              {cloudAudioCap.tier === 'premium_audio'
-                ? 'Plan Extra · Archivo pendiente'
-                : 'Plan Profesional · Sin archivo de audio'}
-            </span>
-          </span>
-        </div>
-
-        {/* Device Name Form */}
-        <form
-          onSubmit={handleSaveDeviceLabel}
-          className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
-                <Laptop className="w-3.5 h-3.5 text-teal-600" />
-                <span>Nombre identificador de este equipo</span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                Se registra en la metadata de tus sesiones para identificar desde qué consultorio o equipo se grabó la consulta.
-              </p>
-            </div>
-            <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
-              ID: {deviceInfo.deviceId}
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={deviceLabelInput}
-              onChange={(e) => setDeviceLabelInput(e.target.value)}
-              placeholder={deviceInfo.defaultLabel}
-              className={`${inputClass} bg-white dark:bg-slate-900 flex-1`}
-            />
-            <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 shrink-0">
-              <Button type="submit" variant="primary" size="sm">
-                Guardar nombre
-              </Button>
-              {deviceInfo.hasCustomLabel && (
-                <Button type="button" variant="ghost" size="sm" onClick={handleResetDeviceLabel}>
-                  Restablecer
-                </Button>
-              )}
-            </div>
-          </div>
-        </form>
-
-        {/* Locked Premium Cloud Audio Tier Info */}
-        <div className="p-4 rounded-2xl bg-amber-50/60 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-amber-950 dark:text-amber-100 flex items-center gap-1.5">
-              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-              <span>Archivo persistente de audios en la nube inactivo en el plan actual</span>
-            </div>
-            <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 leading-relaxed">
-              {cloudAudioCap.blockedReason} El dictado ya transcribe al instante sin archivar el audio. Mientras tanto, podés descargar cualquier grabación en <span className="font-mono font-semibold">.wav</span> desde el detalle de la consulta antes de cerrar la sesión.
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0 opacity-60 cursor-not-allowed" title="Disponible cuando se habilite el respaldo de audio">
-            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-400 whitespace-nowrap">
-              Auto-sync nube
-            </span>
-            <div className="w-11 h-6 flex items-center rounded-full p-1 bg-slate-300 dark:bg-slate-700">
-              <div className="bg-white w-4 h-4 rounded-full shadow-md" />
-            </div>
-          </div>
         </div>
       </section>
 

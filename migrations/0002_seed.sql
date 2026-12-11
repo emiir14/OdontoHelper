@@ -13,10 +13,10 @@ INSERT OR IGNORE INTO clinic_professionals (
 INSERT OR IGNORE INTO settings (
   workspace_id, theme, transcription_mode, currency_display, show_currency_code, noise_suppression,
   selected_audio_device_id, require_consent, auto_transcribe, sample_rate, active_professional_id,
-  onboarding_completed, calendar_feed_token, audio_cloud_tier, audio_cloud_auto_sync, updated_at
+  onboarding_completed, calendar_feed_token, updated_at
 ) VALUES (
   'ws_demo_odonto', 'system', 'dental', 'UYU', 0, 1, NULL, 1, 1, 16000, 'prof_drtest_owner', 1,
-  'ohfeed_demo_odontohelper_uy_2026', 'free', 0, 1765000000000
+  'ohfeed_demo_odontohelper_uy_2026', 1765000000000
 );
 
 INSERT OR IGNORE INTO workspace_subscriptions (
@@ -24,7 +24,7 @@ INSERT OR IGNORE INTO workspace_subscriptions (
   current_period_start, current_period_end, is_indefinite, last_payment_method, notes, created_at, updated_at
 ) VALUES (
   'ws_demo_odonto', 'base', 'annual', 'active', 1765000000000, 1765604800000,
-  1765000000000, NULL, 1, 'bank_transfer', 'Plan Profesional activo · Cuenta demo Dr. Test', 1765000000000, 1765000000000
+  1765000000000, NULL, 1, 'bank_transfer', 'Plan Base activo · Cuenta demo Dr. Test', 1765000000000, 1765000000000
 );
 
 INSERT OR IGNORE INTO patients (

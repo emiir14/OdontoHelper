@@ -159,23 +159,19 @@ export const TransferPaymentModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {SUBSCRIPTION_PLANS.map((plan) => {
                   const pCalc = calculatePlanPricing(plan.id, selectedCycle);
-                  const isUnavailable = !plan.available;
-                  const isSelected = selectedTier === plan.id && !isUnavailable;
+                  const isSelected = selectedTier === plan.id;
                   return (
                     <button
                       key={plan.id}
                       type="button"
-                      disabled={isUnavailable}
-                      onClick={() => !isUnavailable && setSelectedTier(plan.id)}
-                      className={`p-3.5 rounded-2xl border text-left transition-all ${
-                        isUnavailable
-                          ? 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 opacity-65 cursor-not-allowed'
-                          : isSelected
-                          ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/35 ring-1 ring-teal-600 cursor-pointer'
-                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 cursor-pointer'
+                      onClick={() => setSelectedTier(plan.id)}
+                      className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/35 ring-1 ring-teal-600'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
@@ -193,9 +189,7 @@ export const TransferPaymentModal: React.FC = () => {
                         </span>
                       </div>
                       <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                        {isUnavailable
-                          ? 'No disponible por el momento'
-                          : plan.id === 'extra'
+                        {plan.id === 'pro'
                           ? `${plan.monthlyRecordingHours} h/mes de dictado · +25 h extra y soporte prioritario`
                           : `${plan.monthlyRecordingHours} h/mes de dictado · Consultorio completo`}
                       </p>

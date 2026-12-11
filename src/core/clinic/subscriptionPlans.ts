@@ -16,12 +16,10 @@ export const FOUNDING_PROMO_DAILY_RECORDING_SEC = 3600;
  * Cambiar acá si se quiere una prueba sin tope diario.
  */
 export const TRIAL_DAILY_RECORDING_SEC = 3600;
-export const PRO_PLAN_MONTHLY_RECORDING_HOURS = 50;
-export const EXTRA_PLAN_MONTHLY_RECORDING_HOURS = 75;
-export const MEGA_PLAN_MONTHLY_RECORDING_HOURS = 200;
+export const BASE_PLAN_MONTHLY_RECORDING_HOURS = 50;
+export const PRO_PLAN_MONTHLY_RECORDING_HOURS = 75;
+export const BASE_PLAN_MONTHLY_RECORDING_SEC = BASE_PLAN_MONTHLY_RECORDING_HOURS * 3600;
 export const PRO_PLAN_MONTHLY_RECORDING_SEC = PRO_PLAN_MONTHLY_RECORDING_HOURS * 3600;
-export const EXTRA_PLAN_MONTHLY_RECORDING_SEC = EXTRA_PLAN_MONTHLY_RECORDING_HOURS * 3600;
-export const MEGA_PLAN_MONTHLY_RECORDING_SEC = MEGA_PLAN_MONTHLY_RECORDING_HOURS * 3600;
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Aviso de vencimiento para planes mes a mes: una semana antes. */
 export const MONTHLY_PLAN_WARNING_DAYS = 7;
@@ -65,11 +63,9 @@ export function formatRemainingDuration(days: number): string {
 export function getMonthlyRecordingLimitSecForPlan(tier: SubscriptionPlanTier): number | null {
   switch (tier) {
     case 'base':
+      return BASE_PLAN_MONTHLY_RECORDING_SEC;
+    case 'pro':
       return PRO_PLAN_MONTHLY_RECORDING_SEC;
-    case 'extra':
-      return EXTRA_PLAN_MONTHLY_RECORDING_SEC;
-    case 'mega':
-      return MEGA_PLAN_MONTHLY_RECORDING_SEC;
     case 'trial':
     default:
       return null;
@@ -121,15 +117,13 @@ export interface SubscriptionPlanDefinition {
   highlighted?: boolean;
   available: boolean;
   availabilityLabel: string;
-  cloudAudioStorage: boolean;
-  cloudAudioProcessing: boolean;
   features: string[];
 }
 
 export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
   {
     id: 'base',
-    name: 'Plan Profesional',
+    name: 'Plan Base',
     tagline: 'Todo tu consultorio organizado con historia clínica, agenda, caja y 50 horas mensuales de dictado por voz.',
     monthlyUsd: 30,
     cycleMonthlyUsd: {
@@ -137,65 +131,36 @@ export const SUBSCRIPTION_PLANS: SubscriptionPlanDefinition[] = [
       quarterly: 25,
       annual: 20,
     },
-    monthlyRecordingHours: PRO_PLAN_MONTHLY_RECORDING_HOURS,
+    monthlyRecordingHours: BASE_PLAN_MONTHLY_RECORDING_HOURS,
     highlighted: true,
     available: true,
     availabilityLabel: '50 horas/mes de grabación · 7 días gratis',
-    cloudAudioStorage: false,
-    cloudAudioProcessing: true,
     features: [
       'Hasta 50 horas por mes de grabación y dictado clínico por voz',
       'Historias clínicas completas, odontograma FDI y periodontograma accesibles desde cualquier dispositivo',
-      'Audio temporal solo durante la consulta para transcribir: no queda guardado en el equipo ni archivado en servidores',
+      'El audio se envía solo para transcribirlo y se borra de la memoria al terminar; nunca se guarda en la nube',
       'Agenda ordenada con avisos por WhatsApp, Google Calendar y Apple Calendar',
       'Presupuestos con arancel propio, caja en pesos o dólares y derivación entre colegas (10% hasta USD 100)',
       'Subí radiografías o fotos clínicas, generá reportes en CSV/PDF y descargá un respaldo completo en un clic (fichas, evoluciones y caja para vos o tu contador)',
     ],
   },
   {
-    id: 'extra',
-    name: 'Plan Extra',
-    tagline: '50% más horas de dictado mensual y acompañamiento prioritario para consultorios con agenda completa: 75 horas al mes.',
-    monthlyUsd: 42,
+    id: 'pro',
+    name: 'Plan Pro',
+    tagline: 'Más horas de dictado mensual (75 horas al mes) y soporte prioritario directo para tu consultorio.',
+    monthlyUsd: 45,
     cycleMonthlyUsd: {
-      monthly: 42,
-      quarterly: 35,
-      annual: 28,
+      monthly: 45,
+      quarterly: 37,
+      annual: 30,
     },
-    monthlyRecordingHours: EXTRA_PLAN_MONTHLY_RECORDING_HOURS,
+    monthlyRecordingHours: PRO_PLAN_MONTHLY_RECORDING_HOURS,
     available: true,
     availabilityLabel: '75 horas/mes de grabación · +50% capacidad',
-    cloudAudioStorage: false,
-    cloudAudioProcessing: true,
     features: [
-      'Hasta 75 horas por mes de grabación y dictado por voz (+25 horas extra frente al Plan Profesional)',
-      'Ideal para doble turno, cirugías o agendas completas que dictan toda la jornada',
-      'Puesta a punto asistida por WhatsApp: te ayudamos a cargar tu arancel de tratamientos y glosario dental',
-      'Soporte prioritario directo el mismo día para dudas operativas de tu consultorio',
-      'Misma velocidad y precisión de dictado en cada consulta, sin audios guardados en el dispositivo',
-      'Todas las herramientas clínicas, agenda, presupuestos, caja y respaldo completo del Plan Profesional',
-    ],
-  },
-  {
-    id: 'mega',
-    name: 'Mega Plan',
-    tagline: 'Capacidad compartida de 200 h/mes para clínicas con varios sillones y odontólogos trabajando en paralelo, en preparación.',
-    monthlyUsd: 78,
-    cycleMonthlyUsd: {
-      monthly: 78,
-      quarterly: 65,
-      annual: 52,
-    },
-    monthlyRecordingHours: MEGA_PLAN_MONTHLY_RECORDING_HOURS,
-    available: false,
-    availabilityLabel: 'No disponible por el momento',
-    cloudAudioStorage: false,
-    cloudAudioProcessing: true,
-    features: [
-      'Hasta 200 horas por mes de grabación compartidas entre sillones y profesionales',
-      'Agenda y liquidación de honorarios segmentada por cada odontólogo del equipo',
-      'Control de actividad por integrante y reportes consolidados de toda la clínica',
-      'Todo lo incluido en el Plan Extra con atención prioritaria para todo el equipo',
+      'Hasta 75 horas por mes de grabación y dictado clínico por voz (+25 horas frente al Plan Base)',
+      'Soporte prioritario directo para tu consultorio',
+      'Todas las herramientas del Plan Base: historias clínicas, odontograma FDI, agenda, presupuestos, caja y respaldo completo en un clic',
     ],
   },
 ];
@@ -255,11 +220,9 @@ export function getTierDisplayLabel(tier: SubscriptionPlanTier): string {
     case 'trial':
       return 'Prueba gratuita (7 días)';
     case 'base':
-      return 'Plan Profesional · 50 h/mes';
-    case 'extra':
-      return 'Plan Extra · 75 h/mes';
-    case 'mega':
-      return 'Mega Plan · 200 h/mes';
+      return 'Plan Base · 50 h/mes';
+    case 'pro':
+      return 'Plan Pro · 75 h/mes';
   }
 }
 
@@ -428,7 +391,7 @@ export function evaluateSubscriptionStatus(
         ? `Atención: ${targetPlanForCopy} vence en ${hoursRemaining} h (${formattedDate})`
         : `Atención: ${targetPlanForCopy} vence mañana (${formattedDate})`;
     description = isFoundingPromo && isTrial
-      ? 'Tenés hasta 1 hora/día de grabación y transcripción. Informá tu transferencia bancaria en USD para continuar con 50 h/mes (Plan Profesional) o 75 h/mes (Plan Extra).'
+      ? 'Tenés hasta 1 hora/día de grabación y transcripción. Informá tu transferencia bancaria en USD para continuar con 50 h/mes (Plan Base) o 75 h/mes (Plan Pro).'
       : 'Realizá e informá tu transferencia bancaria en USD para evitar interrupciones en la agenda y el registro clínico.';
   } else if (alertLevel === 'warning') {
     headline = `Quedan ${remainingLabel} de ${targetPlanForCopy} · vence el ${formattedDate}`;
@@ -533,11 +496,11 @@ export function getRecordingQuotaStatusCopy(
   if (quota?.blockedReason === 'monthly') {
     const limitHours = Math.max(
       1,
-      Math.round((quota.monthlyLimitSec || PRO_PLAN_MONTHLY_RECORDING_SEC) / 3600)
+      Math.round((quota.monthlyLimitSec || BASE_PLAN_MONTHLY_RECORDING_SEC) / 3600)
     );
     const upgradeHint =
       quota.planTier === 'base'
-        ? `Podés ampliar al Plan Extra (${EXTRA_PLAN_MONTHLY_RECORDING_HOURS} h/mes) desde Configuración o esperar al próximo mes.`
+        ? `Podés ampliar al Plan Pro (${PRO_PLAN_MONTHLY_RECORDING_HOURS} h/mes) desde Configuración o esperar al próximo mes.`
         : 'El cupo mensual se renueva el próximo mes.';
     return {
       shortBadge: `Cupo ${limitHours}h/mes agotado`,

@@ -17,8 +17,6 @@ import {
 } from 'lucide-react';
 import clinicOperatoryImg from '../../assets/images/clinic_operatory_hero_1795530859590.jpg';
 import clinicDeskImg from '../../assets/images/clinic_consultation_desk_1795530850935.jpg';
-import testimonial1Img from '../../assets/images/odontologa_portrait_uy_1795530851062.jpg';
-import testimonial2Img from '../../assets/images/odontologo_portrait_uy_1795530851326.jpg';
 import {
   BILLING_CYCLE_OPTIONS,
   SUBSCRIPTION_PLANS,
@@ -31,7 +29,6 @@ import type { PaidSubscriptionPlanTier, SubscriptionBillingCycle } from '../../c
 import {
   AlternatingModuleShowcases,
   HeroMultiDeviceShowcase,
-  VoiceToCalendarWalkthrough,
 } from './SystemWalkthroughs';
 
 interface LandingPageProps {
@@ -48,7 +45,7 @@ interface LandingPageProps {
 
 const ROUTE_SECTION_ID: Partial<Record<PublicMarketingRoute, string>> = {
   funciones: 'funciones',
-  'dictado-por-voz': 'simulacion',
+  'dictado-por-voz': 'hero-demo',
   planes: 'planes',
   'preguntas-frecuentes': 'preguntas',
 };
@@ -76,9 +73,9 @@ const ROUTE_HERO_COPY: Record<
     primaryCta: 'Probar dictado gratis 7 días',
   },
   planes: {
-    heading: 'Planes claros: USD 20/mes por 12 meses, USD 25 por 4 meses o USD 30 mes a mes.',
+    heading: 'Dos planes simples: Plan Base a USD 20/mes y Plan Pro a USD 30/mes.',
     subtitle:
-      'Probá 7 días gratis sin ingresar tarjeta. Elegí entre Plan Profesional (50 h/mes) o Plan Extra (75 h/mes) y aboná en USD por transferencia bancaria en Uruguay.',
+      'Probá 7 días gratis sin ingresar tarjeta. Elegí Plan Base (50 h/mes) o Plan Pro (75 h/mes + soporte prioritario) y aboná en USD por transferencia bancaria en Uruguay.',
     primaryCta: 'Iniciar prueba de 7 días',
   },
   'preguntas-frecuentes': {
@@ -93,7 +90,7 @@ const CLINICAL_CAPABILITIES = [
   {
     icon: Mic,
     title: 'Dictado clínico por voz',
-    desc: 'Hablás al terminar de atender y la evolución queda redactada en segundos. Tus audios no quedan grabados en el dispositivo: solo se guarda la ficha clínica en tu consultorio.',
+    desc: 'Hablás al terminar de atender y la evolución queda redactada en segundos. El audio se envía solo para transcribirlo y se borra de la memoria al terminar; nunca se guarda en la nube.',
   },
   {
     icon: Calendar,
@@ -394,7 +391,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const el = document.getElementById('simulacion');
+                      const el = document.getElementById('funciones');
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-teal-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -405,37 +402,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  Plan Profesional: USD 20/mes (12 meses) · USD 25/mes (4 meses) · USD 30 mes a mes · Sin tarjeta
+                  Plan Base: USD 20/mes (12 meses) · Plan Pro: USD 30/mes (12 meses) · Sin tarjeta
                 </p>
               </div>
 
               {/* Multi-device Preview (Desktop Browser + Mobile Dictation Frame) */}
-              <div className="lg:col-span-6">
+              <div id="hero-demo" className="lg:col-span-6 scroll-mt-20">
                 <HeroMultiDeviceShowcase />
               </div>
             </div>
-          </div>
-        </section>
-
-        {/* Animated GIF-Style System Walkthrough: Recording -> Calendar -> Patient Card */}
-        <section
-          id="simulacion"
-          className="scroll-mt-20 py-14 lg:py-20 bg-[#F4F8F8] dark:bg-slate-900/50 border-b border-slate-200/80 dark:border-slate-800/80"
-        >
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-                Demostración animada del flujo diario
-              </p>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-                Mirá cómo una grabación se convierte en evolución clínica y turno en tu Agenda
-              </h2>
-              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-                Grabás unos segundos apenas se levanta el paciente, el sistema redacta la nota clínica y con un clic el próximo control queda agendado con aviso por WhatsApp.
-              </p>
-            </div>
-
-            <VoiceToCalendarWalkthrough />
           </div>
         </section>
 
@@ -555,31 +530,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 max-w-4xl mx-auto gap-6 items-stretch">
               {SUBSCRIPTION_PLANS.map((plan) => {
                 const calc = calculatePlanPricing(plan.id, selectedCycle);
                 const isFeatured = Boolean(plan.highlighted);
-                const isUnavailable = !plan.available;
                 return (
                   <div
                     key={plan.id}
                     className={`p-6 sm:p-7 rounded-3xl flex flex-col justify-between gap-6 border bg-white dark:bg-slate-900 ${
-                      isUnavailable
-                        ? 'border-slate-200/80 dark:border-slate-800/80 opacity-75'
-                        : isFeatured
+                      isFeatured
                         ? 'border-teal-600 ring-1 ring-teal-600 shadow-md'
-                        : 'border-slate-200/90 dark:border-slate-800'
+                        : 'border-slate-200/90 dark:border-slate-800 shadow-xs'
                     }`}
                   >
                     <div className="space-y-5">
                       <div className="space-y-1.5">
-                        <span
-                          className={`text-xs font-semibold ${
-                            isUnavailable
-                              ? 'text-slate-500 dark:text-slate-400'
-                              : 'text-teal-700 dark:text-teal-300'
-                          }`}
-                        >
+                        <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
                           {plan.availabilityLabel}
                         </span>
                         <h3 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -605,9 +571,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           )}
                         </div>
                         <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {isUnavailable
-                            ? 'Disponible próximamente · Pago en USD'
-                            : calc.months === 1
+                          {calc.months === 1
                             ? 'Facturación mes a mes por transferencia en USD'
                             : `Pago único de USD ${calc.totalUsd} por ${calc.months} meses (ahorrás USD ${calc.savingsUsd})`}
                         </p>
@@ -616,44 +580,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       <ul className="space-y-2.5 text-sm text-slate-700 dark:text-slate-200">
                         {plan.features.map((feat) => (
                           <li key={feat} className="flex items-start gap-2.5">
-                            <Check
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                isUnavailable ? 'text-slate-400' : 'text-teal-600'
-                              }`}
-                            />
+                            <Check className="w-4 h-4 shrink-0 mt-0.5 text-teal-600" />
                             <span>{feat}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
 
-                    {isUnavailable ? (
-                      <button
-                        type="button"
-                        disabled
-                        className="w-full py-3 px-4 rounded-2xl text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 cursor-not-allowed flex items-center justify-center gap-2"
-                      >
-                        <Lock className="w-4 h-4" />
-                        <span>No disponible por el momento</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isAuthenticated && onGoToWorkspace
-                            ? onGoToWorkspace()
-                            : onNavigateAuth('signup', plan.id, selectedCycle)
-                        }
-                        className={`w-full py-3 px-4 rounded-2xl text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
-                          isFeatured
-                            ? 'bg-teal-600 hover:bg-teal-700 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-900 dark:text-white'
-                        }`}
-                      >
-                        <span>{isAuthenticated ? 'Ver plan en mi consultorio' : 'Probar 7 días gratis'}</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isAuthenticated && onGoToWorkspace
+                          ? onGoToWorkspace()
+                          : onNavigateAuth('signup', plan.id, selectedCycle)
+                      }
+                      className={`w-full py-3 px-4 rounded-2xl text-sm font-semibold transition-colors cursor-pointer flex items-center justify-center gap-2 ${
+                        isFeatured
+                          ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                          : 'bg-slate-900 hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700 text-white'
+                      }`}
+                    >
+                      <span>{isAuthenticated ? 'Ver plan en mi consultorio' : 'Probar 7 días gratis'}</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
                   </div>
                 );
               })}
@@ -679,24 +628,20 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <span>Solo en USD · Sin débito automático</span>
               </div>
             </div>
-
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed max-w-4xl">
-              Diferencia entre planes: el Plan Profesional incluye 50 horas de dictado al mes y el Plan Extra amplía tu cupo a 75 horas mensuales junto a puesta a punto prioritaria de tu arancel y atención directa por WhatsApp. Todos los planes cuentan con la misma velocidad y precisión de dictado; tus audios no quedan grabados en local ni archivados en servidores, sino que se procesan temporalmente durante la sesión para redactar y conservar tus historias clínicas, odontogramas y evoluciones sin límite de tiempo.
-            </p>
           </div>
         </section>
 
-        {/* Consultorio Real Visual Gallery + Testimonials Section */}
+        {/* Visual Gallery Section */}
         <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14 lg:py-20 space-y-10">
           <div className="max-w-2xl space-y-2.5">
             <p className="text-xs font-semibold text-teal-700 dark:text-teal-300">
-              Diseñado junto a odontólogos en Uruguay
+              Hecho para odontólogos en Uruguay
             </p>
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white text-balance">
-              Consultorios reales que dejaron atrás el papel y las planillas sueltas
+              Pensado para el ritmo entre el sillón y el escritorio
             </h2>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-              Pensado para el ritmo diario entre el sillón y el escritorio, tanto en consultorios individuales como en clínicas multidisciplinarias de Montevideo e interior.
+              Adaptado a consultorios individuales y clínicas multidisciplinarias de Montevideo e interior, con historia clínica, agenda y caja en un mismo lugar.
             </p>
           </div>
 
@@ -726,64 +671,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="w-full h-full object-cover"
               />
             </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <article className="p-6 sm:p-7 rounded-3xl bg-[#F9FCFC] dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-6">
-              <blockquote className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                “Antes me llevaba dos horas al final del día pasar notas al sistema. Ahora dicto apenas se levanta el paciente, reviso la pieza en el odontograma y dejo el próximo control agendado en menos de dos minutos.”
-              </blockquote>
-              <div className="flex items-center gap-3.5 pt-4 border-t border-slate-200/70 dark:border-slate-800">
-                <div className="w-12 h-12 rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
-                  <img
-                    src={testimonial1Img}
-                    alt="Dra. Lucía Rodríguez, odontóloga en Pocitos, Montevideo"
-                    width={320}
-                    height={320}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
-                    Dra. Lucía Rodríguez
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Odontología General · Pocitos, Montevideo
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <article className="p-6 sm:p-7 rounded-3xl bg-[#F9FCFC] dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between gap-6">
-              <blockquote className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                “Lo que más valoramos al trabajar con derivaciones de endodoncia es enviar el enlace por WhatsApp y que el colega vea la historia y el odontograma al instante, sin mezclar nuestros presupuestos ni la caja.”
-              </blockquote>
-              <div className="flex items-center gap-3.5 pt-4 border-t border-slate-200/70 dark:border-slate-800">
-                <div className="w-12 h-12 rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800 shrink-0">
-                  <img
-                    src={testimonial2Img}
-                    alt="Dr. Martín Díaz, endodoncista en Centro, Montevideo"
-                    width={320}
-                    height={320}
-                    loading="lazy"
-                    decoding="async"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
-                    Dr. Martín Díaz
-                  </div>
-                  <div className="text-xs text-slate-500 dark:text-slate-400">
-                    Endodoncia · Centro, Montevideo
-                  </div>
-                </div>
-              </div>
-            </article>
           </div>
         </section>
 
@@ -858,78 +745,196 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         </section>
       </main>
 
-      {/* Clean Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 py-10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <div className="space-y-1">
-            <div className="font-bold text-slate-800 dark:text-slate-200">
-              OdontoHelper Uruguay
+      {/* Structured Quiet Footer */}
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-14 pb-10 space-y-10">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-8 lg:gap-10">
+            {/* Brand & Position */}
+            <div className="sm:col-span-2 lg:col-span-5 space-y-4">
+              <a
+                href="/"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('landing');
+                }}
+                className="inline-flex items-center gap-2.5 text-left cursor-pointer"
+              >
+                <div className="w-8 h-8 rounded-xl bg-teal-600 flex items-center justify-center text-white shrink-0">
+                  <svg className="w-4.5 h-4.5" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                    <path
+                      d="M16 4.5C11.2 4.5 8 7.5 8 12.2C8 16.5 9.8 19.8 10.9 24.4C11.5 26.8 12.7 27.8 13.9 27.8C15 27.8 15.5 25.4 16 23.8C16.5 25.4 17 27.8 18.1 27.8C19.3 27.8 20.5 26.8 21.1 24.4C22.2 19.8 24 16.5 24 12.2C24 7.5 20.8 4.5 16 4.5Z"
+                      fill="currentColor"
+                      fillOpacity="0.24"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinejoin="round"
+                    />
+                    <path
+                      d="M16 9.8V16.2M12.8 13H19.2"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </div>
+                <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+                  OdontoHelper
+                </span>
+              </a>
+
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed max-w-sm">
+                Historia clínica digital, odontograma FDI, agenda con avisos y dictado por voz pensados para consultorios odontológicos en Uruguay.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                <span>Uruguay</span>
+                <span aria-hidden="true">·</span>
+                <span>Operación en $ UYU o USD</span>
+                <span aria-hidden="true">·</span>
+                <span>7 días gratis sin tarjeta</span>
+              </div>
             </div>
-            <div>Software odontológico, historia clínica digital y dictado por voz</div>
+
+            {/* Product Links */}
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Plataforma
+              </h3>
+              <ul className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+                <li>
+                  <a
+                    href="/dictado-por-voz"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavClick('dictado-por-voz');
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    Cómo funciona
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/funciones"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavClick('funciones');
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    Módulos clínicos
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/planes"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavClick('planes');
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    Planes y precios
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/preguntas-frecuentes"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleNavClick('preguntas-frecuentes');
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    Preguntas frecuentes
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            {/* Account & Legal */}
+            <div className="lg:col-span-2 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Consultorio
+              </h3>
+              <ul className="space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
+                <li>
+                  <a
+                    href={isAuthenticated ? '/inicio' : '/login'}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (isAuthenticated && onGoToWorkspace) {
+                        onGoToWorkspace();
+                      } else {
+                        onNavigateAuth('login');
+                      }
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    {isAuthenticated ? 'Ir al consultorio' : 'Ingresar'}
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href={getAuthHref('signup', 'base', selectedCycle)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handlePrimaryAction();
+                    }}
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    {isAuthenticated ? 'Panel principal' : 'Crear cuenta gratis'}
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="/privacidad"
+                    className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                  >
+                    Privacidad y Términos
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            {/* Payments & Trial Action */}
+            <div className="sm:col-span-2 lg:col-span-3 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                Suscripción por transferencia
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Abono directo en USD sin débito automático vía{' '}
+                {URUGUAY_BANK_TRANSFER_INFO.banks.map((b) => b.name).join(', ')}.
+              </p>
+              <div className="pt-1">
+                <a
+                  href="/planes"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    handleNavClick('planes');
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline whitespace-nowrap"
+                >
+                  <span>Comparar planes en USD</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
           </div>
 
-          <nav aria-label="Enlaces del pie de página" className="flex flex-wrap items-center gap-4">
-            <a
-              href="/dictado-por-voz"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('dictado-por-voz');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            >
-              Cómo funciona
-            </a>
-            <a
-              href="/funciones"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('funciones');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            >
-              Módulos
-            </a>
-            <a
-              href="/planes"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('planes');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            >
-              Planes
-            </a>
-            <a
-              href="/preguntas-frecuentes"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('preguntas-frecuentes');
-              }}
-              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            >
-              Preguntas
-            </a>
-            <a
-              href="/privacidad"
-              className="hover:text-slate-900 dark:hover:text-white cursor-pointer"
-            >
-              Privacidad y Términos
-            </a>
-            <a
-              href={isAuthenticated ? '/inicio' : '/login'}
-              onClick={(e) => {
-                e.preventDefault();
-                if (isAuthenticated && onGoToWorkspace) {
-                  onGoToWorkspace();
-                } else {
-                  onNavigateAuth('login');
-                }
-              }}
-              className="font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-            >
-              {isAuthenticated ? 'Ir al consultorio' : 'Acceso profesionales'}
-            </a>
-          </nav>
+          <div className="pt-6 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <p className="tabular-nums">
+              © {new Date().getFullYear()} OdontoHelper Uruguay · Software odontológico e historia clínica digital
+            </p>
+            <div className="flex items-center gap-4">
+              <a
+                href="/privacidad"
+                className="hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+              >
+                Política de privacidad y Términos de uso
+              </a>
+            </div>
+          </div>
         </div>
       </footer>
     </div>

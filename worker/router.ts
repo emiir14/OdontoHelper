@@ -322,7 +322,7 @@ function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
     const limitHours = Math.round((quota.monthlyLimitSec || 180_000) / 3600);
     const upgradeHint =
       quota.planTier === 'base'
-        ? ' Podés ampliar al Plan Extra (75 h/mes) desde Configuración o esperar al próximo mes.'
+        ? ' Podés ampliar al Plan Pro (75 h/mes) desde Configuración o esperar al próximo mes.'
         : ' El cupo mensual se renueva el próximo mes.';
     return {
       ok: false,
@@ -396,7 +396,7 @@ async function getWorkspaceRecordingQuota(
   const usageMonthRow = usageMonthRes.results[0];
   const rawTier = String(subRow?.plan_tier || 'trial');
   const planTier: SubscriptionPlanTier =
-    rawTier === 'base' || rawTier === 'extra' || rawTier === 'mega' ? rawTier : 'trial';
+    rawTier === 'base' || rawTier === 'pro' ? rawTier : rawTier === 'extra' ? 'pro' : 'trial';
   const isFoundingPromo = Boolean(subRow && Number(subRow.is_founding_promo || 0) !== 0);
   const foundingSlot =
     subRow && subRow.founding_slot !== null && subRow.founding_slot !== undefined
@@ -973,8 +973,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
           theme: 'system',
           currency: 'UYU',
           showCurrencyCode: false,
-          audioCloudTier: 'free',
-          audioCloudAutoSync: false,
           usdExchangeRate: DEFAULT_USD_EXCHANGE_RATE,
           updatedAt: Date.now(),
         },
@@ -1349,8 +1347,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       const current = existing ? mapSettingsRow(existing) : null;
       const now = Date.now();
       const theme = asOptStr(body.theme) || current?.theme || 'system';
-      const transcriptionMode =
-        asOptStr(body.transcriptionMode) || current?.transcriptionMode || 'dental';
+      const transcriptionMode = 'dental';
       const currency = asOptStr(body.currency) || current?.currency || 'UYU';
       const showCurrencyCode =
         typeof body.showCurrencyCode === 'boolean'
@@ -1372,12 +1369,6 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         typeof body.autoTranscribeOnStop === 'boolean'
           ? body.autoTranscribeOnStop
           : (current?.autoTranscribeOnStop ?? true);
-      const audioCloudTier =
-        asOptStr(body.audioCloudTier) || current?.audioCloudTier || 'free';
-      const audioCloudAutoSync =
-        typeof body.audioCloudAutoSync === 'boolean'
-          ? body.audioCloudAutoSync
-          : (current?.audioCloudAutoSync ?? false);
       const calendarFeedToken =
         'calendarFeedToken' in body
           ? asOptStr(body.calendarFeedToken)
@@ -1393,8 +1384,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           `UPDATE settings SET
              theme = ?, transcription_mode = ?, currency_display = ?, show_currency_code = ?,
              noise_suppression = ?, selected_audio_device_id = ?, require_consent = ?,
-             auto_transcribe = ?, audio_cloud_tier = ?, audio_cloud_auto_sync = ?,
-             calendar_feed_token = ?, usd_exchange_rate = ?, updated_at = ?
+             auto_transcribe = ?, calendar_feed_token = ?, usd_exchange_rate = ?, updated_at = ?
            WHERE workspace_id = ?`
         )
         .bind(
@@ -1406,8 +1396,6 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           selectedAudioDeviceId,
           requireConsent ? 1 : 0,
           autoTranscribe ? 1 : 0,
-          audioCloudTier,
-          audioCloudAutoSync ? 1 : 0,
           calendarFeedToken,
           usdExchangeRate,
           now,
@@ -1995,10 +1983,9 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         .prepare(
           `INSERT INTO sessions (
              id, workspace_id, title, reference, patient_id, intake_target, status, transcription_mode,
-             duration_sec, consent_given, clinical_note_json, audio_file_name, recorded_device_id,
-             recorded_device_label, audio_deleted, audio_cloud_status, audio_cloud_key, audio_cloud_bytes,
-             audio_cloud_codec, audio_cloud_duration_sec, error, created_at, updated_at, deleted_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+             duration_sec, consent_given, clinical_note_json, audio_file_name,
+             audio_deleted, error, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
         )
         .bind(
           id,
@@ -2008,19 +1995,12 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           asOptStr(body.patientId),
           asOptStr(body.intakeTarget),
           asOptStr(body.status) || 'recorded',
-          asOptStr(body.transcriptionMode) || 'dental',
+          'dental',
           asOptNum(body.durationSec) ?? 0,
           body.consentGiven ? 1 : 0,
           body.clinicalNote ? JSON.stringify(body.clinicalNote) : null,
           asOptStr(body.audioFileName),
-          asOptStr(body.recordedDeviceId),
-          asOptStr(body.recordedDeviceLabel),
           body.audioDeleted ? 1 : 0,
-          asOptStr(body.audioCloudStatus),
-          asOptStr(body.audioCloudKey),
-          asOptNum(body.audioCloudBytes),
-          asOptStr(body.audioCloudCodec),
-          asOptNum(body.audioCloudDurationSec),
           asOptStr(body.error),
           asOptNum(body.createdAt) || now,
           now
@@ -2149,9 +2129,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           `UPDATE sessions SET
              title = ?, reference = ?, patient_id = ?, intake_target = ?, status = ?,
              duration_sec = ?, consent_given = ?, clinical_note_json = ?, audio_file_name = ?,
-             recorded_device_id = ?, recorded_device_label = ?, audio_deleted = ?,
-             audio_cloud_status = ?, audio_cloud_key = ?, audio_cloud_bytes = ?,
-             audio_cloud_codec = ?, audio_cloud_duration_sec = ?, error = ?, updated_at = ?
+             audio_deleted = ?, error = ?, updated_at = ?
            WHERE id = ? AND workspace_id = ?`
         )
         .bind(
@@ -2164,14 +2142,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           merged.consentGiven ? 1 : 0,
           merged.clinicalNote ? JSON.stringify(merged.clinicalNote) : null,
           asOptStr(merged.audioFileName),
-          asOptStr(merged.recordedDeviceId),
-          asOptStr(merged.recordedDeviceLabel),
           merged.audioDeleted ? 1 : 0,
-          asOptStr(merged.audioCloudStatus),
-          asOptStr(merged.audioCloudKey),
-          asOptNum(merged.audioCloudBytes),
-          asOptStr(merged.audioCloudCodec),
-          asOptNum(merged.audioCloudDurationSec),
           asOptStr(merged.error),
           merged.updatedAt,
           id,
@@ -3149,11 +3120,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const body = await readJsonBody(request);
     if (!body) return errorJson('Datos inválidos.');
     const requestedTier = asOptStr(body.requestedTier);
+    const normalizedTier = requestedTier === 'extra' ? 'pro' : requestedTier;
     const payerName = asOptStr(body.payerName);
     const bankName = asOptStr(body.bankName);
     const transferReference = asOptStr(body.transferReference);
     const amountUsd = asOptNum(body.amountUsd);
-    if (!requestedTier || !payerName || !bankName || !transferReference || amountUsd === null) {
+    if (!normalizedTier || (normalizedTier !== 'base' && normalizedTier !== 'pro')) {
+      return errorJson('El plan elegido no está disponible. Elegí Plan Base o Plan Pro.');
+    }
+    if (!payerName || !bankName || !transferReference || amountUsd === null) {
       return errorJson('Completá todos los campos del comprobante de transferencia.');
     }
     const now = Date.now();
@@ -3170,7 +3145,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           id,
           wsId,
           auth.userId,
-          requestedTier,
+          normalizedTier,
           asOptStr(body.billingCycle) || 'monthly',
           amountUsd,
           payerName,

@@ -17,17 +17,17 @@ export const URUGUAY_LANDING_FAQS: Array<{ question: string; answer: string }> =
   {
     question: '¿Cuánto cuesta el sistema después de los 7 días y cómo se paga en Uruguay?',
     answer:
-      'El Plan Profesional (50 horas de grabación por mes) cuesta USD 20/mes contratando 12 meses (USD 240 total), USD 25/mes contratando 4 meses (USD 100 total) o USD 30 mes a mes. Todos los abonos se pagan exclusivamente en dólares (USD) por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue).',
+      'El Plan Base (50 horas de grabación por mes) cuesta USD 20/mes contratando 12 meses (USD 240 total), USD 25/mes contratando 4 meses (USD 100 total) o USD 30 mes a mes. El Plan Pro (75 horas/mes y soporte prioritario) cuesta USD 30/mes por 12 meses. Todos los abonos se pagan exclusivamente en dólares (USD) por transferencia bancaria en Uruguay (BROU, Santander, Itaú, BBVA, Prex o OCA Blue).',
   },
   {
     question: '¿Cómo funciona la privacidad de mis grabaciones e historias clínicas?',
     answer:
-      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, los audios no quedan grabados en local ni archivados en servidores: se procesan temporalmente en sesión para convertir voz en texto con Groq y guardar únicamente la evolución clínica.',
+      'Tus historias clínicas, odontogramas y agenda se guardan de forma aislada por consultorio en Cloudflare D1. Al dictar, el audio se envía solo para transcribirlo a texto en la nube con Groq y, apenas termina la transcripción, se borra automáticamente de la memoria (no se guardan audios en la nube).',
   },
   {
-    question: '¿Cuál es la diferencia entre el Plan Profesional y el Plan Extra?',
+    question: '¿Cuál es la diferencia entre el Plan Base y el Plan Pro?',
     answer:
-      'La diferencia principal es la cantidad de horas de grabación y dictado permitidas al mes: el Plan Profesional incluye 50 horas mensuales y el Plan Extra amplía el cupo a 75 horas mensuales (+25 h/mes), sumando además puesta a punto prioritaria por WhatsApp de tu arancel de tratamientos y glosario clínico y soporte directo el mismo día.',
+      'El Plan Base (USD 20/mes anual) incluye 50 horas mensuales de grabación y dictado por voz, mientras que el Plan Pro (USD 30/mes anual) amplía el cupo a 75 horas mensuales (+25 h/mes) y suma soporte prioritario directo para tu consultorio.',
   },
   {
     question: '¿Puedo trabajar en Pesos Uruguayos ($ UYU) y en Dólares (USD) con mis pacientes?',
@@ -86,9 +86,9 @@ export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {
     ogType: 'website',
   },
   planes: {
-    title: 'Planes OdontoHelper Uruguay · Desde USD 20/mes',
+    title: 'Planes OdontoHelper Uruguay · Base USD 20 y Pro USD 30',
     description:
-      'Plan Profesional 50 h/mes: USD 20/mes (12 meses), USD 25/mes (4 meses) o USD 30 mes a mes. Plan Extra 75 h/mes. 7 días gratis.',
+      'Plan Base (50 h/mes) desde USD 20/mes y Plan Pro (75 h/mes + soporte prioritario) desde USD 30/mes por 12 meses. Probá 7 días gratis.',
     canonicalPath: '/planes',
     robots: 'index, follow, max-image-preview:large',
     ogType: 'product',
