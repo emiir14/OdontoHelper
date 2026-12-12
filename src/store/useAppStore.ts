@@ -524,7 +524,8 @@ interface AppState {
   applyTranscriptToIntake: (
     target: 'patient' | 'provider',
     transcriptText: string,
-    sessionId?: string
+    sessionId?: string,
+    options?: { discardCapture?: boolean }
   ) => void;
   clearVoiceIntakeDraft: () => void;
   appendRecordingToSession: (sessionId: string) => Promise<void>;
@@ -1470,7 +1471,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   applyTranscriptToIntake: (
     target: 'patient' | 'provider',
     transcriptText: string,
-    sessionId?: string
+    sessionId?: string,
+    options?: { discardCapture?: boolean }
   ) => {
     const clean = transcriptText.trim();
     if (!clean) {
@@ -1478,12 +1480,17 @@ export const useAppStore = create<AppState>((set, get) => ({
       return;
     }
 
+    // La captura de una ficha es un atajo administrativo: no se conserva como
+    // consulta ni aparece en el historial de grabaciones clínicas.
+    const captureToDiscard =
+      options?.discardCapture && sessionId ? sessionId : null;
+
     if (target === 'patient') {
       const extractedPatient = extractPatientFromTranscript(clean);
       set({
         voiceIntakeDraft: {
           target: 'patient',
-          sessionId,
+          sessionId: captureToDiscard ? undefined : sessionId,
           transcriptText: clean,
           extractedPatient,
           createdAt: Date.now(),
@@ -1491,13 +1498,13 @@ export const useAppStore = create<AppState>((set, get) => ({
         editingPatientId: null,
         currentView: 'patient-new',
       });
-      get().showToast('Datos del paciente completados desde la transcripción', 'success');
+      get().showToast('Datos del paciente completados desde el dictado', 'success');
     } else {
       const extractedProvider = extractProviderFromTranscript(clean);
       set({
         voiceIntakeDraft: {
           target: 'provider',
-          sessionId,
+          sessionId: captureToDiscard ? undefined : sessionId,
           transcriptText: clean,
           extractedProvider,
           createdAt: Date.now(),
@@ -1505,7 +1512,27 @@ export const useAppStore = create<AppState>((set, get) => ({
         editingProviderId: null,
         currentView: 'provider-new',
       });
-      get().showToast('Datos del proveedor completados desde la transcripción', 'success');
+      get().showToast('Datos del proveedor completados desde el dictado', 'success');
+    }
+
+    if (captureToDiscard) {
+      const captureId = captureToDiscard;
+      void (async () => {
+        try {
+          await audioStore.deleteAudio(captureId);
+          await transcriptRepo.deleteBySessionId(captureId);
+          await sessionRepo.delete(captureId);
+          set((state) => ({
+            activeIntakeRecordingTarget: null,
+            ...(state.currentSessionId === captureId
+              ? { activeSession: null, activeTranscript: [], currentSessionId: null }
+              : {}),
+          }));
+          await get().loadSessions();
+        } catch (err) {
+          console.error('No se pudo descartar la grabación de la ficha:', err);
+        }
+      })();
     }
   },
 
@@ -1908,7 +1935,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       if (intakeTarget && segments.length > 0) {
         const joinedText = segments.map((s) => s.text).join(' ').trim();
         set({ activeIntakeRecordingTarget: null });
-        get().applyTranscriptToIntake(intakeTarget, joinedText, sessionId);
+        get().applyTranscriptToIntake(intakeTarget, joinedText, sessionId, {
+          discardCapture: true,
+        });
       } else {
         set({ activeIntakeRecordingTarget: null });
         const runInfo = pipeline.getLastRunInfo();

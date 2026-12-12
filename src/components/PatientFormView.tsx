@@ -254,7 +254,8 @@ export const PatientFormView: React.FC = () => {
               {editingPatient ? `Editar paciente · ${editingPatient.fullName}` : 'Nuevo paciente'}
             </h1>
             <p className={pageSubtitleClass}>
-              Registra la historia clínica inicial manualmente o dictando por voz para autocompletar la ficha.
+              Registrá los datos de la ficha manualmente. Si querés, podés completarlos
+              dictando por voz sin salir del formulario.
             </p>
           </div>
         </div>

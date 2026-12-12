@@ -245,12 +245,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
 
-      {/* Top Premium Action: Dictar historia clínica (Nuestra función exclusiva) */}
+      {/* Acción principal: nueva consulta por voz */}
       <div className="p-3 border-b border-slate-200/60 dark:border-slate-800/60">
         <button
           type="button"
           onClick={handleDictateClick}
-          title="Dictar historia clínica"
+          title="Nueva consulta por voz"
           className={`w-full flex items-center gap-2 cursor-pointer ${
             collapsed ? 'justify-center px-2' : 'justify-between px-3.5'
           } py-2.5 rounded-xl text-[13px] font-semibold transition-all min-h-[44px] ${
@@ -261,7 +261,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           <span className="flex items-center gap-2.5 min-w-0 text-left leading-snug">
             <Mic className="w-4 h-4 shrink-0" />
-            {!collapsed && <span>Dictar historia clínica</span>}
+            {!collapsed && <span>Nueva consulta por voz</span>}
           </span>
           {!collapsed && isRecording && (
             <span className="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-rose-500 text-white shrink-0">

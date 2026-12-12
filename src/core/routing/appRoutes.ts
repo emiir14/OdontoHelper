@@ -747,9 +747,9 @@ export function buildAppUrl(state: RouteStateInput): string {
 export function getModuleDocumentTitle(state: RouteStateInput): string {
   if (state.authRequired) return 'Iniciar sesión · OdontoHelper';
   const map: Record<RoutableAppView, string> = {
-    home: 'Dictar historia clínica · OdontoHelper',
+    home: 'Nueva consulta por voz · OdontoHelper',
     recording: 'Grabación en curso · OdontoHelper',
-    detail: 'Detalle de dictado · OdontoHelper',
+    detail: 'Detalle de consulta · OdontoHelper',
     privacy: 'Privacidad y términos · OdontoHelper',
     profile: 'Mi Perfil · OdontoHelper',
     'patients-search': state.selectedPatientId

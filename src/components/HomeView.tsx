@@ -80,7 +80,18 @@ export const HomeView: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const filteredSessions = sessions.filter((s) => {
+  // Las capturas de fichas (Nuevo paciente / Nuevo proveedor) son un atajo
+  // administrativo: no deben aparecer como consultas clínicas. Si quedaron
+  // pendientes por un error de transcripción, se muestran para poder reintentar.
+  const visibleSessions = sessions.filter(
+    (s) =>
+      !(
+        (s.intakeTarget === 'patient' || s.intakeTarget === 'provider') &&
+        s.status === 'completed'
+      )
+  );
+
+  const filteredSessions = visibleSessions.filter((s) => {
     // Status filter
     if (statusFilter !== 'all' && s.status !== statusFilter) return false;
     // Search query
@@ -151,13 +162,13 @@ export const HomeView: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 pb-6 border-b border-slate-200/80 dark:border-slate-800/80">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Consultas odontológicas
+            Nueva consulta por voz
           </h1>
           <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-            <span>Transcripción por voz</span>
+            <span>Grabá, transcribí y guardá la consulta en la historia clínica</span>
             <span aria-hidden="true">·</span>
-            <span>Mínimo 5 s de voz por dictado</span>
+            <span>Mínimo 5 s de voz</span>
           </div>
         </div>
 
@@ -320,43 +331,54 @@ export const HomeView: React.FC = () => {
         </div>
       )}
 
-      {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        {/* Segmented Filter Control */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900/80 rounded-xl border border-slate-200/60 dark:border-slate-800/60 overflow-x-auto">
-          {[
-            { id: 'all', label: 'Todas' },
-            { id: 'recorded', label: 'Por transcribir' },
-            { id: 'transcribing', label: 'En proceso' },
-            { id: 'completed', label: 'Listas' },
-          ].map((tab) => {
-            const isSelected = statusFilter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setModuleQuery({ status: tab.id === 'all' ? undefined : tab.id })}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  isSelected
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
+      {/* Consultas recientes: archivo clínico separado del grabador */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+            Consultas recientes
+          </h2>
+          <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+            {visibleSessions.length} {visibleSessions.length === 1 ? 'consulta' : 'consultas'}
+          </span>
         </div>
 
-        {/* Search */}
-        <div className="relative w-full sm:flex-1 sm:max-w-xs">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar por referencia o fecha..."
-            className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-colors"
-          />
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+          {/* Segmented Filter Control */}
+          <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-900/80 rounded-xl border border-slate-200/60 dark:border-slate-800/60 overflow-x-auto">
+            {[
+              { id: 'all', label: 'Todas' },
+              { id: 'recorded', label: 'Por transcribir' },
+              { id: 'transcribing', label: 'En proceso' },
+              { id: 'completed', label: 'Listas' },
+            ].map((tab) => {
+              const isSelected = statusFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setModuleQuery({ status: tab.id === 'all' ? undefined : tab.id })}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    isSelected
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search */}
+          <div className="relative w-full sm:flex-1 sm:max-w-xs">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar por referencia o fecha..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-colors"
+            />
+          </div>
         </div>
       </div>
 

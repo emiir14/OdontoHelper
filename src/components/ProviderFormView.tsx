@@ -208,7 +208,8 @@ export const ProviderFormView: React.FC = () => {
               {editingProvider ? `Editar proveedor · ${editingProvider.name}` : 'Nuevo proveedor'}
             </h1>
             <p className={pageSubtitleClass}>
-              Registra laboratorios dentales, insumos o especialistas derivados manualmente o mediante dictado por voz.
+              Registrá laboratorios dentales, insumos o especialistas derivados. Si
+              querés, podés completar los datos dictando por voz.
             </p>
           </div>
         </div>

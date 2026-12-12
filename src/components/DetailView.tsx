@@ -1053,7 +1053,7 @@ export const DetailView: React.FC = () => {
                       }}
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
-                      <span>Crear paciente desde dictado</span>
+                      <span>Crear ficha de paciente con esta consulta</span>
                       <UserPlus className="w-3.5 h-3.5" />
                     </button>
                     <button
@@ -1067,7 +1067,7 @@ export const DetailView: React.FC = () => {
                       }}
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
-                      <span>Crear proveedor desde dictado</span>
+                      <span>Crear proveedor con estos datos</span>
                       <Truck className="w-3.5 h-3.5" />
                     </button>
                     <button

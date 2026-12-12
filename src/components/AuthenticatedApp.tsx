@@ -83,9 +83,9 @@ const ViewLoadingFallback: React.FC = () => (
 );
 
 const VIEW_TITLES: Record<AppView, string> = {
-  home: 'Dictar historia clínica',
+  home: 'Nueva consulta por voz',
   recording: 'Grabación en curso',
-  detail: 'Dictar historia clínica / Detalle de sesión',
+  detail: 'Consulta · Detalle de la sesión',
   privacy: 'Herramientas / Privacidad y Términos',
   profile: 'Mi Perfil',
   'patients-search': 'Pacientes',
@@ -413,7 +413,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
                   className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
                 >
                   <Mic className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Dictar historia</span>
+                  <span className="hidden sm:inline">Dictar consulta</span>
                   <span className="sm:hidden">Dictar</span>
                 </button>
               )}
