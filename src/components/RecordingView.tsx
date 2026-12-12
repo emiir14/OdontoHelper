@@ -37,6 +37,7 @@ export const RecordingView: React.FC = () => {
     storageUsage,
     pendingNextPatientModal,
     recordingQuota,
+    activeIntakeRecordingTarget,
   } = useAppStore();
 
   const [secondsSinceLastSave, setSecondsSinceLastSave] = useState(0);
@@ -90,14 +91,25 @@ export const RecordingView: React.FC = () => {
 
   const vuLevelPct = Math.min(100, Math.max(0, Math.round(Math.sqrt(vu.rms) * 180)));
 
+  const intakeCaptureLabel =
+    activeIntakeRecordingTarget === 'patient'
+      ? 'Completando la ficha de un paciente'
+      : activeIntakeRecordingTarget === 'provider'
+      ? 'Completando la ficha de un proveedor'
+      : null;
+
   const sessionKicker = appendingToSessionId
     ? `Anexando nota de voz · ${activeSession?.reference || activeSession?.title || 'Consulta'}`
+    : intakeCaptureLabel
+    ? `${intakeCaptureLabel} · no se guarda como consulta`
     : isQuickDictationMode
     ? 'Dictado rápido post-atención'
     : `Consulta Paciente #${dayPatientIndex}`;
 
   const stopLabel = appendingToSessionId
     ? 'Finalizar anexo'
+    : intakeCaptureLabel
+    ? 'Finalizar y completar ficha'
     : isQuickDictationMode
     ? 'Finalizar y transcribir'
     : 'Finalizar día';
@@ -217,6 +229,7 @@ export const RecordingView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-slate-600 dark:text-slate-300">
           <span className="font-semibold text-teal-700 dark:text-teal-300">{sessionKicker}</span>
           {!appendingToSessionId &&
+            !intakeCaptureLabel &&
             activeSession?.reference &&
             activeSession.reference !== `Paciente #${dayPatientIndex}` && (
               <>
@@ -272,11 +285,21 @@ export const RecordingView: React.FC = () => {
         <button
           onClick={() => {
             openConfirm({
-              title: appendingToSessionId ? '¿Detener y volver a la consulta?' : '¿Descartar grabación?',
+              title: appendingToSessionId
+                ? '¿Detener y volver a la consulta?'
+                : intakeCaptureLabel
+                ? '¿Descartar el dictado de la ficha?'
+                : '¿Descartar grabación?',
               description: appendingToSessionId
                 ? 'Se cerrará la grabación del anexo actual y volverás al detalle de la consulta.'
+                : intakeCaptureLabel
+                ? 'Se borrará el audio capturado y volverás a la ficha. Los datos que ya completaste se mantienen.'
                 : 'Se cancelará la captura de audio y se eliminarán los fragmentos temporales de esta consulta. Esta acción no se puede deshacer.',
-              confirmText: appendingToSessionId ? 'Volver a consulta' : 'Descartar grabación',
+              confirmText: appendingToSessionId
+                ? 'Volver a consulta'
+                : intakeCaptureLabel
+                ? 'Descartar dictado'
+                : 'Descartar grabación',
               cancelText: 'Continuar grabando',
               isDestructive: !appendingToSessionId,
               onConfirm: () => discardRecording(),
@@ -289,7 +312,7 @@ export const RecordingView: React.FC = () => {
         </button>
 
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
-          {!appendingToSessionId && !isQuickDictationMode && (
+          {!appendingToSessionId && !isQuickDictationMode && !intakeCaptureLabel && (
             <button
               disabled={Boolean(recordingQuota?.blocked)}
               onClick={() => nextPatient()}

@@ -167,8 +167,6 @@ export const HomeView: React.FC = () => {
           <div className="flex items-center gap-2 mt-1.5 text-xs text-slate-500 dark:text-slate-400">
             <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400" />
             <span>Grabá, transcribí y guardá la consulta en la historia clínica</span>
-            <span aria-hidden="true">·</span>
-            <span>Mínimo 5 s de voz</span>
           </div>
         </div>
 
