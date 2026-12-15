@@ -393,6 +393,25 @@ export const cfFinancialTxRepo = {
       body: JSON.stringify(item),
     });
   },
+  async recordTreatment(input: {
+    transaction: FinancialTransaction;
+    evolution?: ClinicalEvolutionEntry | null;
+  }): Promise<{
+    transaction?: FinancialTransaction | null;
+    evolution?: ClinicalEvolutionEntry | null;
+    accruedCommission?: ReferralCommission | null;
+    updatedShare?: PatientShareLink | null;
+  }> {
+    return apiRequest<{
+      transaction?: FinancialTransaction | null;
+      evolution?: ClinicalEvolutionEntry | null;
+      accruedCommission?: ReferralCommission | null;
+      updatedShare?: PatientShareLink | null;
+    }>('/api/treatments/record', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
 };
 export const cfLabOrderRepo = createCrudRepository<LabOrder>(
   '/api/lab-orders',

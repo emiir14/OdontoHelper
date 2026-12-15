@@ -5,6 +5,7 @@ import {
   CLINICAL_DOCUMENT_TYPES,
   CLINICAL_TEMPLATES,
 } from '../core/clinical/clinicalTemplates';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import {
   ClinicalNote,
   ClinicalNoteConsultationType,
@@ -459,9 +460,27 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
                   .filter(Boolean)
               )
             }
+            onBlur={() =>
+              setNote(
+                'detectedTeeth',
+                note.detectedTeeth
+                  .map((t) => normalizeFdiTooth(t) ?? t.trim())
+                  .filter(Boolean)
+              )
+            }
             placeholder="Ej: 1.6, 4.8"
-            className="mt-1 font-mono bg-slate-50 dark:bg-slate-800"
+            aria-invalid={note.detectedTeeth.some((t) => t.trim() && !normalizeFdiTooth(t))}
+            className={`mt-1 font-mono bg-slate-50 dark:bg-slate-800 ${
+              note.detectedTeeth.some((t) => t.trim() && !normalizeFdiTooth(t))
+                ? 'border-rose-400 dark:border-rose-600'
+                : ''
+            }`}
           />
+          {note.detectedTeeth.some((t) => t.trim() && !normalizeFdiTooth(t)) && (
+            <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+              {FDI_TOOTH_ERROR_MESSAGE}
+            </p>
+          )}
         </div>
       </Section>
 

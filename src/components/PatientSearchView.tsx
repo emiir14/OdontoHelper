@@ -65,6 +65,7 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { canMutateClinicalRecord } from '../core/clinic/referralExport';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { PatientSubViewSlug } from '../core/routing/appRoutes';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
@@ -889,11 +890,16 @@ export const PatientSearchView: React.FC = () => {
       showToast('Completá la prestación y el detalle de la evolución clínica.', 'warning');
       return;
     }
+    const normalizedEvolTooth = normalizeFdiTooth(evolTooth);
+    if (evolTooth.trim() && !normalizedEvolTooth) {
+      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
+      return;
+    }
 
     const created = await createEvolutionEntry({
       patientId: selectedPatient.id,
       date: evolDate,
-      toothFdi: evolTooth.trim() || undefined,
+      toothFdi: normalizedEvolTooth || undefined,
       procedure: evolProcedure.trim(),
       description: evolDescription.trim(),
       highlightColor: evolColor,
@@ -2402,9 +2408,27 @@ export const PatientSearchView: React.FC = () => {
                             type="text"
                             value={evolTooth}
                             onChange={(e) => setEvolTooth(e.target.value)}
-                            placeholder="Ej: 1.6 / General"
-                            className="w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                            onBlur={() => {
+                              const normalized = normalizeFdiTooth(evolTooth);
+                              if (normalized && normalized !== evolTooth) {
+                                setEvolTooth(normalized);
+                              }
+                            }}
+                            placeholder="Ej: 1.6"
+                            aria-invalid={
+                              evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth)
+                            }
+                            className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border font-mono ${
+                              evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth)
+                                ? 'border-rose-400 dark:border-rose-600'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
                           />
+                          {evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth) && (
+                            <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                              Formato 1.6 a 4.8 o 5.1 a 8.5
+                            </p>
+                          )}
                         </div>
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">

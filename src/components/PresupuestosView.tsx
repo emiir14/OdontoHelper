@@ -20,6 +20,7 @@ import {
   getCurrencyMeta,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import {
   CurrencyCode,
   Patient,
@@ -158,9 +159,24 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
       showToast('Seleccioná un paciente para el presupuesto.', 'warning');
       return;
     }
-    const validItems = items.filter((it) => it.procedure.trim());
-    if (validItems.length === 0) {
+    const nonEmptyItems = items.filter((it) => it.procedure.trim());
+    if (nonEmptyItems.length === 0) {
       showToast('Agregá al menos una prestación al presupuesto.', 'warning');
+      return;
+    }
+    let hasInvalidFdi = false;
+    const validItems = nonEmptyItems.map((it) => {
+      const rawTooth = (it.toothFdi || '').trim();
+      if (!rawTooth) return it;
+      const normalized = normalizeFdiTooth(rawTooth);
+      if (!normalized) {
+        hasInvalidFdi = true;
+        return it;
+      }
+      return { ...it, toothFdi: normalized };
+    });
+    if (hasInvalidFdi) {
+      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
       return;
     }
     const prof =
@@ -302,6 +318,8 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             {items.map((item, idx) => {
               const sub = calculateTreatmentItemSubtotal(item);
               const itemCurrency = item.currency || planCurrency;
+              const itemFdiInvalid =
+                Boolean(item.toothFdi?.trim()) && !normalizeFdiTooth(item.toothFdi);
               return (
                 <div
                   key={item.id}
@@ -348,9 +366,25 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                         type="text"
                         value={item.toothFdi || ''}
                         onChange={(e) => updateItem(item.id, { toothFdi: e.target.value })}
+                        onBlur={() => {
+                          const normalized = normalizeFdiTooth(item.toothFdi);
+                          if (normalized && normalized !== item.toothFdi) {
+                            updateItem(item.id, { toothFdi: normalized });
+                          }
+                        }}
                         placeholder="Ej: 1.6"
-                        className="w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-slate-900 dark:text-slate-100"
+                        aria-invalid={itemFdiInvalid}
+                        className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border font-mono text-slate-900 dark:text-slate-100 ${
+                          itemFdiInvalid
+                            ? 'border-rose-400 dark:border-rose-600'
+                            : 'border-slate-200 dark:border-slate-700'
+                        }`}
                       />
+                      {itemFdiInvalid && (
+                        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                          Pieza FDI inválida (formato 1.6 a 4.8 o 5.1 a 8.5).
+                        </p>
+                      )}
                     </div>
 
                     <div className="sm:col-span-4">

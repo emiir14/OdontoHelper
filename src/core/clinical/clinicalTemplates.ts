@@ -1,4 +1,5 @@
 import { calculateAgeFromBirthDate, formatGenderLabel, toLocalIsoDate } from '../clinic/clinicHelpers';
+import { normalizeFdiTooth } from './fdi';
 import {
   ClinicalNote,
   ClinicalNoteConsultationType,
@@ -93,9 +94,7 @@ export function createEmptyClinicalNote(
 
 // Valid FDI quadrants 1-4 (permanent 1..8) and 5-8 (deciduous 1..5)
 function isValidFdiCode(quad: number, tooth: number): boolean {
-  if (quad >= 1 && quad <= 4) return tooth >= 1 && tooth <= 8;
-  if (quad >= 5 && quad <= 8) return tooth >= 1 && tooth <= 5;
-  return false;
+  return normalizeFdiTooth(`${quad}.${tooth}`) !== null;
 }
 
 /**

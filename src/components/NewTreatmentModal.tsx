@@ -6,6 +6,7 @@ import {
   formatMoney,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { TreatmentPickerInput } from './TreatmentPickerInput';
@@ -28,8 +29,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
     professionals,
     activeProfessionalId,
     treatmentCatalog,
-    createFinancialTransaction,
-    createEvolutionEntry,
+    recordTreatment,
     showToast,
   } = useAppStore();
 
@@ -52,11 +52,33 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
 
   const numericPrice = Math.max(0, Number(unitPrice) || 0);
   const subtotal = Math.round(numericPrice * quantity * 100) / 100;
+  const normalizedTooth = normalizeFdiTooth(toothFdi);
+  const toothFdiInvalid = toothFdi.trim() !== '' && !normalizedTooth;
 
   const handleSelectCatalog = (item: TreatmentCatalogItem) => {
     setProcedure(item.name);
     setUnitPrice(String(item.defaultPrice));
     setCurrency(item.currency || defaultCurrency);
+  };
+
+  const handleProcedureTextChange = (text: string) => {
+    setProcedure(text);
+    const match = treatmentCatalog.find(
+      (it) => it.isActive !== false && it.name.toLowerCase() === text.trim().toLowerCase()
+    );
+    if (match) {
+      setUnitPrice(String(match.defaultPrice));
+      setCurrency(match.currency || defaultCurrency);
+      return;
+    }
+    setUnitPrice('');
+    setCurrency(defaultCurrency);
+  };
+
+  const handleToothBlur = () => {
+    if (normalizedTooth && normalizedTooth !== toothFdi) {
+      setToothFdi(normalizedTooth);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -70,44 +92,57 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
       showToast('Ingresá un precio válido mayor a 0.', 'warning');
       return;
     }
+    if (toothFdiInvalid) {
+      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
+      return;
+    }
 
+    const cleanTooth = normalizedTooth || undefined;
     const prof =
       professionals.find((p) => p.id === activeProfessionalId) || professionals[0];
-    const toothSuffix = toothFdi.trim() ? ` (Pieza ${toothFdi.trim()})` : '';
+    const toothSuffix = cleanTooth ? ` (Pieza ${cleanTooth})` : '';
     const qtySuffix = quantity > 1 ? ` x${quantity}` : '';
     const concept = `${cleanProcedure}${toothSuffix}${qtySuffix}`;
 
     setSaving(true);
     try {
-      await createFinancialTransaction({
-        patientId,
-        patientName,
-        type: 'charge',
-        currency,
-        amount: subtotal,
-        paymentMethod: 'cargo_clinico',
-        concept,
-        date,
-        professionalId: prof?.id,
-        professionalName: prof?.fullName,
-      });
-
-      if (alsoRecordEvolution) {
-        await createEvolutionEntry({
+      await recordTreatment({
+        transaction: {
           patientId,
+          patientName,
+          type: 'charge',
+          currency,
+          amount: subtotal,
+          paymentMethod: 'cargo_clinico',
+          concept,
           date,
-          toothFdi: toothFdi.trim() || undefined,
-          procedure: cleanProcedure,
-          description: `Tratamiento realizado${toothFdi.trim() ? ` en pieza ${toothFdi.trim()}` : ''}${
-            quantity > 1 ? ` (${quantity} sesiones/unidades)` : ''
-          }. Importe imputado: ${formatMoney(subtotal, currency, true)}.`,
-          highlightColor: 'teal',
           professionalId: prof?.id,
           professionalName: prof?.fullName,
-        });
-      }
+        },
+        evolution: alsoRecordEvolution
+          ? {
+              patientId,
+              date,
+              toothFdi: cleanTooth,
+              procedure: cleanProcedure,
+              description: `Tratamiento realizado${cleanTooth ? ` en pieza ${cleanTooth}` : ''}${
+                quantity > 1 ? ` (${quantity} sesiones/unidades)` : ''
+              }. Importe imputado: ${formatMoney(subtotal, currency, true)}.`,
+              highlightColor: 'teal',
+              professionalId: prof?.id,
+              professionalName: prof?.fullName,
+            }
+          : null,
+      });
 
       onClose();
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudo guardar el tratamiento. Intentá nuevamente.',
+        'warning'
+      );
     } finally {
       setSaving(false);
     }
@@ -180,9 +215,20 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
               type="text"
               value={toothFdi}
               onChange={(e) => setToothFdi(e.target.value)}
+              onBlur={handleToothBlur}
               placeholder="Pieza (ej: 1.6)"
-              className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-teal-600"
+              aria-invalid={toothFdiInvalid}
+              className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-teal-600 ${
+                toothFdiInvalid
+                  ? 'border-rose-400 dark:border-rose-600'
+                  : 'border-slate-300 dark:border-slate-700'
+              }`}
             />
+            {toothFdiInvalid && (
+              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                {FDI_TOOTH_ERROR_MESSAGE}
+              </p>
+            )}
           </div>
 
           <div className="sm:col-span-6 flex flex-col items-start sm:items-center">
@@ -219,9 +265,12 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
           selectedPrice={numericPrice}
           selectedCurrency={currency}
           required
-          onChangeText={(text) => setProcedure(text)}
+          onChangeText={handleProcedureTextChange}
           onSelectCatalogItem={handleSelectCatalog}
-          onClear={() => setUnitPrice('')}
+          onClear={() => {
+            setUnitPrice('');
+            setCurrency(defaultCurrency);
+          }}
         />
 
         {/* Row 4: Precio * + Moneda * */}

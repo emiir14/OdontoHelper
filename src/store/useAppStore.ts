@@ -65,6 +65,7 @@ import {
   findPatientForClinicalNote,
 } from '../core/clinical/clinicalRecord';
 import { CLINICAL_TEMPLATES } from '../core/clinical/clinicalTemplates';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import {
   extractAppointmentFromTranscript,
   extractPatientFromTranscript,
@@ -127,7 +128,6 @@ import {
   SubscriptionBillingCycle,
   SubscriptionTransferRequest,
   TranscriptSegment,
-  TranscriptionMode,
   TreatmentCatalogDraftInput,
   TreatmentCatalogItem,
   TreatmentPlan,
@@ -533,10 +533,7 @@ interface AppState {
   recoverRecording: (session: Session) => Promise<void>;
   dismissRecovery: () => Promise<void>;
   dismissTranscriptionFallbackNotice: () => void;
-  startTranscription: (
-    sessionId: string,
-    options?: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode }
-  ) => Promise<void>;
+  startTranscription: (sessionId: string) => Promise<void>;
   cancelTranscription: () => void;
   autoResumePendingTranscription: (preferredSessionId?: string) => Promise<void>;
   updateSessionMeta: (
@@ -622,6 +619,13 @@ interface AppState {
 
   createEvolutionEntry: (input: ClinicalEvolutionDraftInput) => Promise<ClinicalEvolutionEntry | null>;
   deleteEvolutionEntry: (id: string) => Promise<void>;
+  recordTreatment: (input: {
+    transaction: FinancialTransactionDraftInput;
+    evolution?: ClinicalEvolutionDraftInput | null;
+  }) => Promise<{
+    transaction: FinancialTransaction | null;
+    evolution: ClinicalEvolutionEntry | null;
+  }>;
 
   addPatientFile: (input: {
     patientId: string;
@@ -1800,7 +1804,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ transcriptionFallbackNotice: null });
   },
 
-  startTranscription: async (sessionId: string, options = {}) => {
+  startTranscription: async (sessionId: string) => {
     const ws = get().workspace;
     if (!ws) return;
 
@@ -1839,7 +1843,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       transcriptionPipeline: pipeline,
       transcribingSessionId: sessionId,
       transcriptionFallbackNotice: null,
-      ...(options.forceRetranscribe ? { activeTranscript: [] } : {}),
+      ...(get().currentSessionId === sessionId ? { activeTranscript: [] } : {}),
       transcriptionProgress: {
         sessionId,
         percent: 0,
@@ -1871,10 +1875,6 @@ export const useAppStore = create<AppState>((set, get) => ({
               activeTranscript: updated.sort((a, b) => a.start - b.start),
             };
           });
-        },
-        {
-          forceRetranscribe: options.forceRetranscribe,
-          modeOverride: options.modeOverride,
         }
       );
 
@@ -3240,9 +3240,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().profile
     );
 
+    const normalizedTooth = normalizeFdiTooth(input.toothFdi);
+    if (input.toothFdi?.trim() && !normalizedTooth) {
+      get().showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
+      return null;
+    }
+
     const now = Date.now();
     const entry: ClinicalEvolutionEntry = {
       ...input,
+      ...(normalizedTooth ? { toothFdi: normalizedTooth } : {}),
       id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
       workspaceId: ws.id,
       professionalId: input.professionalId || prof?.id,
@@ -3264,6 +3271,111 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     get().showToast('Evolución clínica guardada', 'success');
     return entry;
+  },
+
+  recordTreatment: async ({ transaction, evolution }) => {
+    const ws = get().workspace;
+    if (!ws) return { transaction: null, evolution: null };
+    const now = Date.now();
+    const activeProf = get().professionals.find((p) => p.id === get().activeProfessionalId);
+    const authorDisplay = resolvePractitionerDisplay(
+      get().professionals,
+      get().activeProfessionalId,
+      get().profile
+    );
+    const profId = transaction.professionalId || evolution?.professionalId || activeProf?.id;
+    const profName =
+      transaction.professionalName ||
+      evolution?.professionalName ||
+      activeProf?.fullName ||
+      authorDisplay.name;
+    const activeCurrency = transaction.currency || get().settings?.currency || DEFAULT_CURRENCY;
+    const tx: FinancialTransaction = {
+      ...transaction,
+      currency: activeCurrency,
+      id: `ftx_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      workspaceId: ws.id,
+      professionalId: profId,
+      professionalName: profName,
+      receiptNumber:
+        transaction.receiptNumber ||
+        (transaction.type === 'payment' ? `REC-${String(now).slice(-6)}` : undefined),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    let evo: ClinicalEvolutionEntry | null = null;
+    if (evolution) {
+      const normalizedTooth = evolution.toothFdi
+        ? normalizeFdiTooth(evolution.toothFdi) ?? undefined
+        : undefined;
+      if (evolution.toothFdi?.trim() && !normalizedTooth) {
+        throw new Error(FDI_TOOTH_ERROR_MESSAGE);
+      }
+      evo = {
+        ...evolution,
+        ...(normalizedTooth ? { toothFdi: normalizedTooth } : {}),
+        id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        workspaceId: ws.id,
+        professionalId: evolution.professionalId || profId,
+        professionalName: evolution.professionalName || profName,
+        authorUserId: get().authUserId || undefined,
+        authorWorkspaceId: ws.id,
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+
+    const res = await financialTxRepo.recordTreatment({ transaction: tx, evolution: evo });
+    const savedTx = res?.transaction || tx;
+    const savedEvo = evo ? res?.evolution || evo : null;
+    const accruedCommission = res?.accruedCommission ?? null;
+    const updatedShare = res?.updatedShare ?? null;
+
+    set((s) =>
+      withPatientIndexes(s, {
+        financialTransactions: [savedTx, ...s.financialTransactions],
+        clinicalEvolutions: savedEvo ? [savedEvo, ...s.clinicalEvolutions] : s.clinicalEvolutions,
+        referralCommissions: accruedCommission
+          ? [accruedCommission, ...s.referralCommissions]
+          : s.referralCommissions,
+        patientShares: updatedShare
+          ? s.patientShares.some((sh) => sh.id === updatedShare.id)
+            ? s.patientShares.map((sh) => (sh.id === updatedShare.id ? updatedShare : sh))
+            : [updatedShare, ...s.patientShares]
+          : s.patientShares,
+      })
+    );
+
+    await get().logActivity(
+      'created',
+      'finance',
+      `${savedTx.type === 'payment' ? 'Cobro registrado' : savedTx.type === 'expense' ? 'Egreso registrado' : 'Cargo agregado'}: ${savedTx.concept}`,
+      savedTx.id,
+      `${savedTx.currency} ${savedTx.amount}`
+    );
+    if (savedEvo) {
+      await get().logActivity(
+        'created',
+        'evolution',
+        `Evolución clínica: ${savedEvo.procedure}`,
+        savedEvo.id
+      );
+    }
+    get().showToast(
+      accruedCommission
+        ? `Tratamiento registrado - Retribución 10% acreditada: USD ${accruedCommission.commissionUsd.toFixed(2)}`
+        : savedEvo
+        ? 'Tratamiento guardado en Historia Clínica y Cuenta Corriente'
+        : savedTx.type === 'payment'
+        ? 'Cobro registrado en Caja y Cuenta Corriente'
+        : savedTx.type === 'expense'
+        ? 'Egreso registrado en Caja'
+        : 'Cargo agregado a Cuenta Corriente',
+      'success'
+    );
+
+    return { transaction: savedTx, evolution: savedEvo };
   },
 
   deleteEvolutionEntry: async (id) => {
@@ -3465,13 +3577,14 @@ export const useAppStore = create<AppState>((set, get) => ({
       const todayStr = toLocalIsoDate();
       const amount = calculateTreatmentItemSubtotal(targetItem);
 
-      const alreadyRecordedEvolution = get().clinicalEvolutions.some(
-        (ev) =>
-          !ev.deletedAt &&
-          ev.sourceTreatmentPlanId === plan.id &&
+      const alreadyRecordedEvolution = get().clinicalEvolutions.some((ev) => {
+        if (ev.deletedAt || ev.sourceTreatmentPlanId !== plan.id) return false;
+        if (ev.sourceTreatmentItemId) return ev.sourceTreatmentItemId === itemId;
+        return (
           ev.procedure === targetItem.procedure &&
           (ev.toothFdi || undefined) === (targetItem.toothFdi || undefined)
-      );
+        );
+      });
       if (!alreadyRecordedEvolution) {
         createdEvolution = {
           id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -3489,6 +3602,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           authorUserId: get().authUserId || undefined,
           authorWorkspaceId: ws.id,
           sourceTreatmentPlanId: plan.id,
+          sourceTreatmentItemId: itemId,
           createdAt: now,
           updatedAt: now,
         };

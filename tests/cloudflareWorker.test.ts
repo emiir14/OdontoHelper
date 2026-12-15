@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -48,17 +49,50 @@ describe('Cloudflare Worker + D1 Multi-Tenant Backend & 2-Patient / 1-Provider S
   });
 
   it('matches D1 SQL migrations cleanly and seeds strictly 2 complete patients and 1 complete provider', async () => {
-    // Also verify raw migration SQL files apply cleanly to an empty SQLite database
+    // Also verify all raw migration SQL files apply cleanly in order to an empty SQLite database
     const migrationDb = createNodeSqliteD1(':memory:');
-    const initSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0001_init.sql'), 'utf8');
-    const seedSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0002_seed.sql'), 'utf8');
-    await migrationDb.exec(initSql);
-    await migrationDb.exec(seedSql);
+    const migrationsDir = path.resolve(process.cwd(), 'migrations');
+    const migrationFiles = fs
+      .readdirSync(migrationsDir)
+      .filter((file) => file.endsWith('.sql'))
+      .sort();
+    for (const file of migrationFiles) {
+      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+      await migrationDb.exec(sql);
+    }
 
     const migPatients = await migrationDb.prepare('SELECT id FROM patients').all<{ id: string }>();
     const migProviders = await migrationDb.prepare('SELECT id FROM providers').all<{ id: string }>();
     expect(migPatients.results.map((r) => r.id)).toEqual(['pat_seed_01', 'pat_seed_02']);
     expect(migProviders.results.map((r) => r.id)).toEqual(['prov_seed_01']);
+
+    const tableColumns = async (table: string) =>
+      (
+        await migrationDb.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>()
+      ).results.map((c) => c.name);
+    expect(await tableColumns('clinical_evolutions')).toContain('source_treatment_item_id');
+    const settingsColumns = await tableColumns('settings');
+    expect(settingsColumns).not.toContain('audio_cloud_tier');
+    expect(settingsColumns).not.toContain('audio_cloud_auto_sync');
+    const sessionColumns = await tableColumns('sessions');
+    for (const legacyCol of [
+      'recorded_device_id',
+      'recorded_device_label',
+      'audio_cloud_status',
+      'audio_cloud_key',
+      'audio_cloud_bytes',
+      'audio_cloud_codec',
+      'audio_cloud_duration_sec',
+    ]) {
+      expect(sessionColumns).not.toContain(legacyCol);
+    }
+    const indexNames = (
+      await migrationDb
+        .prepare(`SELECT name FROM sqlite_master WHERE type = 'index'`)
+        .all<{ name: string }>()
+    ).results.map((r) => r.name);
+    expect(indexNames).toContain('idx_treatment_catalog_unique_name');
+    expect(indexNames).toContain('idx_evolutions_source_item');
 
     // Health check reports odontohelper-cloudflare service and D1 readiness
     const healthRes = await callApi(env, '/api/health');
@@ -129,6 +163,14 @@ describe('Cloudflare Worker + D1 Multi-Tenant Backend & 2-Patient / 1-Provider S
     expect(provider.address).toBeTruthy();
     expect(provider.specialtyOrProducts).toBeTruthy();
     expect(provider.paymentTerms).toBeTruthy();
+  });
+
+  it('keeps worker/schema.ts generated from the SQL migrations', () => {
+    const output = execFileSync(process.execPath, ['scripts/sync-schema.mjs', '--check'], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    });
+    expect(output).toContain('sincronizado');
   });
 
   it('enforces strict multi-tenant workspace isolation across workspaces and protects share previews', async () => {
@@ -224,6 +266,249 @@ describe('Cloudflare Worker + D1 Multi-Tenant Backend & 2-Patient / 1-Provider S
       token: tenantB.token,
     });
     expect(crossDelete.status).toBe(403);
+  });
+
+  it('atomically records treatments, validates FDI and enforces unique catalog names', async () => {
+    const demoRes = await callApi(env, '/api/auth/demo', { method: 'POST' });
+    const demo = (await demoRes.json()) as { token: string; workspace: { id: string } };
+
+    // Validation rejects invalid FDI before writing anything
+    const invalidTreatment = await callApi(env, '/api/treatments/record', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        transaction: {
+          patientId: 'pat_seed_01',
+          patientName: 'Valentina Sofía Rodríguez Méndez',
+          type: 'charge',
+          concept: 'Resina inválida',
+          amount: 1200,
+          currency: 'UYU',
+        },
+        evolution: { procedure: 'Resina', description: 'Test', toothFdi: '49' },
+      },
+    });
+    expect(invalidTreatment.status).toBe(400);
+    let countRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM financial_transactions WHERE concept = ?`
+    )
+      .bind('Resina inválida')
+      .first<{ cnt: number }>();
+    expect(countRow?.cnt).toBe(0);
+
+    // Evolution creation persists sourceTreatmentItemId and normalizes FDI
+    const seedEvo = await callApi(env, '/api/evolutions', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientId: 'pat_seed_01',
+        procedure: 'Control',
+        description: 'Control inicial',
+        toothFdi: '36',
+        sourceTreatmentPlanId: 'plan_atomic',
+        sourceTreatmentItemId: 'item_atomic',
+      },
+    });
+    expect(seedEvo.status).toBe(201);
+    const seededEvolution = (await seedEvo.json()) as {
+      evolution: { toothFdi: string; sourceTreatmentItemId: string };
+    };
+    expect(seededEvolution.evolution.toothFdi).toBe('3.6');
+    expect(seededEvolution.evolution.sourceTreatmentItemId).toBe('item_atomic');
+
+    // Unique conflict in the evolution insert rolls back the charge in the same batch
+    const failedRecord = await callApi(env, '/api/treatments/record', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        transaction: {
+          patientId: 'pat_seed_01',
+          patientName: 'Valentina Sofía Rodríguez Méndez',
+          type: 'charge',
+          concept: 'Cargo que debe revertirse',
+          amount: 2000,
+          currency: 'UYU',
+          sourceTreatmentPlanId: 'plan_atomic',
+          sourceTreatmentItemId: 'item_atomic',
+        },
+        evolution: {
+          patientId: 'pat_seed_01',
+          procedure: 'Control',
+          description: 'Duplicado',
+          toothFdi: '3.6',
+          sourceTreatmentPlanId: 'plan_atomic',
+          sourceTreatmentItemId: 'item_atomic',
+        },
+      },
+    });
+    expect(failedRecord.status).toBe(409);
+    countRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM financial_transactions WHERE concept = ?`
+    )
+      .bind('Cargo que debe revertirse')
+      .first<{ cnt: number }>();
+    expect(countRow?.cnt).toBe(0);
+
+    // Successful atomic record creates charge + linked evolution
+    const okRecord = await callApi(env, '/api/treatments/record', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        transaction: {
+          patientId: 'pat_seed_01',
+          patientName: 'Valentina Sofía Rodríguez Méndez',
+          type: 'charge',
+          concept: 'Resina pieza 16',
+          amount: 2500,
+          currency: 'UYU',
+          paymentMethod: 'cargo_clinico',
+          date: '2026-12-15',
+          sourceTreatmentPlanId: 'plan_atomic',
+          sourceTreatmentItemId: 'item_ok',
+        },
+        evolution: {
+          procedure: 'Resina',
+          description: 'Restauración realizada',
+          toothFdi: '16',
+          sourceTreatmentPlanId: 'plan_atomic',
+          sourceTreatmentItemId: 'item_ok',
+        },
+      },
+    });
+    expect(okRecord.status).toBe(201);
+    const recorded = (await okRecord.json()) as {
+      transaction: {
+        id: string;
+        concept: string;
+        amount: number;
+        sourceTreatmentItemId: string;
+      };
+      evolution: { toothFdi: string; sourceTreatmentItemId: string; procedure: string };
+    };
+    expect(recorded.transaction.concept).toBe('Resina pieza 16');
+    expect(recorded.transaction.amount).toBe(2500);
+    expect(recorded.transaction.sourceTreatmentItemId).toBe('item_ok');
+    expect(recorded.evolution.toothFdi).toBe('1.6');
+    expect(recorded.evolution.sourceTreatmentItemId).toBe('item_ok');
+
+    // Same plan item cannot create a second evolution
+    const duplicateEvo = await callApi(env, '/api/evolutions', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientId: 'pat_seed_01',
+        procedure: 'Resina',
+        description: 'Otra',
+        sourceTreatmentPlanId: 'plan_atomic',
+        sourceTreatmentItemId: 'item_ok',
+      },
+    });
+    expect(duplicateEvo.status).toBe(409);
+
+    // Treatment plan items validate and normalize FDI
+    const invalidPlan = await callApi(env, '/api/treatment-plans', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientId: 'pat_seed_01',
+        title: 'Plan FDI inválida',
+        items: [{ id: 'i1', procedure: 'Resina', toothFdi: '19' }],
+      },
+    });
+    expect(invalidPlan.status).toBe(400);
+    const validPlan = await callApi(env, '/api/treatment-plans', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientId: 'pat_seed_01',
+        title: 'Plan FDI normalizada',
+        items: [
+          {
+            id: 'i1',
+            procedure: 'Resina',
+            toothFdi: '26',
+            quantity: 1,
+            unitPrice: 1000,
+            completed: false,
+          },
+        ],
+      },
+    });
+    expect(validPlan.status).toBe(201);
+    const planBody = (await validPlan.json()) as {
+      plan: { items: Array<{ toothFdi?: string }> };
+    };
+    expect(planBody.plan.items[0].toothFdi).toBe('2.6');
+
+    // Lab orders validate and normalize FDI on create and patch
+    const invalidLab = await callApi(env, '/api/lab-orders', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientName: 'Valentina Sofía Rodríguez Méndez',
+        workType: 'Corona',
+        toothFdi: '59',
+      },
+    });
+    expect(invalidLab.status).toBe(400);
+    const validLab = await callApi(env, '/api/lab-orders', {
+      method: 'POST',
+      token: demo.token,
+      body: {
+        patientName: 'Valentina Sofía Rodríguez Méndez',
+        workType: 'Corona',
+        toothFdi: '48',
+      },
+    });
+    expect(validLab.status).toBe(201);
+    const labBody = (await validLab.json()) as {
+      order: { id: string; toothFdi?: string };
+    };
+    expect(labBody.order.toothFdi).toBe('4.8');
+    const invalidLabPatch = await callApi(env, `/api/lab-orders/${labBody.order.id}`, {
+      method: 'PATCH',
+      token: demo.token,
+      body: { toothFdi: '50' },
+    });
+    expect(invalidLabPatch.status).toBe(400);
+
+    // Treatment catalog blocks duplicate active names (case/space-insensitive)
+    const catCreate = await callApi(env, '/api/treatment-catalog', {
+      method: 'POST',
+      token: demo.token,
+      body: { name: 'Resina unica test', defaultPrice: 1000, currency: 'UYU' },
+    });
+    expect(catCreate.status).toBe(201);
+    const catItem = (await catCreate.json()) as { item: { id: string } };
+    const catDuplicate = await callApi(env, '/api/treatment-catalog', {
+      method: 'POST',
+      token: demo.token,
+      body: { name: '  RESINA UNICA TEST  ', defaultPrice: 1500, currency: 'UYU' },
+    });
+    expect(catDuplicate.status).toBe(409);
+    const catSecond = await callApi(env, '/api/treatment-catalog', {
+      method: 'POST',
+      token: demo.token,
+      body: { name: 'Otra prestacion test', defaultPrice: 800, currency: 'UYU' },
+    });
+    expect(catSecond.status).toBe(201);
+    const catSecondBody = (await catSecond.json()) as { item: { id: string } };
+    const catPatchDuplicate = await callApi(
+      env,
+      `/api/treatment-catalog/${catSecondBody.item.id}`,
+      {
+        method: 'PATCH',
+        token: demo.token,
+        body: { name: 'resina unica test' },
+      }
+    );
+    expect(catPatchDuplicate.status).toBe(409);
+    const catIdCollision = await callApi(env, '/api/treatment-catalog', {
+      method: 'POST',
+      token: demo.token,
+      body: { id: catItem.item.id, name: 'Nombre distinto test', defaultPrice: 100, currency: 'UYU' },
+    });
+    expect(catIdCollision.status).toBe(409);
   });
 
   it('requires authentication on /api/groq-transcribe and serves valid ICS calendar feeds', async () => {

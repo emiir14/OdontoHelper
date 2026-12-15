@@ -32,6 +32,9 @@ jobs:
       - name: Tipos
         run: npm run lint
 
+      - name: Esquema sincronizado
+        run: npm run schema:check
+
       - name: Tests
         run: npx vitest run
 

@@ -3,6 +3,10 @@ import {
   isValidCalendarFeedToken,
 } from '../src/core/clinic/calendarFeed.ts';
 import {
+  FDI_TOOTH_ERROR_MESSAGE,
+  normalizeFdiTooth,
+} from '../src/core/clinical/fdi.ts';
+import {
   calculateDelegationCommissionUsd,
   DEFAULT_REFERRAL_COMMISSION_CAP_USD,
   DEFAULT_REFERRAL_COMMISSION_PCT,
@@ -305,6 +309,69 @@ function asOptNum(val: unknown): number | null {
   if (val === null || val === undefined || val === '') return null;
   const parsed = typeof val === 'number' ? val : Number(val);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseFdiField(value: unknown): { value: string | null; error: string | null } {
+  const raw = asOptStr(value);
+  if (!raw) return { value: null, error: null };
+  const normalized = normalizeFdiTooth(raw);
+  if (!normalized) return { value: null, error: FDI_TOOTH_ERROR_MESSAGE };
+  return { value: normalized, error: null };
+}
+
+function normalizeTreatmentPlanItems(rawItems: unknown): {
+  items: unknown[];
+  error: string | null;
+} {
+  if (!Array.isArray(rawItems)) return { items: [], error: null };
+  const items: unknown[] = [];
+  for (const raw of rawItems) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      items.push(raw);
+      continue;
+    }
+    const item: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+    const parsed = parseFdiField(item.toothFdi);
+    if (parsed.error) return { items: [], error: parsed.error };
+    if (parsed.value) {
+      item.toothFdi = parsed.value;
+    } else if (typeof item.toothFdi === 'string') {
+      delete item.toothFdi;
+    }
+    items.push(item);
+  }
+  return { items, error: null };
+}
+
+function isUniqueConstraintError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    let message = '';
+    let code = '';
+    if (typeof current === 'string') {
+      message = current;
+    } else if (current instanceof Error) {
+      message = current.message;
+    } else if (typeof current === 'object') {
+      const record = current as Record<string, unknown>;
+      if (typeof record.message === 'string') message = record.message;
+      if (typeof record.code === 'string') code = record.code;
+    }
+    if (
+      /unique constraint failed/i.test(message) ||
+      /sqlite_constraint_unique/i.test(message) ||
+      /unique/i.test(code)
+    ) {
+      return true;
+    }
+    current =
+      typeof current === 'object' && current !== null && 'cause' in current
+        ? (current as { cause?: unknown }).cause
+        : null;
+  }
+  return false;
 }
 
 function decodeDataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
@@ -1650,29 +1717,46 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (duplicate) {
         return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
       }
+      const requestedId = asOptStr(body.id);
+      if (requestedId) {
+        const existingById = await env.DB
+          .prepare(`SELECT id FROM treatment_catalog WHERE id = ? LIMIT 1`)
+          .bind(requestedId)
+          .first<{ id: string }>();
+        if (existingById) {
+          return errorJson('Ya existe un tratamiento con ese identificador.', 409);
+        }
+      }
       const now = Date.now();
-      const id = asOptStr(body.id) || generateRecordId('tcat');
-      await env.DB
-        .prepare(
-          `INSERT INTO treatment_catalog (
-             id, workspace_id, code, name, category, default_price, currency,
-             default_duration_min, is_active, created_at, updated_at, deleted_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-        )
-        .bind(
-          id,
-          wsId,
-          asOptStr(body.code),
-          name,
-          asOptStr(body.category) || 'General',
-          Math.max(0, defaultPrice),
-          asOptStr(body.currency) || 'UYU',
-          asOptNum(body.defaultDurationMin),
-          body.isActive === false ? 0 : 1,
-          asOptNum(body.createdAt) || now,
-          now
-        )
-        .run();
+      const id = requestedId || generateRecordId('tcat');
+      try {
+        await env.DB
+          .prepare(
+            `INSERT INTO treatment_catalog (
+               id, workspace_id, code, name, category, default_price, currency,
+               default_duration_min, is_active, created_at, updated_at, deleted_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(
+            id,
+            wsId,
+            asOptStr(body.code),
+            name,
+            asOptStr(body.category) || 'General',
+            Math.max(0, defaultPrice),
+            asOptStr(body.currency) || 'UYU',
+            asOptNum(body.defaultDurationMin),
+            body.isActive === false ? 0 : 1,
+            asOptNum(body.createdAt) || now,
+            now
+          )
+          .run();
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
+        }
+        throw err;
+      }
       const row = await env.DB.prepare(`SELECT * FROM treatment_catalog WHERE id = ?`).bind(id).first();
       return json({ ok: true, item: row ? mapTreatmentCatalogRow(row) : null }, 201);
     }
@@ -1705,26 +1789,33 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (duplicate) {
         return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
       }
-      await env.DB
-        .prepare(
-          `UPDATE treatment_catalog SET
-             code = ?, name = ?, category = ?, default_price = ?, currency = ?,
-             default_duration_min = ?, is_active = ?, updated_at = ?
-           WHERE id = ? AND workspace_id = ?`
-        )
-        .bind(
-          asOptStr(merged.code),
-          cleanName,
-          asOptStr(merged.category) || 'General',
-          Math.max(0, Number(merged.defaultPrice) || 0),
-          merged.currency || 'UYU',
-          asOptNum(merged.defaultDurationMin),
-          merged.isActive ? 1 : 0,
-          merged.updatedAt,
-          id,
-          wsId
-        )
-        .run();
+      try {
+        await env.DB
+          .prepare(
+            `UPDATE treatment_catalog SET
+               code = ?, name = ?, category = ?, default_price = ?, currency = ?,
+               default_duration_min = ?, is_active = ?, updated_at = ?
+             WHERE id = ? AND workspace_id = ?`
+          )
+          .bind(
+            asOptStr(merged.code),
+            cleanName,
+            asOptStr(merged.category) || 'General',
+            Math.max(0, Number(merged.defaultPrice) || 0),
+            merged.currency || 'UYU',
+            asOptNum(merged.defaultDurationMin),
+            merged.isActive ? 1 : 0,
+            merged.updatedAt,
+            id,
+            wsId
+          )
+          .run();
+      } catch (err) {
+        if (isUniqueConstraintError(err)) {
+          return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
+        }
+        throw err;
+      }
       const updated = await env.DB.prepare(`SELECT * FROM treatment_catalog WHERE id = ?`).bind(id).first();
       return json({ ok: true, item: updated ? mapTreatmentCatalogRow(updated) : null });
     }
@@ -2511,35 +2602,45 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (!patientId || !procedure) return errorJson('Paciente y procedimiento son obligatorios.');
     const access = await hasPatientAccess(env.DB, wsId, patientId);
     if (!access.allowed) return errorJson('No tenés acceso a este paciente.', 403);
+    const toothParsed = parseFdiField(body.toothFdi);
+    if (toothParsed.error) return errorJson(toothParsed.error);
     const now = Date.now();
     const id = asOptStr(body.id) || generateRecordId('evo');
-    await env.DB
-      .prepare(
-        `INSERT INTO clinical_evolutions (
-           id, workspace_id, patient_id, date, tooth_fdi, procedure, description,
-           highlight_color, professional_id, professional_name, author_user_id, author_workspace_id,
-           session_id, source_treatment_plan_id, created_at, updated_at, deleted_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-      )
-      .bind(
-        id,
-        wsId,
-        patientId,
-        asOptStr(body.date) || new Date().toISOString().slice(0, 10),
-        asOptStr(body.toothFdi),
-        procedure,
-        String(body.description || ''),
-        asOptStr(body.highlightColor) || 'default',
-        asOptStr(body.professionalId),
-        asOptStr(body.professionalName) || auth.fullName,
-        auth.userId,
-        wsId,
-        asOptStr(body.sourceSessionId),
-        asOptStr(body.sourceTreatmentPlanId),
-        asOptNum(body.createdAt) || now,
-        now
-      )
-      .run();
+    try {
+      await env.DB
+        .prepare(
+          `INSERT INTO clinical_evolutions (
+             id, workspace_id, patient_id, date, tooth_fdi, procedure, description,
+             highlight_color, professional_id, professional_name, author_user_id, author_workspace_id,
+             session_id, source_treatment_plan_id, source_treatment_item_id, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          id,
+          wsId,
+          patientId,
+          asOptStr(body.date) || new Date().toISOString().slice(0, 10),
+          toothParsed.value,
+          procedure,
+          String(body.description || ''),
+          asOptStr(body.highlightColor) || 'default',
+          asOptStr(body.professionalId),
+          asOptStr(body.professionalName) || auth.fullName,
+          auth.userId,
+          wsId,
+          asOptStr(body.sourceSessionId),
+          asOptStr(body.sourceTreatmentPlanId),
+          asOptStr(body.sourceTreatmentItemId),
+          asOptNum(body.createdAt) || now,
+          now
+        )
+        .run();
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        return errorJson('Ya hay una evolución registrada para esta prestación.', 409);
+      }
+      throw err;
+    }
     const row = await env.DB.prepare(`SELECT * FROM clinical_evolutions WHERE id = ?`).bind(id).first();
     return json({ ok: true, evolution: row ? mapEvolutionRow(row) : null }, 201);
   }
@@ -2557,6 +2658,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapEvolutionRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      const toothParsed = parseFdiField(merged.toothFdi);
+      if (toothParsed.error) return errorJson(toothParsed.error);
       await env.DB
         .prepare(
           `UPDATE clinical_evolutions SET
@@ -2566,7 +2669,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         )
         .bind(
           merged.date,
-          asOptStr(merged.toothFdi),
+          toothParsed.value,
           merged.procedure,
           merged.description,
           merged.highlightColor,
@@ -2734,6 +2837,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const patientId = asOptStr(body.patientId);
     const title = asOptStr(body.title);
     if (!patientId || !title) return errorJson('Paciente y título son obligatorios.');
+    const itemsParsed = normalizeTreatmentPlanItems(Array.isArray(body.items) ? body.items : []);
+    if (itemsParsed.error) return errorJson(itemsParsed.error);
     const now = Date.now();
     const id = asOptStr(body.id) || generateRecordId('plan');
     await env.DB
@@ -2749,7 +2854,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         patientId,
         asOptStr(body.patientName) || 'Paciente',
         title,
-        JSON.stringify(Array.isArray(body.items) ? body.items : []),
+        JSON.stringify(itemsParsed.items),
         asOptStr(body.currency) || 'UYU',
         asOptStr(body.status) || 'borrador',
         asOptStr(body.professionalId),
@@ -2777,6 +2882,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapTreatmentPlanRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      const itemsParsed = normalizeTreatmentPlanItems(merged.items || []);
+      if (itemsParsed.error) return errorJson(itemsParsed.error);
       await env.DB
         .prepare(
           `UPDATE treatment_plans SET
@@ -2787,7 +2894,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         .bind(
           merged.patientName,
           merged.title,
-          JSON.stringify(merged.items || []),
+          JSON.stringify(itemsParsed.items),
           merged.currency,
           merged.status,
           asOptStr(merged.professionalId),
@@ -2805,6 +2912,175 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (method === 'DELETE') {
       return handleSoftDeleteById(env.DB, 'treatment_plans', wsId, id);
     }
+  }
+
+  // Atomic treatment record: charge + optional clinical evolution in one D1 batch
+  if (path === '/api/treatments/record' && method === 'POST') {
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const txRaw = body.transaction;
+    if (!txRaw || typeof txRaw !== 'object' || Array.isArray(txRaw)) {
+      return errorJson('Faltan los datos del movimiento.');
+    }
+    const txInput = txRaw as Record<string, unknown>;
+    const concept = asOptStr(txInput.concept);
+    const amount = asOptNum(txInput.amount);
+    if (!concept) return errorJson('El concepto es obligatorio.');
+    if (amount === null || amount < 0) return errorJson('Ingresá un monto válido.');
+    const txType = asOptStr(txInput.type) || 'charge';
+    const txCurrency = asOptStr(txInput.currency) || 'UYU';
+    const patientId = asOptStr(txInput.patientId);
+    if (patientId) {
+      const access = await hasPatientAccess(env.DB, wsId, patientId);
+      if (!access.allowed) return errorJson('No tenés acceso a este paciente.', 403);
+    }
+
+    let evolutionInput: Record<string, unknown> | null = null;
+    if (body.evolution !== undefined && body.evolution !== null) {
+      if (typeof body.evolution !== 'object' || Array.isArray(body.evolution)) {
+        return errorJson('Datos inválidos.');
+      }
+      evolutionInput = body.evolution as Record<string, unknown>;
+    }
+
+    let evoPatientId: string | null = null;
+    let evoProcedure: string | null = null;
+    let evoTooth: string | null = null;
+    let evoDescription = '';
+    let evoHighlight = 'default';
+    if (evolutionInput) {
+      if (!patientId) return errorJson('La evolución clínica requiere un paciente.');
+      const requestedPatientId = asOptStr(evolutionInput.patientId);
+      if (requestedPatientId && requestedPatientId !== patientId) {
+        return errorJson('El paciente de la evolución no coincide con el movimiento.');
+      }
+      evoPatientId = patientId;
+      evoProcedure = asOptStr(evolutionInput.procedure);
+      if (!evoProcedure) return errorJson('La prestación de la evolución es obligatoria.');
+      const toothParsed = parseFdiField(evolutionInput.toothFdi);
+      if (toothParsed.error) return errorJson(toothParsed.error);
+      evoTooth = toothParsed.value;
+      evoDescription = String(evolutionInput.description || '');
+      evoHighlight = asOptStr(evolutionInput.highlightColor) || 'default';
+    }
+
+    const now = Date.now();
+    const txId = asOptStr(txInput.id) || generateRecordId('tx');
+    const evoId = evolutionInput ? asOptStr(evolutionInput.id) || generateRecordId('evo') : null;
+    const sourceTreatmentPlanId =
+      asOptStr(evolutionInput?.sourceTreatmentPlanId) ?? asOptStr(txInput.sourceTreatmentPlanId);
+    const sourceTreatmentItemId =
+      asOptStr(evolutionInput?.sourceTreatmentItemId) ?? asOptStr(txInput.sourceTreatmentItemId);
+
+    const statements = [
+      env.DB
+        .prepare(
+          `INSERT INTO financial_transactions (
+             id, workspace_id, date, type, concept, amount, currency, payment_method,
+             patient_id, patient_name, receipt_number, treatment_plan_id, source_treatment_item_id,
+             professional_id, professional_name, notes, created_at, updated_at, deleted_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+        )
+        .bind(
+          txId,
+          wsId,
+          asOptStr(txInput.date) || new Date().toISOString().slice(0, 10),
+          txType,
+          concept,
+          amount,
+          txCurrency,
+          asOptStr(txInput.paymentMethod) || 'efectivo',
+          patientId,
+          asOptStr(txInput.patientName),
+          asOptStr(txInput.receiptNumber),
+          sourceTreatmentPlanId,
+          sourceTreatmentItemId,
+          asOptStr(txInput.professionalId),
+          asOptStr(txInput.professionalName),
+          asOptStr(txInput.notes),
+          asOptNum(txInput.createdAt) || now,
+          now
+        ),
+    ];
+    if (evolutionInput && evoId && evoPatientId && evoProcedure) {
+      statements.push(
+        env.DB
+          .prepare(
+            `INSERT INTO clinical_evolutions (
+               id, workspace_id, patient_id, date, tooth_fdi, procedure, description,
+               highlight_color, professional_id, professional_name, author_user_id, author_workspace_id,
+               session_id, source_treatment_plan_id, source_treatment_item_id, created_at, updated_at, deleted_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(
+            evoId,
+            wsId,
+            evoPatientId,
+            asOptStr(evolutionInput.date) ||
+              asOptStr(txInput.date) ||
+              new Date().toISOString().slice(0, 10),
+            evoTooth,
+            evoProcedure,
+            evoDescription,
+            evoHighlight,
+            asOptStr(evolutionInput.professionalId) ?? asOptStr(txInput.professionalId),
+            asOptStr(evolutionInput.professionalName) ||
+              asOptStr(txInput.professionalName) ||
+              auth.fullName,
+            auth.userId,
+            wsId,
+            asOptStr(evolutionInput.sourceSessionId),
+            sourceTreatmentPlanId,
+            sourceTreatmentItemId,
+            asOptNum(evolutionInput.createdAt) || now,
+            now
+          )
+      );
+    }
+
+    try {
+      await env.DB.batch(statements);
+    } catch (err) {
+      if (isUniqueConstraintError(err)) {
+        return errorJson('Ya existe un registro con ese identificador o prestación.', 409);
+      }
+      throw err;
+    }
+
+    let accruedResult: { commission: ReferralCommission; share: PatientShareLink } | null = null;
+    if (txType === 'charge' && patientId && amount > 0) {
+      try {
+        accruedResult = await accrueDelegationCommissionIfEligible(env.DB, {
+          recipientWorkspaceId: wsId,
+          patientId,
+          sourceType: 'transaction',
+          sourceId: txId,
+          treatmentConcept: concept,
+          amount,
+          currency: txCurrency,
+          now,
+        });
+      } catch (err) {
+        console.error('No se pudo acreditar la comisión de derivación:', err);
+      }
+    }
+
+    const [txRow, evoRow] = await Promise.all([
+      env.DB.prepare(`SELECT * FROM financial_transactions WHERE id = ?`).bind(txId).first(),
+      evoId
+        ? env.DB.prepare(`SELECT * FROM clinical_evolutions WHERE id = ?`).bind(evoId).first()
+        : Promise.resolve(null),
+    ]);
+    return json(
+      {
+        ok: true,
+        transaction: txRow ? mapTransactionRow(txRow) : null,
+        evolution: evoRow ? mapEvolutionRow(evoRow) : null,
+        accruedCommission: accruedResult?.commission || null,
+        updatedShare: accruedResult?.share || null,
+      },
+      201
+    );
   }
 
   // Financial transactions (accrues 10% capped at USD 100 for future treatments on delegated patients)
@@ -2930,6 +3206,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const patientName = asOptStr(body.patientName);
     const workType = asOptStr(body.workType);
     if (!patientName || !workType) return errorJson('Paciente y trabajo son obligatorios.');
+    const toothParsed = parseFdiField(body.toothFdi);
+    if (toothParsed.error) return errorJson(toothParsed.error);
     const now = Date.now();
     const id = asOptStr(body.id) || generateRecordId('lab');
     await env.DB
@@ -2948,7 +3226,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         asOptStr(body.providerId),
         asOptStr(body.providerName),
         workType,
-        asOptStr(body.toothFdi),
+        toothParsed.value,
         asOptStr(body.shade),
         asOptStr(body.status) || 'sin_enviar',
         asOptStr(body.sentDate),
@@ -2978,6 +3256,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapLabOrderRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      const toothParsed = parseFdiField(merged.toothFdi);
+      if (toothParsed.error) return errorJson(toothParsed.error);
       await env.DB
         .prepare(
           `UPDATE lab_orders SET
@@ -2992,7 +3272,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           asOptStr(merged.providerId),
           asOptStr(merged.providerName),
           merged.workType,
-          asOptStr(merged.toothFdi),
+          toothParsed.value,
           asOptStr(merged.shade),
           merged.status,
           asOptStr(merged.sentDate),

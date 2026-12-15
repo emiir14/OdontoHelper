@@ -295,6 +295,7 @@ export function mapEvolutionRow(row: Row): ClinicalEvolutionEntry {
     authorWorkspaceId: str(row.author_workspace_id),
     sourceSessionId: str(row.session_id),
     sourceTreatmentPlanId: str(row.source_treatment_plan_id),
+    sourceTreatmentItemId: str(row.source_treatment_item_id),
     createdAt: num(row.created_at),
     updatedAt: num(row.updated_at),
     deletedAt: optNum(row.deleted_at) ?? null,

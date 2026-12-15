@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CURRENCY, getCurrencyMeta, toLocalIsoDate } from '../core/clinic/clinicHelpers';
+import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { LabOrder, LabOrderStatus } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
@@ -52,6 +53,8 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
   const [status, setStatus] = useState<LabOrderStatus>(order?.status || 'sin_enviar');
   const [notes, setNotes] = useState(order?.notes || '');
   const [saving, setSaving] = useState(false);
+  const normalizedTooth = normalizeFdiTooth(toothFdi);
+  const toothFdiInvalid = toothFdi.trim() !== '' && !normalizedTooth;
 
   useEffect(() => {
     setPatientId(order?.patientId || lockedPatient?.id || '');
@@ -101,6 +104,10 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
       showToast('Ingresá un costo válido mayor o igual a 0.', 'warning');
       return;
     }
+    if (toothFdiInvalid) {
+      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
+      return;
+    }
 
     const payload = {
       patientId: pat?.id || undefined,
@@ -108,7 +115,7 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
       providerId: prov?.id || (providerId ? providerId : undefined),
       providerName: resolvedProviderName || undefined,
       workType: workType.trim(),
-      toothFdi: toothFdi.trim() || undefined,
+      toothFdi: normalizedTooth || undefined,
       shade: shade.trim() || undefined,
       sentDate: sentDate || undefined,
       dueDate: dueDate || undefined,
@@ -247,9 +254,22 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
               type="text"
               value={toothFdi}
               onChange={(e) => setToothFdi(e.target.value)}
+              onBlur={() => {
+                if (normalizedTooth && normalizedTooth !== toothFdi) {
+                  setToothFdi(normalizedTooth);
+                }
+              }}
               placeholder="2.1"
-              className={inputMonoClass}
+              aria-invalid={toothFdiInvalid}
+              className={`${inputMonoClass} ${
+                toothFdiInvalid ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            {toothFdiInvalid && (
+              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                {FDI_TOOTH_ERROR_MESSAGE}
+              </p>
+            )}
           </div>
           <div>
             <label className={labelClass}>Color (Vita)</label>

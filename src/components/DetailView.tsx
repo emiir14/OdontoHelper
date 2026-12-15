@@ -458,10 +458,10 @@ export const DetailView: React.FC = () => {
         confirmText: 'Volver a transcribir',
         cancelText: 'Cancelar',
         isDestructive: true,
-        onConfirm: () => startTranscription(activeSession.id, { forceRetranscribe: true }),
+        onConfirm: () => startTranscription(activeSession.id),
       });
     } else {
-      startTranscription(activeSession.id, { forceRetranscribe: true });
+      startTranscription(activeSession.id);
     }
   };
 
@@ -1470,7 +1470,7 @@ export const DetailView: React.FC = () => {
                       <button
                         onClick={() => {
                           updateGroqConfig({ consentAccepted: true });
-                          void startTranscription(activeSession.id, { forceRetranscribe: true });
+                          void startTranscription(activeSession.id);
                         }}
                         className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                       >

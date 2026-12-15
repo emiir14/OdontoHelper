@@ -609,6 +609,7 @@ describe('OdontoHelper Clinic Workflows (Personal Profile, Evolution, Budget -> 
         toothFdi: '1.6',
         procedure: 'Restauración con composite',
         sourceTreatmentPlanId: 'plan_1',
+        sourceTreatmentItemId: 'item_1',
       })
     );
     expect(txCreateSpy).toHaveBeenCalledWith(
@@ -620,6 +621,124 @@ describe('OdontoHelper Clinic Workflows (Personal Profile, Evolution, Budget -> 
         sourceTreatmentPlanId: 'plan_1',
         sourceTreatmentItemId: 'item_1',
       })
+    );
+  });
+
+  it('matches evolutions by exact sourceTreatmentItemId without colliding with sibling items', async () => {
+    vi.spyOn(treatmentPlanRepo, 'update').mockResolvedValue(undefined);
+    const evolCreateSpy = vi.spyOn(evolutionRepo, 'create').mockResolvedValue(undefined);
+    vi.spyOn(financialTxRepo, 'create').mockResolvedValue(undefined);
+
+    const basePlan = useAppStore.getState().treatmentPlans[0];
+    const baseItem = basePlan.items[0];
+    useAppStore.setState({
+      treatmentPlans: [
+        {
+          ...basePlan,
+          items: [baseItem, { ...baseItem, id: 'item_2' }],
+        },
+      ],
+      clinicalEvolutions: [
+        {
+          id: 'evo_item_2',
+          workspaceId: 'ws_test',
+          patientId: 'pat_1',
+          date: '2026-12-15',
+          toothFdi: '1.6',
+          procedure: baseItem.procedure,
+          description: 'Prestación de item_2 con el mismo procedimiento y pieza',
+          highlightColor: 'teal',
+          sourceTreatmentPlanId: 'plan_1',
+          sourceTreatmentItemId: 'item_2',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+
+    await useAppStore.getState().toggleTreatmentItemCompleted('plan_1', 'item_1');
+
+    expect(evolCreateSpy).toHaveBeenCalledTimes(1);
+    expect(evolCreateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceTreatmentPlanId: 'plan_1',
+        sourceTreatmentItemId: 'item_1',
+      })
+    );
+  });
+
+  it('keeps legacy fallback for evolutions without sourceTreatmentItemId', async () => {
+    vi.spyOn(treatmentPlanRepo, 'update').mockResolvedValue(undefined);
+    const evolCreateSpy = vi.spyOn(evolutionRepo, 'create').mockResolvedValue(undefined);
+    vi.spyOn(financialTxRepo, 'create').mockResolvedValue(undefined);
+
+    useAppStore.setState({
+      clinicalEvolutions: [
+        {
+          id: 'evo_legacy',
+          workspaceId: 'ws_test',
+          patientId: 'pat_1',
+          date: '2026-12-15',
+          toothFdi: '1.6',
+          procedure: 'Restauración con composite',
+          description: 'Evolución legacy sin vínculo a ítem',
+          highlightColor: 'teal',
+          sourceTreatmentPlanId: 'plan_1',
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+
+    await useAppStore.getState().toggleTreatmentItemCompleted('plan_1', 'item_1');
+
+    expect(evolCreateSpy).not.toHaveBeenCalled();
+  });
+
+  it('persists treatment and evolution through the atomic recordTreatment flow', async () => {
+    const recordSpy = vi.spyOn(financialTxRepo, 'recordTreatment').mockImplementation(
+      async ({ transaction, evolution }) => ({
+        transaction: { ...transaction, id: 'ftx_server_1', createdAt: 10, updatedAt: 10 },
+        evolution: evolution
+          ? { ...evolution, id: 'evo_server_1', createdAt: 10, updatedAt: 10 }
+          : null,
+        accruedCommission: null,
+        updatedShare: null,
+      })
+    );
+
+    const result = await useAppStore.getState().recordTreatment({
+      transaction: {
+        patientId: 'pat_1',
+        patientName: 'Lucía Fernández',
+        type: 'charge',
+        currency: 'ARS',
+        amount: 1000,
+        paymentMethod: 'cargo_clinico',
+        concept: 'Resina (Pieza 1.6)',
+        date: '2026-12-15',
+      },
+      evolution: {
+        patientId: 'pat_1',
+        date: '2026-12-15',
+        toothFdi: '16',
+        procedure: 'Resina',
+        description: 'Restauración realizada',
+        highlightColor: 'teal',
+      },
+    });
+
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    const callArg = recordSpy.mock.calls[0][0];
+    expect(callArg.evolution?.toothFdi).toBe('1.6');
+    expect(result.transaction?.id).toBe('ftx_server_1');
+    expect(result.evolution?.id).toBe('evo_server_1');
+    expect(result.evolution?.toothFdi).toBe('1.6');
+    expect(
+      useAppStore.getState().financialTransactions.some((t) => t.id === 'ftx_server_1')
+    ).toBe(true);
+    expect(useAppStore.getState().clinicalEvolutions.some((e) => e.id === 'evo_server_1')).toBe(
+      true
     );
   });
 

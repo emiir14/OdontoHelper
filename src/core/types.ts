@@ -439,6 +439,7 @@ export interface ClinicalEvolutionEntry {
   authorWorkspaceId?: string;
   sourceSessionId?: string;
   sourceTreatmentPlanId?: string;
+  sourceTreatmentItemId?: string;
   createdAt: number;
   updatedAt: number;
   deletedAt?: number | null;

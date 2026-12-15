@@ -366,8 +366,21 @@ async function ensureColumnExists(
   }
 }
 
+async function ensureColumnDropped(
+  db: D1Database,
+  table: string,
+  column: string
+): Promise<void> {
+  const res = await db.prepare(`PRAGMA table_info(${table})`).all<{ name: string }>();
+  const exists = res.results.some((col) => col.name === column);
+  if (exists) {
+    await db.prepare(`ALTER TABLE ${table} DROP COLUMN ${column}`).run();
+  }
+}
+
 async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
   await ensureColumnExists(db, 'sessions', 'intake_target', 'TEXT');
+  await ensureColumnExists(db, 'clinical_evolutions', 'source_treatment_item_id', 'TEXT');
   await ensureColumnExists(db, 'users', 'founding_slot', 'INTEGER');
   await ensureColumnExists(db, 'settings', 'usd_exchange_rate', 'REAL NOT NULL DEFAULT 42');
   await ensureColumnExists(db, 'settings', 'catalog_seeded', 'INTEGER NOT NULL DEFAULT 0');
@@ -377,6 +390,16 @@ async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
   await ensureColumnExists(db, 'workspace_subscriptions', 'is_founding_promo', 'INTEGER NOT NULL DEFAULT 0');
   await ensureColumnExists(db, 'workspace_subscriptions', 'founding_slot', 'INTEGER');
   await ensureColumnExists(db, 'workspace_subscriptions', 'daily_recording_limit_sec', 'INTEGER');
+
+  await ensureColumnDropped(db, 'settings', 'audio_cloud_tier');
+  await ensureColumnDropped(db, 'settings', 'audio_cloud_auto_sync');
+  await ensureColumnDropped(db, 'sessions', 'recorded_device_id');
+  await ensureColumnDropped(db, 'sessions', 'recorded_device_label');
+  await ensureColumnDropped(db, 'sessions', 'audio_cloud_status');
+  await ensureColumnDropped(db, 'sessions', 'audio_cloud_key');
+  await ensureColumnDropped(db, 'sessions', 'audio_cloud_bytes');
+  await ensureColumnDropped(db, 'sessions', 'audio_cloud_codec');
+  await ensureColumnDropped(db, 'sessions', 'audio_cloud_duration_sec');
 
   // One-time backfill of default dental treatment catalog for existing workspaces that have not been seeded yet
   const unseeded = await db
@@ -413,7 +436,7 @@ const initializedDbs = new WeakMap<object, Promise<void>>();
  * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
  * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
  */
-const SCHEMA_VERSION = '2026-12-15.1';
+const SCHEMA_VERSION = '2026-12-15.2';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const existing = initializedDbs.get(db as unknown as object);
@@ -433,9 +456,23 @@ export async function ensureDatabaseReady(db: D1Database): Promise<void> {
       return;
     }
 
-    const schemaBatch = INIT_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
-    await runBatchChunked(db, schemaBatch);
+    const tableStatements = INIT_SCHEMA_STATEMENTS.filter(
+      (sql) => !/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
+    );
+    const indexStatements = INIT_SCHEMA_STATEMENTS.filter((sql) =>
+      /^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
+    );
+    await runBatchChunked(
+      db,
+      tableStatements.map((sql) => db.prepare(sql))
+    );
     await ensureSchemaUpgrades(db);
+    if (indexStatements.length > 0) {
+      await runBatchChunked(
+        db,
+        indexStatements.map((sql) => db.prepare(sql))
+      );
+    }
 
     const existingDemoUser = await db
       .prepare(`SELECT id FROM users WHERE id = ?`)
