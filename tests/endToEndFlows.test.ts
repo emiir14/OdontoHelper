@@ -516,6 +516,23 @@ describe('End-to-End Flows: Clinical History Sharing & Voice Consultation', () =
     };
     expect(bootBAfterRevoke.patients.map((p) => p.id)).not.toContain('pat_shared_e2e');
     expect(bootBAfterRevoke.clinicalEvolutions.map((e) => e.id)).not.toContain('evo_owner_1');
+
+    // Owner A must keep their own patient's full clinical history (including colleague-authored
+    // entries) after the share is revoked.
+    const bootAAfterRevoke = (await (
+      await callApi(env, '/api/bootstrap', { token: authA.token })
+    ).json()) as {
+      patients: Patient[];
+      clinicalEvolutions: ClinicalEvolutionEntry[];
+      odontograms: Array<{ id: string }>;
+    };
+    expect(bootAAfterRevoke.patients.map((p) => p.id)).toContain('pat_shared_e2e');
+    expect(bootAAfterRevoke.clinicalEvolutions.map((e) => e.id)).toEqual(
+      expect.arrayContaining(['evo_owner_1', 'evo_recipient_1'])
+    );
+    expect(bootAAfterRevoke.odontograms.map((o) => o.id)).toEqual(
+      expect.arrayContaining(['odo_owner_1', 'odo_recipient_1'])
+    );
   });
 
   it('runs end-to-end voice consultation, Groq proxy pipeline, entity extraction, short-audio protection, and Founding-5 1h/day quota enforcement', async () => {

@@ -904,14 +904,38 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
       .prepare(`SELECT * FROM clinic_professionals WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY created_at ASC`)
       .bind(wsId),
     db
-      .prepare(`SELECT * FROM clinical_evolutions WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`)
-      .bind(wsId),
+      .prepare(
+        `SELECT * FROM clinical_evolutions
+         WHERE deleted_at IS NULL
+           AND (
+             workspace_id = ?
+             OR patient_id IN (SELECT id FROM patients WHERE workspace_id = ? AND deleted_at IS NULL)
+           )
+         ORDER BY date DESC, created_at DESC`
+      )
+      .bind(wsId, wsId),
     db
-      .prepare(`SELECT * FROM odontograms WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
-      .bind(wsId),
+      .prepare(
+        `SELECT * FROM odontograms
+         WHERE deleted_at IS NULL
+           AND (
+             workspace_id = ?
+             OR patient_id IN (SELECT id FROM patients WHERE workspace_id = ? AND deleted_at IS NULL)
+           )
+         ORDER BY updated_at DESC`
+      )
+      .bind(wsId, wsId),
     db
-      .prepare(`SELECT * FROM periodontograms WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
-      .bind(wsId),
+      .prepare(
+        `SELECT * FROM periodontograms
+         WHERE deleted_at IS NULL
+           AND (
+             workspace_id = ?
+             OR patient_id IN (SELECT id FROM patients WHERE workspace_id = ? AND deleted_at IS NULL)
+           )
+         ORDER BY updated_at DESC`
+      )
+      .bind(wsId, wsId),
     db
       .prepare(`SELECT * FROM treatment_plans WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC`)
       .bind(wsId),
@@ -950,13 +974,6 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   const acceptedIncomingShares = patientShares.filter(
     (s) => s.status === 'accepted' && s.recipientWorkspaceId === wsId && s.ownerWorkspaceId !== wsId
   );
-  const acceptedOutgoingShares = patientShares.filter(
-    (s) =>
-      s.status === 'accepted' &&
-      s.ownerWorkspaceId === wsId &&
-      Boolean(s.recipientWorkspaceId) &&
-      s.recipientWorkspaceId !== wsId
-  );
 
   const ownPatients = ownPatientsRes.results.map(mapPatientRow);
   const ownPatientIds = new Set(ownPatients.map((p) => p.id));
@@ -969,48 +986,34 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   const incomingPatientIds = Array.from(
     new Set(acceptedIncomingShares.map((s) => s.patientId).filter((id) => !ownPatientIds.has(id)))
   );
-  const bidirectionalSharedPatientIds = Array.from(
-    new Set([...incomingPatientIds, ...acceptedOutgoingShares.map((s) => s.patientId)])
-  );
 
-  if (bidirectionalSharedPatientIds.length > 0) {
-    const clinicalPlaceholders = bidirectionalSharedPatientIds.map(() => '?').join(', ');
-    const queries: ReturnType<D1Database['prepare']>[] = [
+  if (incomingPatientIds.length > 0) {
+    const patientPlaceholders = incomingPatientIds.map(() => '?').join(', ');
+    const clinicalPlaceholders = incomingPatientIds.map(() => '?').join(', ');
+    const [spRes, seRes, soRes, speRes] = await db.batch<Record<string, unknown>>([
+      db
+        .prepare(`SELECT * FROM patients WHERE id IN (${patientPlaceholders}) AND deleted_at IS NULL`)
+        .bind(...incomingPatientIds),
       db
         .prepare(
           `SELECT * FROM clinical_evolutions WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`
         )
-        .bind(...bidirectionalSharedPatientIds),
+        .bind(...incomingPatientIds),
       db
         .prepare(
           `SELECT * FROM odontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
         )
-        .bind(...bidirectionalSharedPatientIds),
+        .bind(...incomingPatientIds),
       db
         .prepare(
           `SELECT * FROM periodontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
         )
-        .bind(...bidirectionalSharedPatientIds),
-    ];
-
-    if (incomingPatientIds.length > 0) {
-      const patientPlaceholders = incomingPatientIds.map(() => '?').join(', ');
-      queries.unshift(
-        db
-          .prepare(`SELECT * FROM patients WHERE id IN (${patientPlaceholders}) AND deleted_at IS NULL`)
-          .bind(...incomingPatientIds)
-      );
-      const [spRes, seRes, soRes, speRes] = await db.batch<Record<string, unknown>>(queries);
-      sharedPatients = spRes.results.map(mapPatientRow);
-      sharedEvolutions = seRes.results.map(mapEvolutionRow);
-      sharedOdontograms = soRes.results.map(mapOdontogramRow);
-      sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
-    } else {
-      const [seRes, soRes, speRes] = await db.batch<Record<string, unknown>>(queries);
-      sharedEvolutions = seRes.results.map(mapEvolutionRow);
-      sharedOdontograms = soRes.results.map(mapOdontogramRow);
-      sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
-    }
+        .bind(...incomingPatientIds),
+    ]);
+    sharedPatients = spRes.results.map(mapPatientRow);
+    sharedEvolutions = seRes.results.map(mapEvolutionRow);
+    sharedOdontograms = soRes.results.map(mapOdontogramRow);
+    sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
   }
 
   const dedupeById = <T extends { id: string }>(arr: T[]): T[] => {
