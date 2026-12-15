@@ -104,7 +104,7 @@ export class TranscriptionPipeline {
     workspaceId: string,
     onProgress?: (progress: PipelineProgress) => void,
     onSegmentTranscribed?: (segment: TranscriptSegment) => void,
-    runOptions: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode } = {}
+    _runOptions: { forceRetranscribe?: boolean; modeOverride?: TranscriptionMode } = {}
   ): Promise<TranscriptSegment[]> {
     this.isCancelled = false;
     this.lastRunInfo = null;

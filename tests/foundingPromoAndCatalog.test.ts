@@ -366,6 +366,20 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(created.item.currency).toBe('UYU');
     expect(created.item.isActive).toBe(true);
 
+    // Duplicate names (case/whitespace-insensitive) are rejected within the same workspace
+    const duplicateRes = await callApi(env, '/api/treatment-catalog', {
+      method: 'POST',
+      token: tenantA.token,
+      body: { name: '  mantenimiento PERIODONTAL ', defaultPrice: 100 },
+    });
+    expect(duplicateRes.status).toBe(409);
+    const emptyNamePatch = await callApi(env, `/api/treatment-catalog/${created.item.id}`, {
+      method: 'PATCH',
+      token: tenantA.token,
+      body: { name: '   ' },
+    });
+    expect(emptyNamePatch.status).toBe(400);
+
     // Tenant B does not see Tenant A's newly created item and cannot patch it
     const listB = (await (await callApi(env, '/api/treatment-catalog', { token: tenantB.token })).json()) as {
       items: Array<{ id: string }>;

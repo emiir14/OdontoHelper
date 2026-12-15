@@ -104,8 +104,6 @@ export const DetailView: React.FC = () => {
     openConfirm,
     showToast,
     wakeLockActive,
-    settings,
-    updateSettings,
     applyTranscriptToIntake,
     appointments,
     patients,

@@ -3465,26 +3465,35 @@ export const useAppStore = create<AppState>((set, get) => ({
       const todayStr = toLocalIsoDate();
       const amount = calculateTreatmentItemSubtotal(targetItem);
 
-      createdEvolution = {
-        id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
-        workspaceId: ws.id,
-        patientId: plan.patientId,
-        date: todayStr,
-        toothFdi: targetItem.toothFdi,
-        procedure: targetItem.procedure,
-        description: `Prestación realizada del presupuesto "${plan.title}"${
-          targetItem.toothFdi ? ` en pieza ${targetItem.toothFdi}` : ''
-        }.`,
-        highlightColor: 'teal',
-        professionalId: activeProf?.id,
-        professionalName: activeProf?.fullName,
-        authorUserId: get().authUserId || undefined,
-        authorWorkspaceId: ws.id,
-        sourceTreatmentPlanId: plan.id,
-        createdAt: now,
-        updatedAt: now,
-      };
-      await evolutionRepo.create(createdEvolution);
+      const alreadyRecordedEvolution = get().clinicalEvolutions.some(
+        (ev) =>
+          !ev.deletedAt &&
+          ev.sourceTreatmentPlanId === plan.id &&
+          ev.procedure === targetItem.procedure &&
+          (ev.toothFdi || undefined) === (targetItem.toothFdi || undefined)
+      );
+      if (!alreadyRecordedEvolution) {
+        createdEvolution = {
+          id: `evol_${now}_${Math.random().toString(36).slice(2, 6)}`,
+          workspaceId: ws.id,
+          patientId: plan.patientId,
+          date: todayStr,
+          toothFdi: targetItem.toothFdi,
+          procedure: targetItem.procedure,
+          description: `Prestación realizada del presupuesto "${plan.title}"${
+            targetItem.toothFdi ? ` en pieza ${targetItem.toothFdi}` : ''
+          }.`,
+          highlightColor: 'teal',
+          professionalId: activeProf?.id,
+          professionalName: activeProf?.fullName,
+          authorUserId: get().authUserId || undefined,
+          authorWorkspaceId: ws.id,
+          sourceTreatmentPlanId: plan.id,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await evolutionRepo.create(createdEvolution);
+      }
 
       const alreadyCharged = get().financialTransactions.some(
         (tx) =>

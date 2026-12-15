@@ -5,7 +5,6 @@ import {
   HardDrive,
   Trash2,
   Plus,
-  Check,
   RotateCw,
   Radio,
   Download,

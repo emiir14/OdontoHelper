@@ -367,6 +367,7 @@ async function ensureColumnExists(
 }
 
 async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
+  await ensureColumnExists(db, 'sessions', 'intake_target', 'TEXT');
   await ensureColumnExists(db, 'users', 'founding_slot', 'INTEGER');
   await ensureColumnExists(db, 'settings', 'usd_exchange_rate', 'REAL NOT NULL DEFAULT 42');
   await ensureColumnExists(db, 'settings', 'catalog_seeded', 'INTEGER NOT NULL DEFAULT 0');
@@ -412,7 +413,7 @@ const initializedDbs = new WeakMap<object, Promise<void>>();
  * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
  * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
  */
-const SCHEMA_VERSION = '2026-12-11.2';
+const SCHEMA_VERSION = '2026-12-15.1';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const existing = initializedDbs.get(db as unknown as object);

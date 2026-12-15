@@ -25,16 +25,6 @@ export interface AppointmentFormValues {
   notes: string;
 }
 
-function formatSuggestionDate(date: string): string {
-  const parsed = new Date(`${date}T12:00:00`);
-  if (Number.isNaN(parsed.getTime())) return date;
-  return parsed.toLocaleDateString('es-UY', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
-}
-
 function formatSuggestionLongDate(date: string): string {
   const parsed = new Date(`${date}T12:00:00`);
   if (Number.isNaN(parsed.getTime())) return date;

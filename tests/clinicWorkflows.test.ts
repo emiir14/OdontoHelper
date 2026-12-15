@@ -623,6 +623,27 @@ describe('OdontoHelper Clinic Workflows (Personal Profile, Evolution, Budget -> 
     );
   });
 
+  it('does not duplicate the clinical evolution or charge when an item is unchecked and completed again', async () => {
+    vi.spyOn(treatmentPlanRepo, 'update').mockResolvedValue(undefined);
+    const evolCreateSpy = vi.spyOn(evolutionRepo, 'create').mockResolvedValue(undefined);
+    const txCreateSpy = vi.spyOn(financialTxRepo, 'create').mockResolvedValue(undefined);
+
+    await useAppStore.getState().toggleTreatmentItemCompleted('plan_1', 'item_1');
+    await useAppStore.getState().toggleTreatmentItemCompleted('plan_1', 'item_1');
+    await useAppStore.getState().toggleTreatmentItemCompleted('plan_1', 'item_1');
+
+    expect(evolCreateSpy).toHaveBeenCalledTimes(1);
+    expect(txCreateSpy).toHaveBeenCalledTimes(1);
+    expect(
+      useAppStore.getState().clinicalEvolutions.filter((e) => e.sourceTreatmentPlanId === 'plan_1')
+    ).toHaveLength(1);
+    expect(
+      useAppStore
+        .getState()
+        .financialTransactions.filter((t) => t.sourceTreatmentPlanId === 'plan_1')
+    ).toHaveLength(1);
+  });
+
   it('assigns active logged-in doctor and matches patient when capturing appointment from transcript', async () => {
     const apptCreateSpy = vi.spyOn(appointmentRepo, 'create').mockResolvedValue(undefined);
     useAppStore.setState({ appointments: [] });

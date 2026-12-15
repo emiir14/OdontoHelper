@@ -112,7 +112,6 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
     };
   }, [invitationToken]);
 
-  const hasFoundingPromo = Boolean(promo && promo.slotsRemaining > 0);
   const invitePlan: PaidSubscriptionPlanTier | null =
     inviteInfo?.intendedPlan === 'base' || inviteInfo?.intendedPlan === 'pro'
       ? inviteInfo.intendedPlan

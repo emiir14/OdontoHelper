@@ -1639,6 +1639,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       const name = asOptStr(body.name);
       const defaultPrice = asOptNum(body.defaultPrice) ?? 0;
       if (!name) return errorJson('El nombre del tratamiento es obligatorio.');
+      const duplicate = await env.DB
+        .prepare(
+          `SELECT id FROM treatment_catalog
+           WHERE workspace_id = ? AND deleted_at IS NULL AND lower(trim(name)) = lower(?)
+           LIMIT 1`
+        )
+        .bind(wsId, name)
+        .first<{ id: string }>();
+      if (duplicate) {
+        return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
+      }
       const now = Date.now();
       const id = asOptStr(body.id) || generateRecordId('tcat');
       await env.DB
@@ -1680,6 +1691,20 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapTreatmentCatalogRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      const cleanName = asOptStr(merged.name);
+      if (!cleanName) return errorJson('El nombre del tratamiento es obligatorio.');
+      const duplicate = await env.DB
+        .prepare(
+          `SELECT id FROM treatment_catalog
+           WHERE workspace_id = ? AND deleted_at IS NULL AND id != ?
+             AND lower(trim(name)) = lower(?)
+           LIMIT 1`
+        )
+        .bind(wsId, id, cleanName)
+        .first<{ id: string }>();
+      if (duplicate) {
+        return errorJson('Ya tenés un tratamiento con ese nombre en tu arancel.', 409);
+      }
       await env.DB
         .prepare(
           `UPDATE treatment_catalog SET
@@ -1689,7 +1714,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         )
         .bind(
           asOptStr(merged.code),
-          merged.name,
+          cleanName,
           asOptStr(merged.category) || 'General',
           Math.max(0, Number(merged.defaultPrice) || 0),
           merged.currency || 'UYU',

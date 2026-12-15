@@ -105,6 +105,11 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
           onClose();
         }
       }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo guardar el tratamiento.',
+        'warning'
+      );
     } finally {
       setSaving(false);
     }
