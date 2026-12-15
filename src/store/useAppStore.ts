@@ -72,7 +72,11 @@ import {
   extractProviderFromTranscript,
 } from '../core/clinical/entityExtractor';
 import { exportGlossaryJson, importGlossaryJson } from '../core/export/backup';
-import { buildClinicBackupZip } from '../core/export/clinicBackup';
+import {
+  buildClinicBackupZip,
+  ClinicBackupInput,
+  ClinicBackupSummary,
+} from '../core/export/clinicBackup';
 import {
   ModuleUrlQueryState,
   ParsedRouteState,
@@ -191,6 +195,47 @@ function withPatientIndexes(
       appointments: patch.appointments ?? s.appointments,
     }),
   };
+}
+
+interface BackupZipCache {
+  workspaceId: string;
+  fingerprint: string;
+  filename: string;
+  blob: Blob;
+  summary: ClinicBackupSummary;
+  transcriptSegments: TranscriptSegment[];
+  transcriptEtag: string | null;
+  generatedAt: number;
+  bytes: number;
+}
+
+let backupZipCache: BackupZipCache | null = null;
+const BACKUP_ZIP_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+
+function clearBackupZipCache(): void {
+  backupZipCache = null;
+}
+
+async function computeBackupFingerprint(
+  input: Omit<ClinicBackupInput, 'exportedAt'>
+): Promise<string> {
+  const canonical = JSON.stringify(input);
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(canonical)
+    );
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  // Fallback para contextos sin Web Crypto (por ejemplo HTTP no seguro).
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < canonical.length; i += 1) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `fnv-${(hash >>> 0).toString(16)}`;
 }
 
 let lastReportedRecordingSec = 0;
@@ -853,6 +898,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
       const resolvedActiveId = resolveDefaultActiveProfessionalId(professionals);
       const selectedPatId = get().selectedPatientId;
+      if (get().workspace?.id !== ws.id) {
+        clearBackupZipCache();
+      }
 
       set({
         authRequired: false,
@@ -938,6 +986,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   signOutCloudflare: async () => {
     await logoutFromCloudflare();
+    clearBackupZipCache();
     set({
       authRequired: true,
       authEmail: null,
@@ -2294,12 +2343,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!ws || state.exportingFullBackup) return false;
     set({ exportingFullBackup: true });
     try {
-      const [loadedSessions, transcriptSegments] = await Promise.all([
+      const cached = backupZipCache?.workspaceId === ws.id ? backupZipCache : null;
+      const [loadedSessions, transcriptFetch] = await Promise.all([
         state.sessions.length > 0
           ? Promise.resolve(state.sessions)
           : sessionRepo.getAll(ws.id).catch(() => []),
-        fetchAllWorkspaceTranscripts().catch(() => []),
+        fetchAllWorkspaceTranscripts(cached?.transcriptEtag),
       ]);
+
+      if (transcriptFetch.notModified && !cached) {
+        throw new Error(
+          'La copia local del respaldo expiró. Volvé a intentar para descargar los datos completos.'
+        );
+      }
 
       const practitioner = resolvePractitionerDisplay(
         state.professionals,
@@ -2307,7 +2363,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         state.profile
       );
 
-      const { filename, blob, summary } = buildClinicBackupZip({
+      const backupInput: Omit<ClinicBackupInput, 'exportedAt'> = {
         workspace: ws,
         practitionerName: practitioner.name,
         patients: state.patients,
@@ -2322,13 +2378,55 @@ export const useAppStore = create<AppState>((set, get) => ({
         providers: state.providers,
         labOrders: state.labOrders,
         sessions: loadedSessions,
-        transcriptSegments,
         professionals: state.professionals,
         glossary: state.glossary,
         settings: state.settings,
+      };
+      const fingerprint = await computeBackupFingerprint(backupInput);
+      const transcriptSegments = transcriptFetch.notModified
+        ? cached?.transcriptSegments ?? []
+        : transcriptFetch.segments;
+
+      // Sin cambios locales ni remotos: se devuelve exactamente el mismo ZIP
+      // sin volver a armar el archivo ni leer las transcripciones completas.
+      if (cached && transcriptFetch.notModified && cached.fingerprint === fingerprint) {
+        downloadBlob(cached.filename, cached.blob);
+        const generatedLabel = new Date(cached.generatedAt).toLocaleTimeString('es-UY', {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        get().showToast(
+          `Sin cambios desde el último respaldo: se descargó el mismo ZIP generado a las ${generatedLabel}.`,
+          'info'
+        );
+        return true;
+      }
+
+      const exportedAt = new Date();
+      const { filename, blob, bytes, summary } = buildClinicBackupZip({
+        ...backupInput,
+        transcriptSegments,
+        exportedAt,
       });
 
       downloadBlob(filename, blob);
+      if (bytes.byteLength <= BACKUP_ZIP_CACHE_MAX_BYTES) {
+        backupZipCache = {
+          workspaceId: ws.id,
+          fingerprint,
+          filename,
+          blob,
+          summary,
+          transcriptSegments,
+          transcriptEtag: transcriptFetch.etag,
+          generatedAt: exportedAt.getTime(),
+          bytes: bytes.byteLength,
+        };
+      } else {
+        // Respaldos muy grandes: no se retienen en memoria para no duplicar el ZIP.
+        backupZipCache = null;
+      }
+
       void get().logActivity(
         'exported',
         'system',
@@ -2340,6 +2438,21 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return true;
     } catch (err: unknown) {
+      if (err instanceof CloudflareApiError && err.status === 429) {
+        const waitSeconds =
+          err.retryAfterSeconds && err.retryAfterSeconds > 0
+            ? err.retryAfterSeconds
+            : 60;
+        const waitLabel =
+          waitSeconds >= 60
+            ? `${Math.ceil(waitSeconds / 60)} minuto${Math.ceil(waitSeconds / 60) === 1 ? '' : 's'}`
+            : `${waitSeconds} segundos`;
+        get().showToast(
+          `Para proteger la base de datos, esperá ${waitLabel} antes de generar otro respaldo completo. Si no hubo cambios, podés reutilizar el último ZIP.`,
+          'warning'
+        );
+        return false;
+      }
       const msg =
         err instanceof Error ? err.message : 'No se pudo generar el respaldo completo.';
       get().showToast(msg, 'warning');

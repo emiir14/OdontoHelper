@@ -82,6 +82,23 @@ const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const MAX_GROQ_UPLOAD_BYTES = 24 * 1024 * 1024;
 const ALLOWED_GROQ_MODELS = new Set(['whisper-large-v3-turbo', 'whisper-large-v3']);
 
+/**
+ * Protección de la base ante respaldos completos repetidos.
+ * La descarga masiva de transcripciones es la única consulta pesada del
+ * respaldo (el ZIP se arma en el navegador). Limitamos las descargas
+ * completas por consultorio y también las revalidaciones condicionales.
+ */
+const TRANSCRIPTS_FULL_EXPORT_LIMIT = {
+  action: 'transcripts_full',
+  maxRequests: 3,
+  windowMs: 10 * 60 * 1000,
+} as const;
+const TRANSCRIPTS_CHECK_LIMIT = {
+  action: 'transcripts_check',
+  maxRequests: 30,
+  windowMs: 10 * 60 * 1000,
+} as const;
+
 type JsonObject = Record<string, unknown>;
 
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -1089,7 +1106,128 @@ async function handleSoftDeleteById(
   return json({ ok: true });
 }
 
-/** Rutas de escritura que siguen habilitadas con la suscripción vencida. */
+/** Estado de la ventana de límite de frecuencia para exportaciones. */
+interface ExportRateLimitState {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  resetAt: number;
+  retryAfterSeconds: number;
+}
+
+function exportRateLimitHeaders(state: ExportRateLimitState): Record<string, string> {
+  return {
+    'X-RateLimit-Limit': String(state.limit),
+    'X-RateLimit-Remaining': String(state.remaining),
+    'X-RateLimit-Reset': String(Math.ceil(state.resetAt / 1000)),
+  };
+}
+
+function exportRateLimitResponse(
+  state: ExportRateLimitState,
+  code: string,
+  message: string
+): Response {
+  return json(
+    {
+      ok: false,
+      code,
+      error: message,
+      retryAfterSeconds: state.retryAfterSeconds,
+    },
+    429,
+    {
+      'Retry-After': String(state.retryAfterSeconds),
+      ...exportRateLimitHeaders(state),
+    }
+  );
+}
+
+/**
+ * Consume un cupo de la ventana fija por consultorio/acción.
+ * El UPSERT es atómico y la lectura posterior se hace en el mismo batch.
+ */
+async function consumeExportRateLimit(
+  db: D1Database,
+  workspaceId: string,
+  action: string,
+  maxRequests: number,
+  windowMs: number,
+  now = Date.now()
+): Promise<ExportRateLimitState> {
+  const results = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(
+        `INSERT INTO export_rate_limits (workspace_id, action, window_start, request_count, updated_at)
+         VALUES (?, ?, ?, 1, ?)
+         ON CONFLICT(workspace_id, action) DO UPDATE SET
+           request_count = CASE
+             WHEN excluded.window_start - export_rate_limits.window_start >= ? THEN 1
+             ELSE export_rate_limits.request_count + 1
+           END,
+           window_start = CASE
+             WHEN excluded.window_start - export_rate_limits.window_start >= ? THEN excluded.window_start
+             ELSE export_rate_limits.window_start
+           END,
+           updated_at = excluded.updated_at`
+      )
+      .bind(workspaceId, action, now, now, windowMs, windowMs),
+    db
+      .prepare(
+        `SELECT window_start, request_count
+         FROM export_rate_limits
+         WHERE workspace_id = ? AND action = ?`
+      )
+      .bind(workspaceId, action),
+  ]);
+  const row = results[1]?.results[0] as
+    | { window_start?: number; request_count?: number }
+    | undefined;
+  const windowStart = Number(row?.window_start ?? now);
+  const requestCount = Number(row?.request_count ?? 1);
+  const resetAt = windowStart + windowMs;
+  const allowed = requestCount <= maxRequests;
+  return {
+    allowed,
+    limit: maxRequests,
+    remaining: Math.max(0, maxRequests - requestCount),
+    resetAt,
+    retryAfterSeconds: allowed ? 0 : Math.max(1, Math.ceil((resetAt - now) / 1000)),
+  };
+}
+
+/**
+ * Versión barata de las transcripciones del consultorio. Se calcula con un
+ * agregado (sin leer el texto de los segmentos) para responder ETag/304.
+ */
+async function getWorkspaceTranscriptsEtag(
+  db: D1Database,
+  workspaceId: string
+): Promise<{ etag: string; count: number; maxUpdatedAt: number }> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS segment_count, COALESCE(MAX(ts.updated_at), 0) AS max_updated_at
+       FROM transcript_segments ts
+       INNER JOIN sessions s ON s.id = ts.session_id
+       WHERE ts.workspace_id = ? AND s.workspace_id = ? AND s.deleted_at IS NULL`
+    )
+    .bind(workspaceId, workspaceId)
+    .first<{ segment_count: number; max_updated_at: number }>();
+  const count = Number(row?.segment_count ?? 0);
+  const maxUpdatedAt = Number(row?.max_updated_at ?? 0);
+  return { etag: `W/"ts-${count}-${maxUpdatedAt}"`, count, maxUpdatedAt };
+}
+
+function ifNoneMatchIncludes(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  const normalize = (value: string) => value.trim().replace(/^W\//, '');
+  const target = normalize(etag);
+  return header.split(',').some((part) => {
+    const candidate = part.trim();
+    return candidate === '*' || normalize(candidate) === target;
+  });
+}
+
 const WRITE_PATHS_ALLOWED_WHEN_EXPIRED = new Set([
   '/api/auth/login',
   '/api/auth/register',
@@ -2325,6 +2463,76 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   if (path === '/api/transcripts' && method === 'GET') {
+    const ifNoneMatch = request.headers.get('If-None-Match');
+    let checkState: ExportRateLimitState | null = null;
+    let fullState: ExportRateLimitState | null = null;
+
+    // El cupo se valida antes de tocar la base: una ráfaga de solicitudes
+    // bloqueadas no llega a ejecutar ni siquiera el agregado del ETag.
+    if (ifNoneMatch) {
+      checkState = await consumeExportRateLimit(
+        env.DB,
+        wsId,
+        TRANSCRIPTS_CHECK_LIMIT.action,
+        TRANSCRIPTS_CHECK_LIMIT.maxRequests,
+        TRANSCRIPTS_CHECK_LIMIT.windowMs
+      );
+      if (!checkState.allowed) {
+        return exportRateLimitResponse(
+          checkState,
+          'BACKUP_CHECK_RATE_LIMITED',
+          `Demasiadas verificaciones de respaldo en poco tiempo. Esperá ${checkState.retryAfterSeconds} segundos y volvé a intentar.`
+        );
+      }
+    } else {
+      fullState = await consumeExportRateLimit(
+        env.DB,
+        wsId,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.action,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.maxRequests,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.windowMs
+      );
+      if (!fullState.allowed) {
+        return exportRateLimitResponse(
+          fullState,
+          'BACKUP_RATE_LIMITED',
+          `Para proteger la base de datos, limitamos los respaldos completos a ${fullState.limit} cada 10 minutos. Esperá ${fullState.retryAfterSeconds} segundos; si no hubo cambios, podés reutilizar el último respaldo.`
+        );
+      }
+    }
+
+    const version = await getWorkspaceTranscriptsEtag(env.DB, wsId);
+
+    if (ifNoneMatch && checkState && ifNoneMatchIncludes(ifNoneMatch, version.etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: version.etag,
+          'Cache-Control': 'private, no-store',
+          ...exportRateLimitHeaders(checkState),
+        },
+      });
+    }
+
+    // Un ETag desactualizado (o la ausencia de ETag) obliga a enviar el
+    // contenido completo: también consume el cupo de descargas completas.
+    if (!fullState) {
+      fullState = await consumeExportRateLimit(
+        env.DB,
+        wsId,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.action,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.maxRequests,
+        TRANSCRIPTS_FULL_EXPORT_LIMIT.windowMs
+      );
+      if (!fullState.allowed) {
+        return exportRateLimitResponse(
+          fullState,
+          'BACKUP_RATE_LIMITED',
+          `Para proteger la base de datos, limitamos los respaldos completos a ${fullState.limit} cada 10 minutos. Esperá ${fullState.retryAfterSeconds} segundos; si no hubo cambios, podés reutilizar el último respaldo.`
+        );
+      }
+    }
+
     const res = await env.DB
       .prepare(
         `SELECT ts.*
@@ -2335,7 +2543,14 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       )
       .bind(wsId, wsId)
       .all();
-    return json({ ok: true, segments: res.results.map(mapTranscriptSegmentRow) });
+    return json(
+      { ok: true, segments: res.results.map(mapTranscriptSegmentRow) },
+      200,
+      {
+        ETag: version.etag,
+        ...exportRateLimitHeaders(fullState),
+      }
+    );
   }
 
   const sessionTranscriptsMatch = /^\/api\/sessions\/([^/]+)\/transcripts$/.exec(path);

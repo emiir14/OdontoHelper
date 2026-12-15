@@ -92,6 +92,14 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
 , source_treatment_item_id TEXT)`,
+  `CREATE TABLE IF NOT EXISTS export_rate_limits (
+  workspace_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  request_count INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, action)
+)`,
   `CREATE TABLE IF NOT EXISTS financial_transactions (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -449,6 +457,8 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
     AND source_treatment_plan_id IS NOT NULL
     AND source_treatment_item_id IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_evolutions_ws_pat ON clinical_evolutions(workspace_id, patient_id, deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_export_rate_limits_updated
+  ON export_rate_limits(updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_files_pat ON patient_files(patient_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_files_ws_pat ON patient_files(workspace_id, patient_id)`,
   `CREATE INDEX IF NOT EXISTS idx_glossary_ws
@@ -467,6 +477,8 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_segments_session ON transcript_segments(session_id, start_sec)`,
   `CREATE INDEX IF NOT EXISTS idx_segments_ws
   ON transcript_segments(workspace_id, start_sec)`,
+  `CREATE INDEX IF NOT EXISTS idx_segments_ws_updated
+  ON transcript_segments(workspace_id, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_sessions_ws ON sessions(workspace_id, deleted_at, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_settings_feed_token ON settings(calendar_feed_token)`,
   `CREATE INDEX IF NOT EXISTS idx_shares_owner ON patient_shares(owner_workspace_id, patient_id)`,

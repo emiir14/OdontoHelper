@@ -31,12 +31,14 @@ const AUTH_TOKEN_KEY = 'oh_auth_token_v1';
 export class CloudflareApiError extends Error {
   public readonly status: number;
   public readonly code?: string;
+  public readonly retryAfterSeconds?: number;
 
-  constructor(message: string, status = 500, code?: string) {
+  constructor(message: string, status = 500, code?: string, retryAfterSeconds?: number) {
     super(message);
     this.name = 'CloudflareApiError';
     this.status = status;
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -227,11 +229,68 @@ export async function fetchCloudflareBootstrap(): Promise<BootstrapResponse> {
   return apiRequest<BootstrapResponse>('/api/bootstrap', { method: 'GET' });
 }
 
-export async function fetchAllWorkspaceTranscripts(): Promise<TranscriptSegment[]> {
-  const res = await apiRequest<{ segments: TranscriptSegment[] }>('/api/transcripts', {
+export interface WorkspaceTranscriptsFetchResult {
+  notModified: boolean;
+  segments: TranscriptSegment[];
+  etag: string | null;
+}
+
+/**
+ * Descarga masiva de transcripciones con revalidación condicional.
+ * Si el ETag coincide, el servidor responde 304 y no vuelve a leer el texto
+ * de todos los segmentos.
+ */
+export async function fetchAllWorkspaceTranscripts(
+  etag?: string | null
+): Promise<WorkspaceTranscriptsFetchResult> {
+  const headers = new Headers({ Accept: 'application/json' });
+  const token = getCloudflareAuthToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (etag) headers.set('If-None-Match', etag);
+
+  const response = await fetch('/api/transcripts', {
     method: 'GET',
+    headers,
+    credentials: 'include',
   });
-  return res.segments || [];
+
+  if (response.status === 304) {
+    return {
+      notModified: true,
+      segments: [],
+      etag: response.headers.get('ETag') || etag || null,
+    };
+  }
+
+  const payload = (await response.json().catch(() => null)) as
+    | {
+        ok?: boolean;
+        error?: string;
+        code?: string;
+        retryAfterSeconds?: number;
+        segments?: TranscriptSegment[];
+      }
+    | null;
+
+  if (!response.ok) {
+    const retryAfterHeader = Number(response.headers.get('Retry-After'));
+    const retryAfterSeconds =
+      Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+        ? retryAfterHeader
+        : payload?.retryAfterSeconds;
+    throw new CloudflareApiError(
+      payload?.error || `Error de servidor (${response.status}).`,
+      response.status,
+      payload?.code,
+      retryAfterSeconds
+    );
+  }
+
+  return {
+    notModified: false,
+    segments: payload?.segments || [],
+    etag: response.headers.get('ETag'),
+  };
 }
 
 export async function fetchFoundingPromoStatus(): Promise<FoundingPromoStatus> {
