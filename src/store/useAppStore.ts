@@ -354,7 +354,6 @@ export interface VoiceIntakeDraft {
 }
 
 export interface StartRecordingOptions {
-  isQuickDictation?: boolean;
   patientId?: string;
   intakeTarget?: 'consultation' | 'patient' | 'provider';
 }
@@ -369,11 +368,6 @@ export type PendingCloudConsent =
   | {
       kind: 'append-recording';
       sessionId: string;
-    }
-  | {
-      kind: 'import-audio';
-      file: File;
-      reference: string;
     };
 
 export interface ConfirmDialogConfig {
@@ -426,7 +420,6 @@ interface AppState {
   recordingController: RecordingController | null;
   isRecording: boolean;
   isPaused: boolean;
-  isQuickDictationMode: boolean;
   appendingToSessionId: string | null;
   recordingDurationSec: number;
   dayPatientIndex: number;
@@ -560,8 +553,6 @@ interface AppState {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   addGlossaryEntry: (incorrect: string, correct: string) => Promise<void>;
   removeGlossaryEntry: (id: string) => Promise<void>;
-  importAudioFile: (file: File, reference?: string) => Promise<void>;
-  importAudioFileNow: (file: File, reference?: string) => Promise<void>;
   exportGlossaryBackup: () => string;
   importGlossaryBackup: (jsonText: string) => Promise<void>;
   exportingFullBackup: boolean;
@@ -738,7 +729,6 @@ export const useAppStore = create<AppState>((set, get) => ({
   recordingController: null,
   isRecording: false,
   isPaused: false,
-  isQuickDictationMode: false,
   appendingToSessionId: null,
   dayPatientIndex: 1,
   recordingDurationSec: 0,
@@ -1345,7 +1335,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
 
     set({ autoResumeSuppressed: false });
-    const isQuick = Boolean(options.isQuickDictation);
     const intakeTarget = options.intakeTarget || 'consultation';
     const now = new Date();
     const timeStr = now.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
@@ -1356,8 +1345,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? `Ficha por voz · Nuevo paciente (${timeStr} hs)`
         : intakeTarget === 'provider'
         ? `Ficha por voz · Nuevo proveedor (${timeStr} hs)`
-        : isQuick
-        ? `Dictado rápido (${timeStr} hs)`
         : reference.trim()
         ? `Consulta ${reference.trim()}`
         : `Consulta del ${now.toLocaleDateString('es-AR')}`;
@@ -1369,8 +1356,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? `Dictado paciente ${timeStr}`
         : intakeTarget === 'provider'
         ? `Dictado proveedor ${timeStr}`
-        : isQuick
-        ? `Dictado rápido ${timeStr}`
         : '');
 
     const newSession: Session = {
@@ -1403,7 +1388,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         recordingController: controller,
         isRecording: true,
         isPaused: false,
-        isQuickDictationMode: isQuick,
         activeIntakeRecordingTarget:
           intakeTarget === 'patient' || intakeTarget === 'provider' ? intakeTarget : null,
         appendingToSessionId: null,
@@ -1452,8 +1436,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().startRecordingNow(pending.reference, pending.consentGiven, pending.options);
     } else if (pending.kind === 'append-recording') {
       await get().appendRecordingToSessionNow(pending.sessionId);
-    } else {
-      await get().importAudioFileNow(pending.file, pending.reference);
     }
   },
 
@@ -1463,7 +1445,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   startIntakeRecording: async (target: 'patient' | 'provider') => {
     await get().startRecording('', true, {
-      isQuickDictation: true,
       intakeTarget: target,
     });
   },
@@ -1602,7 +1583,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         recordingController: controller,
         isRecording: true,
         isPaused: false,
-        isQuickDictationMode: false,
         appendingToSessionId: sessionId,
         dayPatientIndex: 1,
         recordingDurationSec: Math.round(initialOffsetSec),
@@ -1676,7 +1656,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       set((state) => ({
         dayPatientIndex: nextIndex,
         isPaused: true,
-        isQuickDictationMode: false,
         appendingToSessionId: null,
         activeSession: newSession,
         currentSessionId: sessionId,
@@ -1737,7 +1716,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isRecording: false,
         isPaused: false,
-        isQuickDictationMode: false,
         appendingToSessionId: null,
         trackDisconnectedWarning: null,
         recordingController: null,
@@ -1767,7 +1745,6 @@ export const useAppStore = create<AppState>((set, get) => ({
         set({
           isRecording: false,
           isPaused: false,
-          isQuickDictationMode: false,
           activeIntakeRecordingTarget: null,
           appendingToSessionId: null,
           trackDisconnectedWarning: null,
@@ -1783,7 +1760,6 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         isRecording: false,
         isPaused: false,
-        isQuickDictationMode: false,
         activeIntakeRecordingTarget: null,
         appendingToSessionId: null,
         trackDisconnectedWarning: null,
@@ -2294,97 +2270,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     await glossaryRepo.remove(id);
     const updated = await glossaryRepo.getAll(ws.id);
     set({ glossary: updated });
-  },
-
-  importAudioFile: async (file: File, reference = '') => {
-    if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
-        'warning'
-      );
-      return;
-    }
-
-    if (requiresCloudConsent()) {
-      set({ pendingCloudConsent: { kind: 'import-audio', file, reference } });
-      return;
-    }
-
-    await get().importAudioFileNow(file, reference);
-  },
-
-  importAudioFileNow: async (file: File, reference = '') => {
-    const ws = get().workspace;
-    if (!ws) return;
-
-    if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
-        'warning'
-      );
-      return;
-    }
-
-    const sessionId = `session_import_${Date.now()}`;
-    const createdAt = Date.now();
-    const baseImportName = file.name.replace(/\.[^.]+$/, '') || 'audio_importado';
-    const newSession: Session = {
-      id: sessionId,
-      workspaceId: ws.id,
-      title: reference.trim() ? `Archivo ${reference.trim()}` : `Audio importado ${file.name}`,
-      reference: reference.trim(),
-      status: 'recording',
-      durationSec: 0,
-      consentGiven: true,
-      audioDeleted: false,
-      audioFileName: buildRecordingAudioFileName(reference.trim() || baseImportName, createdAt),
-      createdAt,
-      updatedAt: createdAt,
-    };
-
-    try {
-      get().showToast('Decodificando y preparando audio para Groq...', 'info');
-      const finished = await RecordingController.importAudioFile(
-        file,
-        newSession,
-        sessionRepo,
-        audioStore
-      );
-
-      const quota = get().recordingQuota;
-      if (hasActiveRecordingCap(quota)) {
-        const durSec = Math.max(1, Math.round(finished.durationSec || 0));
-        const quotaRes = await consumeRecordingQuotaApi(durSec).catch(() => null);
-        if (quotaRes?.recordingQuota) {
-          set({ recordingQuota: quotaRes.recordingQuota });
-        }
-        if (quotaRes?.limitExceeded) {
-          await sessionRepo.delete(finished.id).catch(() => {});
-          await audioStore.deleteAudio(finished.id).catch(() => {});
-          await get().loadSessions();
-          get().showToast(
-            getRecordingQuotaStatusCopy(quotaRes.recordingQuota ?? quota).detail,
-            'warning'
-          );
-          return;
-        }
-      }
-
-      set((state) => ({
-        localAudioAvailability: {
-          ...state.localAudioAvailability,
-          [finished.id]: true,
-        },
-      }));
-      await get().loadSessions();
-      get().setView('detail', finished.id);
-      get().showToast('Audio importado correctamente', 'success');
-      void get().autoResumePendingTranscription(finished.id);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al importar audio';
-      console.error('Import error:', err);
-      get().showToast(msg, 'warning');
-    }
   },
 
   exportGlossaryBackup: () => exportGlossaryJson(get().glossary),

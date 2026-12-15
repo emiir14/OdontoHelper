@@ -375,7 +375,7 @@ export const ReportesView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full lg:w-auto shrink-0">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full lg:w-auto shrink-0">
           <select
             aria-label="Seleccionar tipo de reporte"
             value={activeReportType}
@@ -400,7 +400,7 @@ export const ReportesView: React.FC = () => {
             onClick={handleExportCsv}
             disabled={filteredRows.length === 0}
           >
-            Exportar CSV
+            Exportar reporte CSV
           </Button>
 
           <Button
@@ -420,7 +420,7 @@ export const ReportesView: React.FC = () => {
             icon={<FileDown className="w-3.5 h-3.5" />}
             onClick={handleExportPdf}
           >
-            Exportar PDF
+            Exportar reporte PDF
           </Button>
         </div>
       </div>

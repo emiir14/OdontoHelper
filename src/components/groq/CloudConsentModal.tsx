@@ -6,7 +6,7 @@ import { Modal } from '../ui/Modal';
 
 /**
  * Único punto donde se acepta el aviso de privacidad antes de iniciar una
- * grabación o importar un audio para transcribir.
+ * grabación para transcribir.
  */
 export const CloudConsentModal: React.FC = () => {
   const pending = useAppStore((state) => state.pendingCloudConsent);
@@ -15,8 +15,6 @@ export const CloudConsentModal: React.FC = () => {
   const setView = useAppStore((state) => state.setView);
 
   if (!pending) return null;
-
-  const isImport = pending.kind === 'import-audio';
 
   const handleOpenPrivacy = () => {
     cancelCloudConsent();
@@ -28,11 +26,7 @@ export const CloudConsentModal: React.FC = () => {
       onClose={cancelCloudConsent}
       size="md"
       title="Consentimiento y privacidad"
-      subtitle={
-        isImport
-          ? 'Confirmá el consentimiento antes de transcribir este audio.'
-          : 'Confirmá el consentimiento antes de grabar y transcribir.'
-      }
+      subtitle="Confirmá el consentimiento antes de grabar y transcribir."
       icon={
         <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-600 dark:bg-teal-950/60 dark:text-teal-300">
           <Cloud className="h-4 w-4" />

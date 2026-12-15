@@ -82,7 +82,8 @@ function extractGender(text: string): PatientDraftInput['gender'] | undefined {
     return 'F';
   if (/\b(?:sexo\s+masculino|g[eé]nero\s+masculino|masculin[oa]|var[oó]n|hombre|sexo\s+m)\b/i.test(text))
     return 'M';
-  if (/\b(?:no\s+binari[oa]|sexo\s+x|g[eé]nero\s+x)\b/i.test(text)) return 'X';
+  if (/\b(?:no\s+binari[oa]|sexo\s+(?:x|otro)|g[eé]nero\s+(?:x|otro))\b/i.test(text))
+    return 'X';
   return undefined;
 }
 

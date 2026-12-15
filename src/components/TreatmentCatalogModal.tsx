@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookMarked, Check, Edit2, Plus, Search, Trash2, X } from 'lucide-react';
+import { BookMarked, Check, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
@@ -10,6 +10,208 @@ import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, inputMonoClass, labelCompactClass, selectClass } from './ui/uiClasses';
+
+export interface TreatmentCatalogItemModalProps {
+  onClose: () => void;
+  item?: TreatmentCatalogItem | null;
+  initialDraftName?: string;
+  onSaved?: (item: TreatmentCatalogItem) => void;
+  zIndexClass?: string;
+}
+
+export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps> = ({
+  onClose,
+  item = null,
+  initialDraftName = '',
+  onSaved,
+  zIndexClass = 'z-[70]',
+}) => {
+  const {
+    settings,
+    createTreatmentCatalogItem,
+    updateTreatmentCatalogItem,
+    showToast,
+  } = useAppStore();
+
+  const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
+  const isEditing = Boolean(item);
+
+  const [name, setName] = useState(item?.name || initialDraftName);
+  const [code, setCode] = useState(item?.code || '');
+  const [category, setCategory] = useState(item?.category || '');
+  const [defaultPrice, setDefaultPrice] = useState(
+    item ? String(item.defaultPrice) : ''
+  );
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    item?.currency || defaultCurrency
+  );
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setName(item?.name || initialDraftName);
+    setCode(item?.code || '');
+    setCategory(item?.category || '');
+    setDefaultPrice(item ? String(item.defaultPrice) : '');
+    setCurrency(item?.currency || defaultCurrency);
+  }, [item, initialDraftName, defaultCurrency]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = name.trim();
+    const numericPrice = Number(defaultPrice);
+    if (!cleanName) {
+      showToast('Ingresá el nombre del tratamiento.', 'warning');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      showToast('Ingresá un precio válido.', 'warning');
+      return;
+    }
+
+    const cleanCode = code.trim() || undefined;
+    const cleanCategory = category.trim() || undefined;
+
+    setSaving(true);
+    try {
+      if (item) {
+        await updateTreatmentCatalogItem(item.id, {
+          name: cleanName,
+          code: cleanCode,
+          category: cleanCategory,
+          defaultPrice: numericPrice,
+          currency,
+        });
+        onSaved?.({
+          ...item,
+          name: cleanName,
+          code: cleanCode,
+          category: cleanCategory,
+          defaultPrice: numericPrice,
+          currency,
+          updatedAt: Date.now(),
+        });
+        onClose();
+      } else {
+        const created = await createTreatmentCatalogItem({
+          name: cleanName,
+          code: cleanCode,
+          category: cleanCategory,
+          defaultPrice: numericPrice,
+          currency,
+          isActive: true,
+        });
+        if (created) {
+          onSaved?.(created);
+          onClose();
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      onClose={onClose}
+      size="md"
+      zIndexClass={zIndexClass}
+      icon={
+        <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400">
+          <BookMarked className="w-4 h-4" />
+        </div>
+      }
+      title={isEditing ? 'Editar tratamiento del arancel' : 'Nuevo tratamiento'}
+      subtitle="Se guardará en tu arancel para reutilizarlo en presupuestos y cuentas."
+      footer={
+        <>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            type="submit"
+            form="treatment-catalog-item-form"
+            variant="primary"
+            size="sm"
+            loading={saving}
+            icon={<Check className="w-3.5 h-3.5" />}
+          >
+            {isEditing ? 'Guardar cambios' : 'Agregar tratamiento'}
+          </Button>
+        </>
+      }
+    >
+      <form id="treatment-catalog-item-form" onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className={labelCompactClass}>Tratamiento / Prestación *</label>
+          <input
+            type="text"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Ej: Mantenimiento periodontal"
+            className={inputClass}
+            autoFocus
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className={labelCompactClass}>Precio *</label>
+            <input
+              type="number"
+              required
+              min="0"
+              step="0.01"
+              value={defaultPrice}
+              onChange={(e) => setDefaultPrice(e.target.value)}
+              placeholder="3000"
+              className={inputMonoClass}
+            />
+          </div>
+
+          <div>
+            <label className={labelCompactClass}>Moneda *</label>
+            <select
+              value={currency}
+              onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              className={selectClass}
+            >
+              {CURRENCY_OPTIONS.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.name} ({opt.code})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-5">
+            <label className={labelCompactClass}>Código (opcional)</label>
+            <input
+              type="text"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="Ej: PER-01"
+              className={inputMonoClass}
+            />
+          </div>
+
+          <div className="sm:col-span-7">
+            <label className={labelCompactClass}>Especialidad / Categoría (opcional)</label>
+            <input
+              type="text"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              placeholder="Ej: Periodoncia, Endodoncia..."
+              className={inputClass}
+            />
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+};
 
 export interface TreatmentCatalogPanelProps {
   onClose?: () => void;
@@ -29,112 +231,41 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
   const {
     treatmentCatalog,
     settings,
-    createTreatmentCatalogItem,
-    updateTreatmentCatalogItem,
     deleteTreatmentCatalogItem,
-    showToast,
   } = useAppStore();
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
 
   const [query, setQuery] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(initialEditId);
-  const [showForm, setShowForm] = useState(Boolean(initialEditId || initialDraftName));
-
-  const [name, setName] = useState(initialDraftName);
-  const [code, setCode] = useState('');
-  const [category, setCategory] = useState('');
-  const [defaultPrice, setDefaultPrice] = useState('');
-  const [currency, setCurrency] = useState<CurrencyCode>(defaultCurrency);
-  const [saving, setSaving] = useState(false);
+  const [itemModalState, setItemModalState] = useState<{
+    item: TreatmentCatalogItem | null;
+    draftName: string;
+  } | null>(() => {
+    if (initialEditId) {
+      const found = treatmentCatalog.find((it) => it.id === initialEditId) || null;
+      return found ? { item: found, draftName: '' } : null;
+    }
+    if (initialDraftName) {
+      return { item: null, draftName: initialDraftName };
+    }
+    return null;
+  });
 
   useEffect(() => {
     if (!initialEditId) return;
     const found = treatmentCatalog.find((it) => it.id === initialEditId);
     if (found) {
-      setEditingId(found.id);
-      setName(found.name);
-      setCode(found.code || '');
-      setCategory(found.category || '');
-      setDefaultPrice(String(found.defaultPrice));
-      setCurrency(found.currency || defaultCurrency);
-      setShowForm(true);
+      setItemModalState({ item: found, draftName: '' });
     }
-  }, [initialEditId, treatmentCatalog, defaultCurrency]);
-
-  const resetForm = () => {
-    setEditingId(null);
-    setName('');
-    setCode('');
-    setCategory('');
-    setDefaultPrice('');
-    setCurrency(defaultCurrency);
-    setShowForm(false);
-  };
+  }, [initialEditId, treatmentCatalog]);
 
   const startCreate = () => {
-    setEditingId(null);
-    setName('');
-    setCode('');
-    setCategory('');
-    setDefaultPrice('');
-    setCurrency(defaultCurrency);
-    setShowForm(true);
+    setItemModalState({ item: null, draftName: '' });
   };
 
   const startEdit = (item: TreatmentCatalogItem) => {
-    setEditingId(item.id);
-    setName(item.name);
-    setCode(item.code || '');
-    setCategory(item.category || '');
-    setDefaultPrice(String(item.defaultPrice));
-    setCurrency(item.currency || defaultCurrency);
-    setShowForm(true);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleanName = name.trim();
-    const numericPrice = Number(defaultPrice);
-    if (!cleanName) {
-      showToast('Ingresá el nombre del tratamiento.', 'warning');
-      return;
-    }
-    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
-      showToast('Ingresá un precio válido.', 'warning');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      if (editingId) {
-        await updateTreatmentCatalogItem(editingId, {
-          name: cleanName,
-          code: code.trim() || undefined,
-          category: category.trim() || undefined,
-          defaultPrice: numericPrice,
-          currency,
-        });
-        resetForm();
-      } else {
-        const created = await createTreatmentCatalogItem({
-          name: cleanName,
-          code: code.trim() || undefined,
-          category: category.trim() || undefined,
-          defaultPrice: numericPrice,
-          currency,
-          isActive: true,
-        });
-        resetForm();
-        if (created && onSelectCreated) {
-          onSelectCreated(created);
-          onClose?.();
-        }
-      }
-    } finally {
-      setSaving(false);
-    }
+    setItemModalState({ item, draftName: '' });
   };
 
   const filtered = useMemo(() => {
@@ -151,108 +282,6 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
 
   return (
     <div className="space-y-4">
-      {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              {editingId ? 'Editar tratamiento del arancel' : 'Agregar tratamiento al arancel'}
-            </div>
-            <button
-              type="button"
-              onClick={resetForm}
-              className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg cursor-pointer"
-              aria-label="Cerrar formulario"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-6">
-              <label className={labelCompactClass}>Tratamiento / Prestación *</label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ej: Mantenimiento periodontal"
-                className={`${inputClass} bg-white dark:bg-slate-900`}
-                autoFocus
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <label className={labelCompactClass}>Precio *</label>
-              <input
-                type="number"
-                required
-                min="0"
-                step="0.01"
-                value={defaultPrice}
-                onChange={(e) => setDefaultPrice(e.target.value)}
-                placeholder="3000"
-                className={`${inputMonoClass} bg-white dark:bg-slate-900`}
-              />
-            </div>
-
-            <div className="sm:col-span-3">
-              <label className={labelCompactClass}>Moneda *</label>
-              <select
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className={`${selectClass} bg-white dark:bg-slate-900`}
-              >
-                {CURRENCY_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.name} ({opt.code})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-4">
-              <label className={labelCompactClass}>Código (opcional)</label>
-              <input
-                type="text"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                placeholder="Ej: PER-01"
-                className={`${inputMonoClass} bg-white dark:bg-slate-900`}
-              />
-            </div>
-
-            <div className="sm:col-span-8">
-              <label className={labelCompactClass}>Especialidad / Categoría (opcional)</label>
-              <input
-                type="text"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                placeholder="Ej: Periodoncia, Endodoncia, Prótesis..."
-                className={`${inputClass} bg-white dark:bg-slate-900`}
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-1">
-            <Button type="button" variant="ghost" size="xs" onClick={resetForm}>
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="xs"
-              loading={saving}
-              icon={<Check className="w-3.5 h-3.5" />}
-            >
-              {editingId ? 'Guardar cambios' : 'Agregar al arancel'}
-            </Button>
-          </div>
-        </form>
-      )}
-
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="relative flex-1">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -268,16 +297,14 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
           <span className="text-[11px] font-mono tabular-nums text-slate-500">
             {filtered.length} de {treatmentCatalog.length} tratamientos
           </span>
-          {!showForm && (
-            <Button
-              variant="primary"
-              size="xs"
-              icon={<Plus className="w-3.5 h-3.5" />}
-              onClick={startCreate}
-            >
-              Nuevo tratamiento
-            </Button>
-          )}
+          <Button
+            variant="primary"
+            size="xs"
+            icon={<Plus className="w-3.5 h-3.5" />}
+            onClick={startCreate}
+          >
+            Nuevo tratamiento
+          </Button>
         </div>
       </div>
 
@@ -349,6 +376,22 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
           ))
         )}
       </div>
+
+      {itemModalState && (
+        <TreatmentCatalogItemModal
+          item={itemModalState.item}
+          initialDraftName={itemModalState.draftName}
+          onSaved={(saved) => {
+            const wasCreate = !itemModalState.item;
+            setItemModalState(null);
+            if (wasCreate && onSelectCreated) {
+              onSelectCreated(saved);
+              onClose?.();
+            }
+          }}
+          onClose={() => setItemModalState(null)}
+        />
+      )}
     </div>
   );
 };

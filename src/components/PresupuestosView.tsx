@@ -210,8 +210,8 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
         }
       >
       <form id="treatment-plan-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="sm:col-span-2">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+          <div className="sm:col-span-12 lg:col-span-6">
             <label className={labelClass}>Paciente *</label>
             <select
               required
@@ -228,7 +228,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             </select>
           </div>
 
-          <div>
+          <div className="sm:col-span-6 lg:col-span-3">
             <label className={labelClass}>Moneda *</label>
             <select
               value={planCurrency}
@@ -246,7 +246,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             </select>
           </div>
 
-          <div>
+          <div className="sm:col-span-6 lg:col-span-3">
             <label className={labelClass}>Estado inicial</label>
             <select
               value={status}
@@ -259,7 +259,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             </select>
           </div>
 
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div className="sm:col-span-8 lg:col-span-9">
             <label className={labelClass}>Título del presupuesto *</label>
             <input
               type="text"
@@ -271,7 +271,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-4 lg:col-span-3">
             <label className={labelClass}>Válido hasta</label>
             <input
               type="date"

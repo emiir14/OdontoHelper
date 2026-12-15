@@ -672,16 +672,6 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
 
-          {/* Cloud Transcription Auto-Start Note */}
-          <div className="pt-4">
-            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-              Transcripción en bloques de 2 minutos con Groq
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 max-w-lg leading-relaxed">
-              Al finalizar la grabación o importar un audio, Groq procesa la consulta en bloques de hasta 2 minutos y guarda el texto directo en Cloudflare D1.
-            </p>
-          </div>
-
           {/* Consent Requirement Toggle */}
           <div className="flex items-center justify-between gap-4 pt-4">
             <div>

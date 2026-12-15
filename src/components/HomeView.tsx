@@ -1,7 +1,6 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Mic,
-  Upload,
   Search,
   ShieldCheck,
   Clock,
@@ -11,7 +10,6 @@ import {
   CheckCircle2,
   RotateCw,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
@@ -31,7 +29,6 @@ export const HomeView: React.FC = () => {
     unclosedSession,
     recoverRecording,
     dismissRecovery,
-    importAudioFile,
     settings,
     patients,
     localAudioAvailability,
@@ -78,8 +75,6 @@ export const HomeView: React.FC = () => {
   const [referenceInput, setReferenceInput] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
   // Las capturas de fichas (Nuevo paciente / Nuevo proveedor) son un atajo
   // administrativo: no deben aparecer como consultas clínicas. Si quedaron
   // pendientes por un error de transcripción, se muestran para poder reintentar.
@@ -114,14 +109,6 @@ export const HomeView: React.FC = () => {
     setSelectedPatientId('');
     setReferenceInput('');
     setConsentChecked(false);
-  };
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      await importAudioFile(file);
-      e.target.value = '';
-    }
   };
 
   return (
@@ -171,42 +158,7 @@ export const HomeView: React.FC = () => {
         </div>
 
         {/* Action Buttons */}
-        <div className="grid grid-cols-3 items-stretch gap-2 w-full md:w-auto sm:flex sm:flex-wrap sm:items-center sm:gap-2.5">
-          <input
-            type="file"
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            accept="audio/mp3,audio/wav,audio/m4a,audio/webm,audio/*"
-            className="hidden"
-          />
-          <button
-            disabled={quotaBlocked}
-            onClick={() => fileInputRef.current?.click()}
-            title={
-              quotaBlocked
-                ? quotaCopy.detail
-                : 'Importar archivo de audio'
-            }
-            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/80 disabled:opacity-45 disabled:cursor-not-allowed transition-colors shadow-xs text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
-          >
-            <Upload className="w-4 h-4 text-slate-500 shrink-0" />
-            <span>Importar audio</span>
-          </button>
-
-          <button
-            disabled={quotaBlocked}
-            onClick={() => startRecording('', true, { isQuickDictation: true })}
-            className="min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 disabled:opacity-45 disabled:cursor-not-allowed transition-colors text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
-            title={
-              quotaBlocked
-                ? quotaCopy.detail
-                : 'Dictado breve post-atención (mínimo 5 segundos de voz): transcribe solo al detener'
-            }
-          >
-            <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-            <span>Dictado rápido</span>
-          </button>
-
+        <div className="w-full md:w-auto sm:flex sm:items-center">
           <button
             disabled={quotaBlocked}
             title={
@@ -223,7 +175,7 @@ export const HomeView: React.FC = () => {
                 startRecording();
               }
             }}
-            className="min-w-0 group relative flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2.5 px-1.5 py-2.5 sm:px-6 sm:py-3 rounded-2xl text-[11px] leading-tight sm:text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all shadow-md shadow-teal-600/20 text-center sm:whitespace-nowrap h-full min-h-[56px] sm:min-h-0 sm:h-12 cursor-pointer"
+            className="w-full sm:w-auto group relative flex items-center justify-center gap-2.5 px-5 py-3 sm:px-6 rounded-2xl text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition-all shadow-md shadow-teal-600/20 text-center whitespace-nowrap h-12 cursor-pointer"
           >
             <Mic className="w-4 h-4 shrink-0" />
             <span>Grabar consulta</span>

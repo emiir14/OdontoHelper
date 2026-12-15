@@ -1,13 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, User } from 'lucide-react';
-import { calculateAgeFromBirthDate } from '../../core/clinic/clinicHelpers';
+import { PATIENT_GENDER_OPTIONS, calculateAgeFromBirthDate } from '../../core/clinic/clinicHelpers';
 import { Patient, PatientDraftInput } from '../../core/types';
 import { revealExpandedSection } from '../../core/utils/scrollReveal';
 import { useAppStore } from '../../store/useAppStore';
 import { AutoResizeTextarea } from '../ui/AutoResizeTextarea';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
-import { inputClass, inputMonoClass, labelCompactClass } from '../ui/uiClasses';
+import { inputClass, inputMonoClass, labelCompactClass, selectClass } from '../ui/uiClasses';
 
 interface PatientEditModalProps {
   patient: Patient;
@@ -161,42 +161,62 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
         </div>
 
         <div className="space-y-3">
-          <div>
-            <label className={labelCompactClass}>Nombre del paciente *</label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Nombre y apellido"
-              className={inputClass}
-            />
-          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-8">
+              <label className={labelCompactClass}>Nombre del paciente *</label>
+              <input
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Nombre y apellido"
+                className={inputClass}
+              />
+            </div>
 
-          <div>
-            <label className={labelCompactClass}>Tipo de documento</label>
-            <select
-              value={documentType || 'CI'}
-              onChange={(e) => setDocumentType(e.target.value as Patient['documentType'])}
-              className={inputClass}
-            >
-              {(['CI', 'DNI', 'Pasaporte', 'Otro'] as const).map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div className="sm:col-span-4">
+              <label className={labelCompactClass}>Sexo</label>
+              <select
+                value={gender || ''}
+                onChange={(e) =>
+                  setGender((e.target.value || undefined) as 'F' | 'M' | 'X' | undefined)
+                }
+                className={selectClass}
+              >
+                <option value="">Sin especificar</option>
+                {PATIENT_GENDER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          <div>
-            <label className={labelCompactClass}>Cédula de identidad</label>
-            <input
-              type="text"
-              value={dni}
-              onChange={(e) => setDni(e.target.value)}
-              placeholder="Ej: 4.512.890-3"
-              className={inputMonoClass}
-            />
+            <div className="sm:col-span-5">
+              <label className={labelCompactClass}>Tipo de documento</label>
+              <select
+                value={documentType || 'CI'}
+                onChange={(e) => setDocumentType(e.target.value as Patient['documentType'])}
+                className={selectClass}
+              >
+                {(['CI', 'DNI', 'Pasaporte', 'Otro'] as const).map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-7">
+              <label className={labelCompactClass}>Cédula de identidad</label>
+              <input
+                type="text"
+                value={dni}
+                onChange={(e) => setDni(e.target.value)}
+                placeholder="Ej: 4.512.890-3"
+                className={inputMonoClass}
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
@@ -237,27 +257,6 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 py-1">
-            <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-              Sexo:
-            </span>
-            {(['F', 'M', 'X'] as const).map((g) => (
-              <label
-                key={g}
-                className="inline-flex items-center gap-1.5 text-xs text-slate-800 dark:text-slate-200 cursor-pointer"
-              >
-                <input
-                  type="radio"
-                  name="edit-patient-gender"
-                  checked={gender === g}
-                  onChange={() => setGender(g)}
-                  className="accent-teal-600"
-                />
-                <span>{g}</span>
-              </label>
-            ))}
-          </div>
-
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className={labelCompactClass}>Teléfono móvil</label>
@@ -280,27 +279,27 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
                 className={inputMonoClass}
               />
             </div>
-          </div>
 
-          <div>
-            <label className={labelCompactClass}>Correo electrónico</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="paciente@ejemplo.com"
-              className={inputClass}
-            />
-          </div>
+            <div>
+              <label className={labelCompactClass}>Correo electrónico</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="paciente@ejemplo.com"
+                className={inputClass}
+              />
+            </div>
 
-          <div>
-            <label className={labelCompactClass}>Dirección</label>
-            <AutoResizeTextarea
-              minRows={1}
-              value={address}
-              onChange={(e) => setAddress(e.target.value)}
-              placeholder="Calle, número, barrio"
-            />
+            <div>
+              <label className={labelCompactClass}>Dirección</label>
+              <AutoResizeTextarea
+                minRows={1}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Calle, número, barrio"
+              />
+            </div>
           </div>
         </div>
 

@@ -287,15 +287,15 @@ export const ManageProvidersView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full sm:w-auto">
           {providers.length > 0 && (
             <Button
               variant="secondary"
               size="sm"
-              icon={<Download className="w-4 h-4 text-slate-500" />}
+              icon={<Download className="w-3.5 h-3.5 text-slate-500" />}
               onClick={() => exportRowsToCsv(providers, 'Listado de proveedores exportado')}
             >
-              Exportar CSV
+              Exportar proveedores
             </Button>
           )}
 
@@ -373,7 +373,7 @@ export const ManageProvidersView: React.FC = () => {
                 exportRowsToCsv(subset, 'Selección de proveedores exportada');
               }}
             >
-              Exportar selección CSV
+              Exportar proveedores seleccionados
             </Button>
             <Button
               variant="dangerSoft"

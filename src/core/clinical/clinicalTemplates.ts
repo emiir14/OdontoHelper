@@ -1,4 +1,4 @@
-import { calculateAgeFromBirthDate, toLocalIsoDate } from '../clinic/clinicHelpers';
+import { calculateAgeFromBirthDate, formatGenderLabel, toLocalIsoDate } from '../clinic/clinicHelpers';
 import {
   ClinicalNote,
   ClinicalNoteConsultationType,
@@ -465,7 +465,7 @@ export function formatClinicalNoteText(session: Session, note: ClinicalNote): st
       documentLabel ? `Documento de identidad: ${documentLabel}` : '',
       patient?.birthDate ? `Fecha de nacimiento: ${patient.birthDate}` : '',
       patient?.age ? `Edad: ${patient.age} años` : '',
-      patient?.gender ? `Sexo: ${patient.gender}` : '',
+      patient?.gender ? `Sexo: ${formatGenderLabel(patient.gender) || patient.gender}` : '',
       patient?.address ? `Domicilio: ${patient.address}` : '',
       patient?.phone ? `Teléfono: ${patient.phone}` : '',
       patient?.secondaryPhone ? `Teléfono alternativo: ${patient.secondaryPhone}` : '',

@@ -80,17 +80,15 @@ describe('cloud consent gate', () => {
     expect(config.readGroqConfig({ force: true }).consentAccepted).toBe(true);
   });
 
-  it('también pide consentimiento antes de importar un audio', async () => {
+  it('también pide consentimiento antes de anexar una nota de voz', async () => {
     const { store, config } = await loadStore();
     config.writeGroqConfig({ enabled: true, consentAccepted: false });
-    const file = new File(['audio'], 'consulta.wav', { type: 'audio/wav' });
 
-    await store.getState().importAudioFile(file);
+    await store.getState().appendRecordingToSession('sess_1');
 
     expect(store.getState().pendingCloudConsent).toMatchObject({
-      kind: 'import-audio',
-      file,
-      reference: '',
+      kind: 'append-recording',
+      sessionId: 'sess_1',
     });
   });
 

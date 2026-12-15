@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
-import { Menu, Mic, Sun, Moon, RotateCw } from 'lucide-react';
+import { Menu, Sun, Moon, RotateCw } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import { CloudConsentModal } from './groq/CloudConsentModal';
 import { GroqQuotaChip } from './groq/GroqQuotaChip';
@@ -334,7 +334,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
       >
         {/* Contextual Workspace Header (suppressed during active recording) */}
         {currentView !== 'recording' && (
-          <header className="no-print sticky top-0 z-30 h-16 px-3 sm:px-6 lg:px-8 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+          <header className="no-print sticky top-0 z-30 h-14 px-3 sm:px-5 lg:px-7 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -377,14 +377,14 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
               </nav>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <GroqQuotaChip onClick={() => guardNavigation(() => setView('settings'))} />
 
               <button
                 type="button"
                 onClick={() => guardNavigation(() => setView('profile'))}
                 title={`${practitioner.name} · Mi Perfil`}
-                className="hidden sm:inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors max-w-[220px] cursor-pointer"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2 py-1 rounded-xl text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors max-w-[200px] cursor-pointer"
               >
                 <span className="w-6 h-6 rounded-full bg-teal-600/12 dark:bg-teal-500/20 text-teal-700 dark:text-teal-300 font-semibold text-[10px] flex items-center justify-center shrink-0">
                   {practitioner.initials}
@@ -395,28 +395,12 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
               <button
                 type="button"
                 onClick={() => updateSettings({ theme: isDark ? 'light' : 'dark' })}
-                className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="p-1.5 rounded-xl text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                 title={isDark ? 'Cambiar a tema claro cálido' : 'Cambiar a tema oscuro'}
                 aria-label="Cambiar tema visual"
               >
                 {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
-
-              {!isDictateView && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    guardNavigation(() => {
-                      setView('home');
-                    });
-                  }}
-                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors shadow-xs whitespace-nowrap cursor-pointer"
-                >
-                  <Mic className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Dictar consulta</span>
-                  <span className="sm:hidden">Dictar</span>
-                </button>
-              )}
             </div>
           </header>
         )}

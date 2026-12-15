@@ -3,7 +3,7 @@ import { ChevronDown, Edit2, Plus, Settings2, X } from 'lucide-react';
 import { DEFAULT_CURRENCY, formatMoney } from '../core/clinic/clinicHelpers';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
-import { TreatmentCatalogModal } from './TreatmentCatalogModal';
+import { TreatmentCatalogItemModal, TreatmentCatalogModal } from './TreatmentCatalogModal';
 
 interface TreatmentPickerInputProps {
   value: string;
@@ -34,8 +34,10 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
 
   const [open, setOpen] = useState(false);
   const [showCatalogModal, setShowCatalogModal] = useState(false);
-  const [editingItemId, setEditingItemId] = useState<string | null>(null);
-  const [draftNameForCatalog, setDraftNameForCatalog] = useState('');
+  const [itemModalState, setItemModalState] = useState<{
+    item: TreatmentCatalogItem | null;
+    draftName: string;
+  } | null>(null);
   const [quickSaving, setQuickSaving] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -75,9 +77,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
   const handleQuickSaveCurrent = async () => {
     const cleanName = value.trim();
     if (!cleanName) {
-      setEditingItemId(null);
-      setDraftNameForCatalog('');
-      setShowCatalogModal(true);
+      setItemModalState({ item: null, draftName: '' });
       setOpen(false);
       return;
     }
@@ -99,9 +99,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
         setQuickSaving(false);
       }
     } else {
-      setEditingItemId(null);
-      setDraftNameForCatalog(cleanName);
-      setShowCatalogModal(true);
+      setItemModalState({ item: null, draftName: cleanName });
       setOpen(false);
     }
   };
@@ -203,9 +201,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setEditingItemId(item.id);
-                        setDraftNameForCatalog('');
-                        setShowCatalogModal(true);
+                        setItemModalState({ item, draftName: '' });
                         setOpen(false);
                       }}
                       title="Editar tratamiento y precio"
@@ -236,9 +232,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setEditingItemId(null);
-                    setDraftNameForCatalog('');
-                    setShowCatalogModal(true);
+                    setItemModalState({ item: null, draftName: '' });
                     setOpen(false);
                   }}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
@@ -251,8 +245,6 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setEditingItemId(null);
-                  setDraftNameForCatalog('');
                   setShowCatalogModal(true);
                   setOpen(false);
                 }}
@@ -266,16 +258,19 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
         )}
       </div>
 
+      {itemModalState && (
+        <TreatmentCatalogItemModal
+          item={itemModalState.item}
+          initialDraftName={itemModalState.draftName}
+          onSaved={(saved) => onSelectCatalogItem(saved)}
+          onClose={() => setItemModalState(null)}
+        />
+      )}
+
       {showCatalogModal && (
         <TreatmentCatalogModal
-          initialEditId={editingItemId}
-          initialDraftName={draftNameForCatalog}
           onSelectCreated={(item) => onSelectCatalogItem(item)}
-          onClose={() => {
-            setShowCatalogModal(false);
-            setEditingItemId(null);
-            setDraftNameForCatalog('');
-          }}
+          onClose={() => setShowCatalogModal(false)}
         />
       )}
     </>

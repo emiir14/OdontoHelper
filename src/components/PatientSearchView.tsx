@@ -54,6 +54,7 @@ import {
   downloadCsvFile,
   formatBirthDateDisplay,
   formatCurrencyHeading,
+  formatGenderLabel,
   formatMoney,
   generateAppointmentMailtoUrl,
   generateGoogleCalendarUrl,
@@ -1089,26 +1090,26 @@ export const PatientSearchView: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full sm:w-auto">
           {patients.length > 0 && (
             <Button
               variant="secondary"
               size="sm"
-              icon={<Download className="w-4 h-4 text-slate-500" />}
+              icon={<Download className="w-3.5 h-3.5 text-slate-500" />}
               onClick={() => exportRowsToCsv(patients, 'Listado de pacientes exportado')}
             >
-              Exportar CSV
+              Exportar pacientes
             </Button>
           )}
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<UserPlus className="w-3.5 h-3.5" />}
             onClick={() => setView('patient-new')}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors shadow-xs min-h-[40px] whitespace-nowrap cursor-pointer"
           >
-            <UserPlus className="w-4 h-4" />
-            <span>Nuevo paciente</span>
-          </button>
+            Nuevo paciente
+          </Button>
         </div>
       </div>
 
@@ -1237,7 +1238,7 @@ export const PatientSearchView: React.FC = () => {
                     exportRowsToCsv(subset, 'Selección de pacientes exportada');
                   }}
                 >
-                  Exportar selección CSV
+                  Exportar pacientes seleccionados
                 </Button>
                 <Button
                   variant="dangerSoft"
@@ -1442,7 +1443,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowEditModal(true)}
-                      className={buttonClass({ variant: 'icon', size: 'sm' })}
+                      className={buttonClass({ variant: 'icon', size: 'xs' })}
                       title="Editar paciente"
                       aria-label="Editar paciente"
                     >
@@ -1458,7 +1459,7 @@ export const PatientSearchView: React.FC = () => {
                       onClick={() => setMenuOpen((v) => !v)}
                       aria-expanded={menuOpen}
                       aria-haspopup="menu"
-                      className={buttonClass({ variant: 'icon', size: 'sm' })}
+                      className={buttonClass({ variant: 'icon', size: 'xs' })}
                       title="Más opciones"
                       aria-label="Más opciones"
                     >
@@ -1636,7 +1637,7 @@ export const PatientSearchView: React.FC = () => {
               )}
 
               {subView === 'cuentas' && (
-                <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-2">
+                <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
                   <span className="text-xs font-mono tabular-nums font-bold px-2.5 py-1 rounded-lg bg-white/15">
                     Saldo: {formatMoney(patientBalances.balance, activeCurrency, showCurrencyCode)}
                   </span>
@@ -1768,9 +1769,23 @@ export const PatientSearchView: React.FC = () => {
                         )}
                       </div>
                       <div className="min-w-0 space-y-1 text-xs">
-                        {selectedPatient.dni && (
-                          <div className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
-                            {selectedPatient.documentType || 'CI'}: {selectedPatient.dni}
+                        {(selectedPatient.dni || selectedPatient.gender) && (
+                          <div className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200 flex flex-wrap items-center gap-x-1.5">
+                            {selectedPatient.dni && (
+                              <span>
+                                {selectedPatient.documentType || 'CI'}: {selectedPatient.dni}
+                              </span>
+                            )}
+                            {selectedPatient.dni && selectedPatient.gender && (
+                              <span aria-hidden="true" className="text-slate-400 font-sans">
+                                ·
+                              </span>
+                            )}
+                            {selectedPatient.gender && (
+                              <span className="font-sans font-medium text-slate-600 dark:text-slate-300">
+                                {formatGenderLabel(selectedPatient.gender)}
+                              </span>
+                            )}
                           </div>
                         )}
                         <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
@@ -2064,7 +2079,7 @@ export const PatientSearchView: React.FC = () => {
                       </button>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 w-full sm:w-auto">
+                    <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1.5 w-full sm:w-auto">
                       <Button
                         variant="primary"
                         size="sm"

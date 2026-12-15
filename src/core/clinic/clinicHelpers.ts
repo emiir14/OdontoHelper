@@ -762,6 +762,19 @@ export function formatBirthDateDisplay(birthDate?: string): string {
   return `${match[3]}/${match[2]}/${match[1]}`;
 }
 
+export const PATIENT_GENDER_OPTIONS: Array<{ value: 'M' | 'F' | 'X'; label: string }> = [
+  { value: 'M', label: 'Masculino' },
+  { value: 'F', label: 'Femenino' },
+  { value: 'X', label: 'Otro' },
+];
+
+export function formatGenderLabel(gender?: 'F' | 'M' | 'X' | string): string {
+  if (gender === 'M') return 'Masculino';
+  if (gender === 'F') return 'Femenino';
+  if (gender === 'X') return 'Otro';
+  return '';
+}
+
 export function packPatientAnamnesis(
   patient: Partial<Patient>,
   existing?: PatientAnamnesis | null

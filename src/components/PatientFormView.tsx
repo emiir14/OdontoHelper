@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Save, UserPlus, ArrowLeft, RotateCcw } from 'lucide-react';
-import { extractPatientFromTranscript } from '../core/clinical/entityExtractor';
+import { PATIENT_GENDER_OPTIONS } from '../core/clinic/clinicHelpers';
 import { PatientDraftInput } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { useAppStore } from '../store/useAppStore';
@@ -14,6 +14,7 @@ import {
   pageHeaderClass,
   pageSubtitleClass,
   pageTitleClass,
+  selectClass,
 } from './ui/uiClasses';
 
 const EMPTY_FORM: PatientDraftInput = {
@@ -165,25 +166,6 @@ export const PatientFormView: React.FC = () => {
     }
   }, [form, draftKey, dirtyKey, dirtyLabel, setDraftDirty]);
 
-  const handleExtractFromText = (text: string, sessionId?: string) => {
-    const extracted = extractPatientFromTranscript(text);
-    const { anamnesis: extractedAnamnesis, ...primitiveFields } = extracted;
-    setForm((prev) => ({
-      ...prev,
-      ...Object.fromEntries(
-        Object.entries(primitiveFields).filter(
-          ([, val]) => typeof val === 'string' && val.trim().length > 0
-        )
-      ),
-      anamnesis: {
-        ...(prev.anamnesis || {}),
-        ...(extractedAnamnesis || {}),
-      },
-      sourceSessionId: sessionId || prev.sourceSessionId,
-    }));
-    showToast('Campos y antecedentes del paciente completados desde el dictado', 'success');
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.fullName.trim()) {
@@ -265,7 +247,6 @@ export const PatientFormView: React.FC = () => {
       {!editingPatient && (
         <VoiceIntakePanel
           target="patient"
-          onExtractText={handleExtractFromText}
           onClearDraft={() => {
             clearVoiceIntakeDraft();
             setForm(EMPTY_FORM);
@@ -300,8 +281,8 @@ export const PatientFormView: React.FC = () => {
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-100 dark:border-slate-800">
             Datos personales
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="sm:col-span-2">
+          <div className="grid grid-cols-1 sm:grid-cols-6 lg:grid-cols-12 gap-4">
+            <div className="sm:col-span-4 lg:col-span-6">
               <label className={labelClass}>Nombre y apellido *</label>
               <input
                 type="text"
@@ -313,7 +294,28 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelClass}>Sexo</label>
+              <select
+                value={form.gender || ''}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    gender: (e.target.value || undefined) as PatientDraftInput['gender'],
+                  })
+                }
+                className={selectClass}
+              >
+                <option value="">Sin especificar</option>
+                {PATIENT_GENDER_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
               <label className={labelClass}>Tipo de documento</label>
               <select
                 value={form.documentType || 'CI'}
@@ -323,7 +325,7 @@ export const PatientFormView: React.FC = () => {
                     documentType: e.target.value as PatientDraftInput['documentType'],
                   })
                 }
-                className={inputClass}
+                className={selectClass}
               >
                 {(['CI', 'DNI', 'Pasaporte', 'Otro'] as const).map((type) => (
                   <option key={type} value={type}>
@@ -333,7 +335,7 @@ export const PatientFormView: React.FC = () => {
               </select>
             </div>
 
-            <div>
+            <div className="sm:col-span-4 lg:col-span-5">
               <label className={labelClass}>Cédula de identidad</label>
               <input
                 type="text"
@@ -344,26 +346,25 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className={labelClass}>Edad</label>
-                <input
-                  type="text"
-                  value={form.age || ''}
-                  onChange={(e) => setForm({ ...form, age: e.target.value })}
-                  placeholder="33"
-                  className={`${inputClass} font-mono tabular-nums`}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>Nacimiento</label>
-                <input
-                  type="date"
-                  value={form.birthDate || ''}
-                  onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
+            <div className="sm:col-span-4 lg:col-span-4">
+              <label className={labelClass}>Nacimiento</label>
+              <input
+                type="date"
+                value={form.birthDate || ''}
+                onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
+                className={`${inputClass} tabular-nums`}
+              />
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className={labelClass}>Edad</label>
+              <input
+                type="text"
+                value={form.age || ''}
+                onChange={(e) => setForm({ ...form, age: e.target.value })}
+                placeholder="33"
+                className={`${inputClass} font-mono tabular-nums`}
+              />
             </div>
           </div>
         </div>
@@ -373,8 +374,8 @@ export const PatientFormView: React.FC = () => {
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-2 border-b border-slate-100 dark:border-slate-800">
             Contacto y cobertura médica
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-4">
               <label className={labelClass}>Teléfono móvil / WhatsApp</label>
               <input
                 type="tel"
@@ -385,7 +386,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-4">
               <label className={labelClass}>Teléfono particular</label>
               <input
                 type="tel"
@@ -396,25 +397,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
-              <label className={labelClass}>Sexo</label>
-              <div className="flex flex-wrap items-center gap-3 pt-1.5">
-                {(['F', 'M', 'X'] as const).map((g) => (
-                  <label key={g} className="inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="patient-gender"
-                      checked={form.gender === g}
-                      onChange={() => setForm({ ...form, gender: g })}
-                      className="accent-teal-600"
-                    />
-                    <span>{g}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div>
+            <div className="lg:col-span-4">
               <label className={labelClass}>Correo electrónico</label>
               <input
                 type="email"
@@ -425,7 +408,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-6">
               <label className={labelClass}>Domicilio</label>
               <AutoResizeTextarea
                 minRows={1}
@@ -435,7 +418,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>Obra social / Prepaga</label>
               <input
                 type="text"
@@ -446,7 +429,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>N° de afiliado</label>
               <input
                 type="text"
@@ -457,7 +440,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>Ocupación</label>
               <input
                 type="text"
@@ -468,7 +451,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>Estado civil</label>
               <input
                 type="text"
@@ -479,7 +462,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>Contacto de emergencia</label>
               <input
                 type="text"
@@ -490,7 +473,7 @@ export const PatientFormView: React.FC = () => {
               />
             </div>
 
-            <div>
+            <div className="lg:col-span-3">
               <label className={labelClass}>Teléfono de emergencia</label>
               <input
                 type="tel"
@@ -509,7 +492,7 @@ export const PatientFormView: React.FC = () => {
             Anamnesis y antecedentes clínicos
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800">
             {ANAMNESIS_FLAGS.map((flag) => {
               const checked = Boolean(form.anamnesis?.[flag.key]);
               return (

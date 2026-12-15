@@ -21,7 +21,6 @@ export const RecordingView: React.FC = () => {
     recordingDurationSec,
     dayPatientIndex,
     isPaused,
-    isQuickDictationMode,
     appendingToSessionId,
     vu,
     lastSavedAt,
@@ -102,16 +101,12 @@ export const RecordingView: React.FC = () => {
     ? `Anexando nota de voz · ${activeSession?.reference || activeSession?.title || 'Consulta'}`
     : intakeCaptureLabel
     ? `${intakeCaptureLabel} · no se guarda como consulta`
-    : isQuickDictationMode
-    ? 'Dictado rápido post-atención'
     : `Consulta Paciente #${dayPatientIndex}`;
 
   const stopLabel = appendingToSessionId
     ? 'Finalizar anexo'
     : intakeCaptureLabel
     ? 'Finalizar y completar ficha'
-    : isQuickDictationMode
-    ? 'Finalizar y transcribir'
     : 'Finalizar día';
 
   return (
@@ -312,7 +307,7 @@ export const RecordingView: React.FC = () => {
         </button>
 
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2.5 w-full sm:w-auto">
-          {!appendingToSessionId && !isQuickDictationMode && !intakeCaptureLabel && (
+          {!appendingToSessionId && !intakeCaptureLabel && (
             <button
               disabled={Boolean(recordingQuota?.blocked)}
               onClick={() => nextPatient()}

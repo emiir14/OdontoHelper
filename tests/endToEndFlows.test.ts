@@ -114,7 +114,7 @@ async function callApi(
   return res;
 }
 
-describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
+describe('End-to-End Flows: Clinical History Sharing & Voice Consultation', () => {
   let db: D1Database;
   let env: WorkerEnv;
 
@@ -518,7 +518,7 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     expect(bootBAfterRevoke.clinicalEvolutions.map((e) => e.id)).not.toContain('evo_owner_1');
   });
 
-  it('runs end-to-end quick dictation, Groq proxy pipeline, entity extraction, short-audio protection, and Founding-5 1h/day quota enforcement', async () => {
+  it('runs end-to-end voice consultation, Groq proxy pipeline, entity extraction, short-audio protection, and Founding-5 1h/day quota enforcement', async () => {
     // 1. Register Founding User #1
     const regRes = await callApi(env, '/api/auth/register', {
       method: 'POST',
@@ -603,18 +603,18 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     const serverReady = await refreshGroqServerStatus();
     expect(serverReady).toBe(true);
 
-    // 2. Quick Dictation Flow: create session + spoken PCM chunk in MemoryAudioStore + run TranscriptionPipeline
+    // 2. Voice Consultation Flow: create session + spoken PCM chunk in MemoryAudioStore + run TranscriptionPipeline
     const sessionRepo = new CloudflareSessionRepository();
     const transcriptRepo = new CloudflareTranscriptRepository();
     const glossaryRepo = new CloudflareGlossaryRepository();
     const settingsRepo = new CloudflareSettingsRepository();
     const audioStore = new MemoryAudioStore();
 
-    const quickSession: Session = {
-      id: 'sess_quick_dictation_1',
+    const consultationSession: Session = {
+      id: 'sess_voice_consultation_1',
       workspaceId: auth.workspace.id,
-      title: 'Dictado rápido (10:15 hs)',
-      reference: 'Dictado rápido 10:15',
+      title: 'Consulta 10:15 hs',
+      reference: 'Valentina Costa',
       intakeTarget: 'consultation',
       status: 'recorded',
       durationSec: 7,
@@ -623,8 +623,8 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     };
-    await sessionRepo.create(quickSession);
-    await audioStore.addChunk(createSpokenPcmChunk(quickSession.id, 0, 7));
+    await sessionRepo.create(consultationSession);
+    await audioStore.addChunk(createSpokenPcmChunk(consultationSession.id, 0, 7));
 
     const pipeline = new TranscriptionPipeline(
       sessionRepo,
@@ -633,7 +633,7 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
       glossaryRepo,
       settingsRepo
     );
-    const segments = await pipeline.run(quickSession.id, auth.workspace.id);
+    const segments = await pipeline.run(consultationSession.id, auth.workspace.id);
 
     expect(groqUpstreamCalls).toBe(1); // 1x /audio/transcriptions (health check used /api/health directly)
     expect(sawServerBearerKey).toBe(true);
@@ -643,7 +643,7 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     const combinedTranscript = segments.map((s) => s.text).join(' ');
     expect(combinedTranscript).toContain('Valentina Costa');
 
-    // Appointment extraction from quick dictation
+    // Appointment extraction from consultation transcript
     const apptSuggestion = extractAppointmentFromTranscript(
       combinedTranscript,
       new Date('2026-12-07T10:00:00')
@@ -667,9 +667,9 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     };
     const patientFields = buildPatientFieldsFromClinicalNote(clinicalNote);
     expect(patientFields.fullName).toBe('Valentina Costa');
-    expect(findPatientForClinicalNote(clinicalNote, quickSession, [])).toBeUndefined();
+    expect(findPatientForClinicalNote(clinicalNote, consultationSession, [])).toBeUndefined();
 
-    // 3. Voice Intake Extraction Flows (Patient & Provider quick dictation)
+    // 3. Voice Intake Extraction Flows (Patient & Provider voice dictation)
     const extractedPatient = extractPatientFromTranscript(
       'Nuevo paciente Lucía Fernández, DNI 35.420.118, edad 33 años, teléfono 11 5544 3322, mail lucia@gmail.com, obra social OSDE, alergia a la penicilina, motivo de consulta dolor en pieza 3.6.'
     );
@@ -686,7 +686,7 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
 
     // 4. Short Audio (< 5s) must reject BEFORE calling Groq or spending quota
     const shortSession: Session = {
-      ...quickSession,
+      ...consultationSession,
       id: 'sess_short_1',
       durationSec: 2,
       status: 'recorded',
@@ -700,7 +700,7 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     expect(groqUpstreamCalls).toBe(callsBeforeShort);
 
     // 5. Founding-5 1-hour/day quota hard block (after 3600s, Groq proxy returns 429)
-    // App consumes the 7s quick dictation duration upon stopping, then remaining 3593s hits 3600s cap.
+    // App consumes the 7s consultation duration upon stopping, then remaining 3593s hits 3600s cap.
     const dictationConsumeRes = await callApi(env, '/api/recording-quota/consume', {
       method: 'POST',
       token: auth.token,
@@ -721,10 +721,10 @@ describe('End-to-End Flows: Clinical History Sharing & Quick Dictation', () => {
     expect(consumedData.recordingQuota.remainingSecondsToday).toBe(0);
     expect(consumedData.recordingQuota.blocked).toBe(true);
 
-    // Attempting to transcribe another quick dictation fails at proxy with 429 before calling Groq
+    // Attempting to transcribe another consultation fails at proxy with 429 before calling Groq
     const callsBeforeBlocked = groqUpstreamCalls;
     const blockedSession: Session = {
-      ...quickSession,
+      ...consultationSession,
       id: 'sess_blocked_1',
       durationSec: 6,
       status: 'recorded',

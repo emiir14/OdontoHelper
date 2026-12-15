@@ -196,15 +196,15 @@ export function DataTable<T>({
   return (
     <div className="space-y-2.5">
       {selectable && selectedIds.length > 0 && bulkActions && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-teal-50/90 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 shadow-xs">
-          <div className="flex items-center gap-2 text-xs font-semibold text-teal-800 dark:text-teal-200">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-2xl bg-teal-50/90 dark:bg-teal-950/50 border border-teal-200 dark:border-teal-800/70 shadow-xs">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-800 dark:text-teal-200">
             <CheckSquare className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
             <span>
               {selectedIds.length}{' '}
               {selectedIds.length === 1 ? 'elemento seleccionado' : 'elementos seleccionados'}
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">{bulkActions}</div>
+          <div className="flex flex-wrap items-center gap-1.5">{bulkActions}</div>
         </div>
       )}
 

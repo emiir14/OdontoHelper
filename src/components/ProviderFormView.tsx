@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Save, Truck, ArrowLeft, RotateCcw } from 'lucide-react';
-import { extractProviderFromTranscript } from '../core/clinical/entityExtractor';
 import { ProviderCategory, ProviderDraftInput } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { useAppStore } from '../store/useAppStore';
@@ -133,18 +132,6 @@ export const ProviderFormView: React.FC = () => {
     }
   }, [form, draftKey, dirtyKey, dirtyLabel, setDraftDirty]);
 
-  const handleExtractFromText = (text: string, sessionId?: string) => {
-    const extracted = extractProviderFromTranscript(text);
-    setForm((prev) => ({
-      ...prev,
-      ...Object.fromEntries(
-        Object.entries(extracted).filter(([, val]) => Boolean(val && String(val).trim()))
-      ),
-      sourceSessionId: sessionId || prev.sourceSessionId,
-    }));
-    showToast('Campos del proveedor completados desde el dictado', 'success');
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) {
@@ -219,7 +206,6 @@ export const ProviderFormView: React.FC = () => {
       {!editingProvider && (
         <VoiceIntakePanel
           target="provider"
-          onExtractText={handleExtractFromText}
           onClearDraft={() => {
             clearVoiceIntakeDraft();
             setForm(EMPTY_PROVIDER);

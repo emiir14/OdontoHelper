@@ -253,11 +253,7 @@ export const DetailView: React.FC = () => {
       referenceDate: new Date(activeSession.createdAt || Date.now()),
       patientId: linkedPatient?.id,
       patientName:
-        linkedPatient?.fullName ||
-        (activeSession.reference && !/^dictado r[aá]pido/i.test(activeSession.reference)
-          ? activeSession.reference.trim()
-          : '') ||
-        '',
+        linkedPatient?.fullName || activeSession.reference?.trim() || '',
     });
   }, [
     activeSession?.id,
@@ -623,9 +619,7 @@ export const DetailView: React.FC = () => {
       patientName:
         linkedPatient?.fullName ||
         noteDraft.patient?.fullName?.trim() ||
-        (activeSession.reference && !/^dictado r[aá]pido/i.test(activeSession.reference)
-          ? activeSession.reference.trim()
-          : '') ||
+        activeSession.reference?.trim() ||
         '',
       date: suggestion?.date || fallbackDate,
       startTime: suggestion?.startTime || '09:30',
@@ -945,12 +939,12 @@ export const DetailView: React.FC = () => {
         </div>
 
         {/* Top Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           {activeTranscript.length > 0 && (
             <>
               <button
                 onClick={handleCopyCleanAll}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[44px]"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[38px]"
                 title="Copia toda la transcripción en texto limpio sin marcas de tiempo"
               >
                 {copiedType === 'clean' ? (
@@ -963,7 +957,7 @@ export const DetailView: React.FC = () => {
 
               <button
                 onClick={() => handleDownload('txt')}
-                className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[44px]"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap min-h-[38px]"
                 title="Descargar transcripción completa en archivo .txt"
               >
                 <Download className="w-3.5 h-3.5 text-slate-500" />
@@ -977,7 +971,7 @@ export const DetailView: React.FC = () => {
                   onClick={() => setShowExportMenu((v) => !v)}
                   aria-expanded={showExportMenu}
                   aria-haspopup="menu"
-                  className="flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[44px] whitespace-nowrap"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[38px] whitespace-nowrap"
                 >
                   <FileText className="w-3.5 h-3.5 text-slate-500" />
                   <span>Más formatos</span>
@@ -1096,7 +1090,7 @@ export const DetailView: React.FC = () => {
                 onConfirm: () => deleteSession(activeSession.id),
               });
             }}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-800 transition-colors min-h-[44px] whitespace-nowrap"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-slate-200 dark:border-slate-800 transition-colors min-h-[38px] whitespace-nowrap"
             title="Eliminar consulta y transcripción"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -1558,14 +1552,34 @@ export const DetailView: React.FC = () => {
               </button>
             </div>
 
-            {detectedFdiTeeth.length > 0 && (
-              <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5 flex-wrap">
-                <span className="font-medium text-slate-500 dark:text-slate-400">Piezas FDI:</span>
-                <span className="font-mono font-semibold text-teal-700 dark:text-teal-300">
-                  {detectedFdiTeeth.join(' · ')}
-                </span>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-3">
+              {detectedFdiTeeth.length > 0 && (
+                <div className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5 flex-wrap">
+                  <span className="font-medium text-slate-500 dark:text-slate-400">Piezas FDI:</span>
+                  <span className="font-mono font-semibold text-teal-700 dark:text-teal-300">
+                    {detectedFdiTeeth.join(' · ')}
+                  </span>
+                </div>
+              )}
+
+              {!hasLinkedPatient && activeTranscript.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyTranscriptToIntake(
+                      'patient',
+                      ExportFormatter.toCleanPlainText(activeTranscript),
+                      activeSession.id
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/70 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors whitespace-nowrap shrink-0 min-h-[36px] cursor-pointer"
+                  title="Completa la ficha de Nuevo paciente usando los datos detectados en este dictado"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>Crear paciente desde dictado</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <>

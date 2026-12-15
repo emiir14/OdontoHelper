@@ -122,7 +122,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
       footer={
         <>
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            CANCELAR
+            Cancelar
           </Button>
           <Button
             type="submit"
@@ -131,7 +131,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
             size="sm"
             loading={saving}
           >
-            ACEPTAR
+            Guardar tratamiento
           </Button>
         </>
       }

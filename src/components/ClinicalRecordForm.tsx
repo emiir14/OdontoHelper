@@ -1,4 +1,5 @@
 import React from 'react';
+import { PATIENT_GENDER_OPTIONS } from '../core/clinic/clinicHelpers';
 import {
   CLINICAL_CONSULTATION_TYPES,
   CLINICAL_DOCUMENT_TYPES,
@@ -114,8 +115,8 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
           </select>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="sm:col-span-2">
+        <div className="grid grid-cols-1 sm:grid-cols-6 lg:grid-cols-12 gap-3">
+          <div className="sm:col-span-4 lg:col-span-6">
             <label className={labelClass}>Nombre y apellido *</label>
             <input
               type="text"
@@ -125,14 +126,31 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={inputClass}
             />
           </div>
-          <div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className={labelClass}>Sexo</label>
+            <select
+              value={patient?.gender || ''}
+              onChange={(e) =>
+                setPatient('gender', (e.target.value || undefined) as 'F' | 'M' | 'X' | undefined)
+              }
+              className={`${inputClass} cursor-pointer`}
+            >
+              <option value="">Sin especificar</option>
+              {PATIENT_GENDER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
             <label className={labelClass}>Tipo de documento</label>
             <select
               value={patient?.documentType || 'CI'}
               onChange={(e) =>
                 setPatient('documentType', e.target.value as ClinicalNoteDocumentType)
               }
-              className={inputClass}
+              className={`${inputClass} cursor-pointer`}
             >
               {CLINICAL_DOCUMENT_TYPES.map((type) => (
                 <option key={type} value={type}>
@@ -141,7 +159,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               ))}
             </select>
           </div>
-          <div>
+          <div className="sm:col-span-4 lg:col-span-5">
             <label className={labelClass}>N° de documento</label>
             <input
               type="text"
@@ -152,7 +170,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-4 lg:col-span-4">
             <label className={labelClass}>Fecha de nacimiento</label>
             <input
               type="date"
@@ -161,7 +179,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={`${inputClass} tabular-nums`}
             />
           </div>
-          <div>
+          <div className="sm:col-span-2 lg:col-span-3">
             <label className={labelClass}>Edad</label>
             <input
               type="text"
@@ -171,22 +189,8 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={`${inputClass} font-mono tabular-nums`}
             />
           </div>
-          <div>
-            <label className={labelClass}>Sexo</label>
-            <select
-              value={patient?.gender || ''}
-              onChange={(e) =>
-                setPatient('gender', (e.target.value || undefined) as 'F' | 'M' | 'X' | undefined)
-              }
-              className={inputClass}
-            >
-              <option value="">Sin especificar</option>
-              <option value="F">F</option>
-              <option value="M">M</option>
-              <option value="X">X</option>
-            </select>
-          </div>
-          <div>
+
+          <div className="sm:col-span-3 lg:col-span-4">
             <label className={labelClass}>Teléfono</label>
             <input
               type="tel"
@@ -196,7 +200,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={`${inputClass} font-mono tabular-nums`}
             />
           </div>
-          <div>
+          <div className="sm:col-span-3 lg:col-span-4">
             <label className={labelClass}>Teléfono alternativo</label>
             <input
               type="tel"
@@ -207,7 +211,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
             />
           </div>
 
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3 lg:col-span-4">
             <label className={labelClass}>Correo electrónico</label>
             <input
               type="email"
@@ -217,7 +221,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={inputClass}
             />
           </div>
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3 lg:col-span-6">
             <label className={labelClass}>Domicilio</label>
             <AutoResizeTextarea
               minRows={1}
@@ -228,7 +232,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
             />
           </div>
 
-          <div>
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>Cobertura</label>
             <input
               type="text"
@@ -238,7 +242,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={inputClass}
             />
           </div>
-          <div>
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>N° de afiliado</label>
             <input
               type="text"
@@ -248,7 +252,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={`${inputClass} font-mono tabular-nums`}
             />
           </div>
-          <div>
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>Ocupación</label>
             <input
               type="text"
@@ -258,7 +262,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={inputClass}
             />
           </div>
-          <div>
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>Estado civil</label>
             <input
               type="text"
@@ -269,7 +273,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
             />
           </div>
 
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>Contacto de emergencia</label>
             <input
               type="text"
@@ -279,7 +283,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
               className={inputClass}
             />
           </div>
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-3 lg:col-span-3">
             <label className={labelClass}>Teléfono de emergencia</label>
             <input
               type="tel"

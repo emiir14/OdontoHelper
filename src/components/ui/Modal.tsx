@@ -118,7 +118,7 @@ export const Modal: React.FC<ModalProps> = ({
       >
         {/* Standardized Modal Header */}
         <div
-          className={`px-4 sm:px-5 py-3.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 shrink-0 ${
+          className={`px-4 sm:px-5 py-3 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2 shrink-0 ${
             isTealHeader
               ? 'bg-teal-700 border-teal-800 text-white'
               : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800'
@@ -150,7 +150,7 @@ export const Modal: React.FC<ModalProps> = ({
 
           {headerActions && (
             <div
-              className={`order-3 sm:order-2 w-full sm:w-auto flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 no-print ${
+              className={`order-3 sm:order-2 w-full sm:w-auto flex flex-wrap items-center justify-end gap-1 sm:shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 no-print ${
                 isTealHeader
                   ? 'border-white/15'
                   : 'border-slate-100 dark:border-slate-800'
@@ -166,7 +166,7 @@ export const Modal: React.FC<ModalProps> = ({
             onClick={onClose}
             aria-label="Cerrar"
             title="Cerrar"
-            className={`order-2 sm:order-3 shrink-0 p-2 rounded-xl transition-colors cursor-pointer no-print ${
+            className={`order-2 sm:order-3 shrink-0 p-1.5 rounded-xl transition-colors cursor-pointer no-print ${
               isTealHeader
                 ? 'text-white/90 hover:text-white hover:bg-white/15'
                 : 'text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'

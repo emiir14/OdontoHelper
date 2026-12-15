@@ -51,7 +51,7 @@ export const GroqQuotaChip: React.FC<{ onClick?: () => void }> = ({ onClick }) =
         onClick={onClick}
         title={title}
         aria-label={title}
-        className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors min-h-[34px] cursor-pointer hover:brightness-95 ${toneClass}`}
+        className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-[11px] font-semibold transition-colors min-h-[30px] cursor-pointer hover:brightness-95 ${toneClass}`}
       >
         <Mic className="w-3.5 h-3.5 shrink-0" />
         <span className="font-mono tabular-nums">
@@ -81,7 +81,7 @@ export const GroqQuotaChip: React.FC<{ onClick?: () => void }> = ({ onClick }) =
       onClick={onClick}
       title={title}
       aria-label={title}
-      className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-xl border text-[11px] font-semibold transition-colors min-h-[34px] cursor-pointer hover:brightness-95 ${toneClass}`}
+      className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl border text-[11px] font-semibold transition-colors min-h-[30px] cursor-pointer hover:brightness-95 ${toneClass}`}
     >
       <Cloud className="w-3.5 h-3.5 shrink-0" />
       <span className="font-mono tabular-nums">{formatQuotaHours(quota.remainingSecondsToday)}</span>
