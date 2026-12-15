@@ -300,6 +300,11 @@ export const RecordingView: React.FC = () => {
               onConfirm: () => discardRecording(),
             });
           }}
+          title={
+            appendingToSessionId
+              ? 'Cancelar el anexo de audio y regresar a la consulta'
+              : 'Descartar la grabación en curso sin guardarla'
+          }
           className="w-full sm:w-auto px-3.5 py-3 rounded-2xl text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap"
         >
           <Trash2 className="w-4 h-4" />
@@ -323,6 +328,7 @@ export const RecordingView: React.FC = () => {
             <button
               disabled={Boolean(recordingQuota?.blocked)}
               onClick={() => resumeRecording()}
+              title="Reanudar la grabación del micrófono"
               className="flex-1 sm:flex-none px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-45 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
@@ -331,6 +337,7 @@ export const RecordingView: React.FC = () => {
           ) : (
             <button
               onClick={() => pauseRecording()}
+              title="Pausar temporalmente la grabación sin finalizar la consulta"
               className="flex-1 sm:flex-none px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap"
             >
               <Pause className="w-4 h-4 fill-current" />
@@ -340,6 +347,7 @@ export const RecordingView: React.FC = () => {
 
           <button
             onClick={() => stopRecording()}
+            title="Finalizar la grabación actual y procesar el audio"
             className="flex-1 sm:flex-none px-6 py-3.5 rounded-2xl text-xs sm:text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 active:scale-[0.98] transition-all shadow-md shadow-rose-600/20 flex items-center justify-center gap-1.5 min-h-[48px] whitespace-nowrap"
           >
             <Square className="w-4 h-4 fill-current" />

@@ -1103,6 +1103,7 @@ export const PatientSearchView: React.FC = () => {
               size="sm"
               icon={<Download className="w-3.5 h-3.5 text-slate-500" />}
               onClick={() => exportRowsToCsv(patients, 'Listado de pacientes exportado')}
+              title="Exportarás toda la base de datos de pacientes en un archivo CSV; esta operación podría demorar un momento."
             >
               Exportar pacientes
             </Button>
@@ -1113,6 +1114,7 @@ export const PatientSearchView: React.FC = () => {
             size="sm"
             icon={<UserPlus className="w-3.5 h-3.5" />}
             onClick={() => setView('patient-new')}
+            title="Crear la ficha clínica de un nuevo paciente"
           >
             Nuevo paciente
           </Button>
@@ -1164,6 +1166,7 @@ export const PatientSearchView: React.FC = () => {
                   setView('patients-search');
                 }
               }}
+              title="Mostrar pacientes en formato de lista rápida"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                 directoryMode === 'list'
                   ? 'bg-teal-600 text-white'
@@ -1176,6 +1179,7 @@ export const PatientSearchView: React.FC = () => {
             <button
               type="button"
               onClick={() => setDirectoryMode('table')}
+              title="Mostrar tabla completa para ordenar, seleccionar y depurar pacientes en lote"
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                 directoryMode === 'table'
                   ? 'bg-teal-600 text-white'
@@ -1204,6 +1208,7 @@ export const PatientSearchView: React.FC = () => {
           <button
             type="button"
             onClick={() => setView('patient-new')}
+            title="Crear el primer paciente en el padrón del consultorio"
             className="mt-5 px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors"
           >
             Registrar primer paciente
@@ -1238,6 +1243,7 @@ export const PatientSearchView: React.FC = () => {
                   variant="secondary"
                   size="xs"
                   icon={<Download className="w-3.5 h-3.5" />}
+                  title="Exportar en CSV únicamente los pacientes seleccionados"
                   onClick={() => {
                     const selectedSet = new Set(selectedIds);
                     const subset = patients.filter((p) => selectedSet.has(p.id));
@@ -1250,6 +1256,7 @@ export const PatientSearchView: React.FC = () => {
                   variant="dangerSoft"
                   size="xs"
                   icon={<Trash2 className="w-3.5 h-3.5" />}
+                  title="Enviar los pacientes seleccionados a la papelera"
                   onClick={() =>
                     openConfirm({
                       title: `¿Eliminar ${selectedIds.length} pacientes seleccionados?`,
@@ -1271,6 +1278,7 @@ export const PatientSearchView: React.FC = () => {
                   variant="ghost"
                   size="xs"
                   icon={<X className="w-3.5 h-3.5" />}
+                  title="Quitar la selección actual de pacientes"
                   onClick={() => setSelectedIds([])}
                 >
                   Deseleccionar
@@ -1324,6 +1332,7 @@ export const PatientSearchView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => selectPatient(patient.id)}
+                  title={`Abrir ficha clínica de ${patient.fullName}`}
                   className="w-full h-[70px] text-left px-4 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex items-center justify-between gap-4 cursor-pointer"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -1488,6 +1497,7 @@ export const PatientSearchView: React.FC = () => {
                             setMenuOpen(false);
                             setSubView('citas_pendientes');
                           }}
+                          title="Ver los turnos próximos de este paciente"
                           className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <Calendar className="w-3.5 h-3.5 text-slate-400" />
@@ -1499,6 +1509,7 @@ export const PatientSearchView: React.FC = () => {
                             setMenuOpen(false);
                             setSubView('historial_citas');
                           }}
+                          title="Consultar todas las citas pasadas y futuras del paciente"
                           className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <History className="w-3.5 h-3.5 text-slate-400" />
@@ -1510,6 +1521,7 @@ export const PatientSearchView: React.FC = () => {
                             setMenuOpen(false);
                             setSubView('trabajos_lab');
                           }}
+                          title="Ver órdenes protésicas y trabajos de laboratorio de este paciente"
                           className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <FlaskConical className="w-3.5 h-3.5 text-slate-400" />
@@ -1524,6 +1536,7 @@ export const PatientSearchView: React.FC = () => {
                           <a
                             href={patientMailUrl}
                             onClick={() => setMenuOpen(false)}
+                            title="Abrir correo electrónico para escribirle al paciente"
                             className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             <Mail className="w-3.5 h-3.5 text-slate-400" />
@@ -1536,6 +1549,7 @@ export const PatientSearchView: React.FC = () => {
                               setMenuOpen(false);
                               showToast('El paciente no tiene correo electrónico registrado.', 'warning');
                             }}
+                            title="Enviar correo electrónico al paciente"
                             className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             <Mail className="w-3.5 h-3.5" />
@@ -1549,6 +1563,7 @@ export const PatientSearchView: React.FC = () => {
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={() => setMenuOpen(false)}
+                            title="Abrir chat de WhatsApp con este paciente"
                             className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             <WhatsAppIcon className="w-3.5 h-3.5 text-emerald-600" />
@@ -1561,6 +1576,7 @@ export const PatientSearchView: React.FC = () => {
                               setMenuOpen(false);
                               showToast('El paciente no tiene teléfono móvil registrado.', 'warning');
                             }}
+                            title="Enviar mensaje por WhatsApp al paciente"
                             className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             <WhatsAppIcon className="w-3.5 h-3.5" />
@@ -1578,6 +1594,7 @@ export const PatientSearchView: React.FC = () => {
                             setMenuOpen(false);
                             setShowShareModal(true);
                           }}
+                          title="Compartir o derivar la ficha clínica con otro colega"
                           className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                         >
                           <Share2 className="w-3.5 h-3.5 text-teal-600" />
@@ -1598,6 +1615,7 @@ export const PatientSearchView: React.FC = () => {
                                   onConfirm: () => unlinkPatientShare(incomingShare.id),
                                 });
                               }}
+                              title="Dejar de ver esta ficha clínica compartida en tu consultorio"
                               className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                             >
                               <Unlink className="w-3.5 h-3.5" />
@@ -1612,6 +1630,7 @@ export const PatientSearchView: React.FC = () => {
                                 setMenuOpen(false);
                                 setShowEditModal(true);
                               }}
+                              title="Editar los datos personales y clínicos del paciente"
                               className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                             >
                               <Edit2 className="w-3.5 h-3.5 text-slate-400" />
@@ -1630,6 +1649,7 @@ export const PatientSearchView: React.FC = () => {
                                   onConfirm: () => deletePatient(selectedPatient.id),
                                 });
                               }}
+                              title="Eliminar esta ficha de paciente"
                               className="w-full px-3 py-2 text-left flex items-center gap-2.5 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1652,6 +1672,7 @@ export const PatientSearchView: React.FC = () => {
                     size="xs"
                     icon={<Share2 className="w-3.5 h-3.5" />}
                     onClick={handleShareAccountStatement}
+                    title="Copiar resumen de cuenta corriente para enviarlo al paciente"
                   >
                     <span>Compartir</span>
                   </Button>
@@ -1708,6 +1729,7 @@ export const PatientSearchView: React.FC = () => {
                           variant="dangerSoft"
                           size="xs"
                           icon={<Unlink className="w-3.5 h-3.5" />}
+                          title="Dejar de ver esta ficha compartida en tu consultorio"
                           onClick={() =>
                             openConfirm({
                               title: '¿Desvincular ficha compartida?',
@@ -1751,6 +1773,7 @@ export const PatientSearchView: React.FC = () => {
                         variant="soft"
                         size="xs"
                         onClick={() => setShowShareModal(true)}
+                        title="Administrar con qué colegas está compartida esta ficha clínica"
                       >
                         Gestionar vínculo
                       </Button>
@@ -1864,6 +1887,7 @@ export const PatientSearchView: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setSubView('citas_pendientes')}
+                          title="Ver las próximas citas programadas de este paciente"
                           className="w-full text-left flex items-center justify-between gap-2 p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/70 dark:border-teal-800/60 hover:bg-teal-100/70 transition-colors"
                         >
                           <div className="flex items-center gap-2 min-w-0">
@@ -1899,6 +1923,7 @@ export const PatientSearchView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setShowNextControlModal(true)}
+                              title="Modificar fecha y nota del próximo control sugerido"
                               className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline"
                             >
                               Editar
@@ -1933,6 +1958,7 @@ export const PatientSearchView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setSubView('trabajos_lab')}
+                            title="Abrir los trabajos de laboratorio pendientes de este paciente"
                             className="w-full p-2.5 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800/60 flex items-center justify-between gap-2 text-xs text-blue-900 dark:text-blue-200"
                           >
                             <span className="flex items-center gap-2 font-medium">
@@ -1953,6 +1979,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSubView('cuentas')}
+                      title="Ver cuenta corriente, cargos, cobros y presupuestos del paciente"
                       className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                     >
                       <span className="flex items-center gap-3">
@@ -1973,6 +2000,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSubView('historia')}
+                      title="Consultar y registrar evoluciones clínicas y dictados del paciente"
                       className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                     >
                       <span className="flex items-center gap-3">
@@ -1989,6 +2017,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSubView('archivos')}
+                      title="Ver y subir radiografías, fotos clínicas y documentos del paciente"
                       className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                     >
                       <span className="flex items-center gap-3">
@@ -2007,6 +2036,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSubView('cuestionario')}
+                      title="Consultar y editar anamnesis, alergias y examen físico del paciente"
                       className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                     >
                       <span className="flex items-center gap-3">
@@ -2023,6 +2053,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setSubView('odontograma')}
+                      title="Abrir y actualizar el odontograma dental del paciente"
                       className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                     >
                       <span className="flex items-center gap-3">
@@ -2035,6 +2066,7 @@ export const PatientSearchView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowNextControlModal(true)}
+                        title="Programar o editar la fecha del próximo control preventivo"
                         className="w-full px-4 py-3.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm flex items-center justify-between gap-3 transition-colors shadow-xs"
                       >
                         <span className="flex items-center gap-3">
@@ -2064,6 +2096,7 @@ export const PatientSearchView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setCuentasTab('movimientos')}
+                        title="Ver movimientos de cargos y pagos en la cuenta corriente"
                         className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors ${
                           cuentasTab === 'movimientos'
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
@@ -2075,6 +2108,7 @@ export const PatientSearchView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setCuentasTab('presupuestos')}
+                        title="Ver presupuestos y planes de tratamiento del paciente"
                         className={`px-3.5 py-1.5 rounded-lg font-semibold transition-colors ${
                           cuentasTab === 'presupuestos'
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
@@ -2091,6 +2125,7 @@ export const PatientSearchView: React.FC = () => {
                         size="sm"
                         icon={<Plus className="w-3.5 h-3.5" />}
                         onClick={() => setTxModalType('payment')}
+                        title="Registrar un pago o abono del paciente en cuenta corriente"
                       >
                         Registrar pago
                       </Button>
@@ -2099,6 +2134,7 @@ export const PatientSearchView: React.FC = () => {
                         size="sm"
                         icon={<Plus className="w-3.5 h-3.5" />}
                         onClick={() => setTxModalType('charge')}
+                        title="Agregar un tratamiento realizado y cargarlo en la cuenta corriente"
                       >
                         Nuevo tratamiento
                       </Button>
@@ -2107,6 +2143,7 @@ export const PatientSearchView: React.FC = () => {
                         size="sm"
                         icon={<Plus className="w-3.5 h-3.5" />}
                         onClick={() => setShowPlanModal(true)}
+                        title="Crear un nuevo presupuesto odontológico para este paciente"
                       >
                         Nuevo presupuesto
                       </Button>
@@ -2115,6 +2152,7 @@ export const PatientSearchView: React.FC = () => {
                           href={debtWaUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          title="Enviar recordatorio de saldo pendiente por WhatsApp"
                           className={buttonClass({ variant: 'whatsapp', size: 'sm' })}
                         >
                           <WhatsAppIcon className="w-3.5 h-3.5" />
@@ -2126,6 +2164,7 @@ export const PatientSearchView: React.FC = () => {
                         size="sm"
                         icon={<Printer className="w-3.5 h-3.5" />}
                         onClick={() => window.print()}
+                        title="Imprimir o guardar en PDF el estado de cuenta del paciente"
                       >
                         PDF
                       </Button>
@@ -2240,6 +2279,7 @@ export const PatientSearchView: React.FC = () => {
                                       onConfirm: () => deleteFinancialTransaction(tx.id),
                                     })
                                   }
+                                  title="Anular este movimiento de la cuenta corriente"
                                   aria-label="Anular movimiento"
                                   className="hover:!text-rose-600"
                                 >
@@ -2355,6 +2395,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowEvolutionForm((v) => !v)}
+                      title="Abrir formulario para registrar una nueva evolución clínica"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -2381,6 +2422,7 @@ export const PatientSearchView: React.FC = () => {
                               setEvolDescription('');
                               setShowEvolutionForm(false);
                             }}
+                            title="Descartar el borrador recuperado y cerrar"
                             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 cursor-pointer"
                           >
                             <RotateCcw className="w-3 h-3" />
@@ -2473,6 +2515,7 @@ export const PatientSearchView: React.FC = () => {
                               key={opt.id}
                               type="button"
                               onClick={() => setEvolColor(opt.id)}
+                              title={`Etiquetar evolución con color ${opt.label}`}
                               className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] ${
                                 evolColor === opt.id
                                   ? 'border-teal-600 bg-white dark:bg-slate-900 font-semibold'
@@ -2497,12 +2540,14 @@ export const PatientSearchView: React.FC = () => {
                               setEvolDescription('');
                               setShowEvolutionForm(false);
                             }}
+                            title="Cancelar y descartar el formulario de evolución"
                             className="px-3 py-1.5 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-700"
                           >
                             Cancelar
                           </button>
                           <button
                             type="submit"
+                            title="Guardar evolución en la historia clínica del paciente"
                             className="px-4 py-1.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                           >
                             Guardar evolución
@@ -2627,6 +2672,7 @@ export const PatientSearchView: React.FC = () => {
                             key={sess.id}
                             type="button"
                             onClick={() => guardNavigation(() => setView('detail', sess.id))}
+                            title={`Abrir detalle y transcripción de "${sess.reference || sess.title}"`}
                             className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-3 text-xs"
                           >
                             <span className="flex items-center gap-2 min-w-0">
@@ -2704,6 +2750,7 @@ export const PatientSearchView: React.FC = () => {
                           type="button"
                           disabled={Boolean(patientFilesCloudError)}
                           onClick={() => fileInputRef.current?.click()}
+                          title="Seleccionar una imagen o documento PDF para subir a la ficha en la nube"
                           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Upload className="w-3.5 h-3.5" />
@@ -2728,6 +2775,7 @@ export const PatientSearchView: React.FC = () => {
                         key={f.id}
                         type="button"
                         onClick={() => setFileFilter(f.id)}
+                        title={`Filtrar archivos por categoría: ${f.label}`}
                         className={`px-3 py-1.5 rounded-lg font-medium border ${
                           fileFilter === f.id
                             ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300'
@@ -2755,6 +2803,7 @@ export const PatientSearchView: React.FC = () => {
                         type="button"
                         disabled={Boolean(patientFilesCloudError)}
                         onClick={() => fileInputRef.current?.click()}
+                        title="Subir la primera imagen o documento a la ficha del paciente"
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 disabled:opacity-50"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -2778,6 +2827,7 @@ export const PatientSearchView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setPreviewFile(file)}
+                              title={`Ampliar vista previa de ${file.name}`}
                               className="h-36 bg-slate-200/70 dark:bg-slate-900 flex items-center justify-center overflow-hidden relative group"
                             >
                               {isImage ? (
@@ -2817,6 +2867,7 @@ export const PatientSearchView: React.FC = () => {
                                 <button
                                   type="button"
                                   onClick={() => setPreviewFile(file)}
+                                  title={`Abrir vista previa de ${file.name}`}
                                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline"
                                 >
                                   <ImageIcon className="w-3 h-3" />
@@ -2881,6 +2932,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       aria-expanded={anamnesisOpen}
+                      title={anamnesisOpen ? 'Contraer sección Anamnesis' : 'Expandir sección Anamnesis'}
                       onClick={() => {
                         const next = !anamnesisOpen;
                         setAnamnesisOpen(next);
@@ -2920,6 +2972,7 @@ export const PatientSearchView: React.FC = () => {
                                 setMedicalHistoryDraft(selectedPatient.medicalHistory || '');
                                 setMedicationDetailDraft(selectedPatient.anamnesis?.medicationDetail || '');
                               }}
+                              title="Descartar cambios no guardados de la anamnesis"
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3" />
@@ -2995,6 +3048,7 @@ export const PatientSearchView: React.FC = () => {
                             <button
                               type="button"
                               onClick={handleSaveAnamnesisDetails}
+                              title="Guardar cambios en anamnesis, alergias y medicación"
                               className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                             >
                               Guardar Anamnesis
@@ -3013,6 +3067,7 @@ export const PatientSearchView: React.FC = () => {
                     <button
                       type="button"
                       aria-expanded={physicalExamOpen}
+                      title={physicalExamOpen ? 'Contraer sección Examen Físico' : 'Expandir sección Examen Físico'}
                       onClick={() => {
                         const next = !physicalExamOpen;
                         setPhysicalExamOpen(next);
@@ -3055,6 +3110,7 @@ export const PatientSearchView: React.FC = () => {
                                 setPhysicalDraftRestored(false);
                                 setPhysicalDraft(selectedPatient.physicalExam || {});
                               }}
+                              title="Descartar cambios no guardados del examen físico"
                               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 cursor-pointer"
                             >
                               <RotateCcw className="w-3 h-3" />
@@ -3174,6 +3230,7 @@ export const PatientSearchView: React.FC = () => {
                           <div className="flex justify-end">
                             <button
                               type="submit"
+                              title="Guardar los hallazgos del examen físico en la ficha del paciente"
                               className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                             >
                               Guardar Examen Físico
@@ -3215,6 +3272,7 @@ export const PatientSearchView: React.FC = () => {
                           setView('agenda');
                         })
                       }
+                      title="Abrir el calendario general de Agenda del consultorio"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                     >
                       <CalendarPlus className="w-3.5 h-3.5" />
@@ -3358,6 +3416,7 @@ export const PatientSearchView: React.FC = () => {
                             setView('lab');
                           })
                         }
+                        title="Abrir el módulo completo de trabajos de laboratorio"
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
                       >
                         <FlaskConical className="w-3.5 h-3.5" />
@@ -3366,6 +3425,7 @@ export const PatientSearchView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setShowLabModal(true)}
+                        title="Registrar una nueva orden de laboratorio para este paciente"
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                       >
                         <Plus className="w-3.5 h-3.5" />

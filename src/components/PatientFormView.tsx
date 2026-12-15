@@ -226,6 +226,7 @@ export const PatientFormView: React.FC = () => {
               variant="icon"
               size="md"
               onClick={() => guardNavigation(() => setView('patients-search'))}
+              title="Volver al listado de pacientes"
               aria-label="Volver a pacientes"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -269,6 +270,7 @@ export const PatientFormView: React.FC = () => {
             <button
               type="button"
               onClick={handleDiscardDraft}
+              title="Descartar los cambios del borrador local recuperado"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -567,6 +569,11 @@ export const PatientFormView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
           <Button
             variant="ghost"
+            title={
+              editingPatient
+                ? 'Cancelar edición y volver al listado de pacientes'
+                : 'Vaciar todos los campos del formulario de nuevo paciente'
+            }
             onClick={() => {
               if (editingPatient) {
                 guardNavigation(() => setView('patients-search'));
@@ -588,6 +595,11 @@ export const PatientFormView: React.FC = () => {
             variant="primary"
             loading={saving}
             icon={editingPatient ? <Save className="w-4 h-4" /> : <UserPlus className="w-4 h-4" />}
+            title={
+              editingPatient
+                ? 'Guardar las modificaciones en la ficha del paciente'
+                : 'Registrar este paciente en la base de datos del consultorio'
+            }
           >
             {editingPatient ? 'Guardar cambios' : 'Registrar paciente'}
           </Button>

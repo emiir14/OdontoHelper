@@ -131,12 +131,14 @@ export const HomeView: React.FC = () => {
           <div className="flex items-center gap-2.5 w-full sm:w-auto shrink-0">
             <button
               onClick={() => dismissRecovery()}
+              title="Descartar esta grabación interrumpida y cerrar el aviso"
               className="flex-1 sm:flex-none px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-amber-100/60 dark:hover:bg-amber-900/40 rounded-xl transition-colors"
             >
               Descartar
             </button>
             <button
               onClick={() => recoverRecording(unclosedSession)}
+              title="Recuperar los bloques temporales de esta grabación interrumpida"
               className="flex-1 sm:flex-none px-4 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-700 rounded-xl shadow-xs transition-colors"
             >
               Recuperar consulta
@@ -306,6 +308,7 @@ export const HomeView: React.FC = () => {
                 <button
                   key={tab.id}
                   onClick={() => setModuleQuery({ status: tab.id === 'all' ? undefined : tab.id })}
+                  title={`Filtrar consultas por estado: ${tab.label}`}
                   className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isSelected
                       ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -372,6 +375,7 @@ export const HomeView: React.FC = () => {
           {!searchQuery && (
             <button
               disabled={quotaBlocked}
+              title={quotaBlocked ? quotaCopy.detail : 'Iniciar la primera grabación de consulta por voz'}
               onClick={() => {
                 if (settings?.requireConsent) {
                   setShowModal(true);
@@ -396,7 +400,11 @@ export const HomeView: React.FC = () => {
           subtitle="Configurá los datos de referencia antes de iniciar la captura de audio."
           footer={
             <>
-              <Button variant="ghost" onClick={() => setShowModal(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => setShowModal(false)}
+                title="Cancelar y cerrar sin iniciar la grabación"
+              >
                 Cancelar
               </Button>
               <Button
@@ -404,6 +412,7 @@ export const HomeView: React.FC = () => {
                 onClick={handleStartModalConfirm}
                 disabled={Boolean(settings?.requireConsent && !consentChecked)}
                 icon={<Mic className="w-3.5 h-3.5" />}
+                title="Comenzar la grabación de la consulta odontológica"
               >
                 Iniciar grabación
               </Button>

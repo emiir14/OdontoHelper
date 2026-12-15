@@ -133,6 +133,7 @@ export const ProfileView: React.FC = () => {
             icon={<LogOut className="w-3.5 h-3.5" />}
             onClick={() => void signOutCloudflare()}
             className="w-full sm:w-auto justify-center shrink-0"
+            title="Cerrar tu sesión actual y volver a la pantalla de ingreso"
           >
             Cerrar sesión
           </Button>
@@ -200,6 +201,7 @@ export const ProfileView: React.FC = () => {
               loading={savingPractitioner}
               icon={<User className="w-3.5 h-3.5" />}
               className="w-full sm:w-auto justify-center"
+              title="Guardar tu nombre, especialidad y matrícula profesional"
             >
               {savingPractitioner ? 'Guardando...' : 'Guardar perfil profesional'}
             </Button>
@@ -266,6 +268,7 @@ export const ProfileView: React.FC = () => {
             <button
               type="button"
               onClick={() => setView('privacy')}
+              title="Consultar la política de privacidad y términos de uso de OdontoHelper"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -278,6 +281,7 @@ export const ProfileView: React.FC = () => {
               size="sm"
               loading={changingPassword}
               className="w-full sm:w-auto justify-center"
+              title="Guardar la nueva contraseña de acceso para tu cuenta"
             >
               Actualizar contraseña
             </Button>

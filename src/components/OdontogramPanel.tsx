@@ -453,6 +453,7 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
             <button
               type="button"
               onClick={() => setDentition('adulto')}
+              title="Mostrar dentición permanente (piezas 1.1 a 4.8)"
               className={segmentedTabClass(dentition === 'adulto')}
             >
               Permanente
@@ -460,6 +461,7 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
             <button
               type="button"
               onClick={() => setDentition('mixto')}
+              title="Mostrar dentición mixta incluyendo piezas temporarias"
               className={segmentedTabClass(dentition === 'mixto')}
             >
               Mixto / Temporarios
@@ -498,6 +500,7 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
               key={statusKey}
               type="button"
               onClick={() => setActiveTool(statusKey)}
+              title={`Seleccionar herramienta: ${meta.label}`}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
                 isActive
                   ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-900 dark:text-teal-100 font-semibold'
@@ -709,6 +712,7 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
               size="sm"
               icon={<Save className="w-3.5 h-3.5" />}
               onClick={handleSaveSnapshot}
+              title="Guardar esta medición del odontograma en la historia clínica del paciente"
             >
               Guardar medición
             </Button>
@@ -738,6 +742,7 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => handleLoadSnapshot(snap)}
+                    title={`Cargar la medición "${snap.label}" en el odontograma`}
                     className="text-left min-w-0 flex-1"
                   >
                     <div className="font-semibold text-slate-900 dark:text-slate-100 break-words">

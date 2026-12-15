@@ -42,10 +42,14 @@ export const ConfirmModal: React.FC = () => {
       }
       footer={
         <>
-          <Button variant="ghost" onClick={closeConfirm}>
+          <Button variant="ghost" onClick={closeConfirm} title="Cancelar esta acción y cerrar el diálogo">
             {cancelText}
           </Button>
-          <Button variant={isDestructive ? 'danger' : 'primary'} onClick={handleConfirm}>
+          <Button
+            variant={isDestructive ? 'danger' : 'primary'}
+            onClick={handleConfirm}
+            title={`Confirmar: ${confirmText}`}
+          >
             {confirmText}
           </Button>
         </>

@@ -168,6 +168,7 @@ export const SubscriptionBanner: React.FC = () => {
           <button
             type="button"
             onClick={() => openTransferModal(preferredTier, evaluation.billingCycle)}
+            title="Abrir modal para activar o renovar tu plan mediante transferencia bancaria"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-900 border border-current/20 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Landmark className="w-3.5 h-3.5 shrink-0" />
@@ -185,6 +186,7 @@ export const SubscriptionBanner: React.FC = () => {
               type="button"
               onClick={() => setDismissedOkTrial(true)}
               aria-label="Ocultar aviso temporalmente"
+              title="Ocultar temporalmente este aviso informativo durante la sesión"
               className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />

@@ -3,7 +3,6 @@ import {
   BarChart3,
   Download,
   FileArchive,
-  FileDown,
   Search,
   CalendarRange,
   RefreshCw,
@@ -309,10 +308,6 @@ export const ReportesView: React.FC = () => {
     showToast(`Reporte "${reportData.definition.label}" exportado a CSV`, 'success');
   };
 
-  const handleExportPdf = () => {
-    window.print();
-  };
-
   const categoriesOrder: ReportDefinition['category'][] = [
     'finanzas',
     'pacientes',
@@ -399,12 +394,13 @@ export const ReportesView: React.FC = () => {
             icon={<Download className="w-3.5 h-3.5" />}
             onClick={handleExportCsv}
             disabled={filteredRows.length === 0}
+            title="Descargar las filas visibles de este reporte en formato CSV (planilla de cálculo)"
           >
             Exportar reporte CSV
           </Button>
 
           <Button
-            variant="secondary"
+            variant="primary"
             size="sm"
             icon={<FileArchive className="w-3.5 h-3.5" />}
             loading={exportingFullBackup}
@@ -412,15 +408,6 @@ export const ReportesView: React.FC = () => {
             title="Descargar archivo .zip ordenado con fichas, evoluciones, presupuestos y caja para vos o tu contador"
           >
             Respaldo completo
-          </Button>
-
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<FileDown className="w-3.5 h-3.5" />}
-            onClick={handleExportPdf}
-          >
-            Exportar reporte PDF
           </Button>
         </div>
       </div>
@@ -447,6 +434,7 @@ export const ReportesView: React.FC = () => {
                 type="button"
                 disabled={!reportData.definition.usesDateRange}
                 onClick={() => applyPreset(presetId)}
+                title={`Filtrar el reporte por: ${label}`}
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                   datePreset === presetId && reportData.definition.usesDateRange
                     ? 'bg-teal-600 text-white'
@@ -528,6 +516,7 @@ export const ReportesView: React.FC = () => {
               size="sm"
               fullWidth
               icon={<RefreshCw className="w-3.5 h-3.5" />}
+              title="Limpiar búsqueda, fechas y ordenamiento para volver a la vista por defecto"
               onClick={() => {
                 setSearchQuery('');
                 setModuleQuery({

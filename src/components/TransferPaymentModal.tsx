@@ -125,7 +125,12 @@ export const TransferPaymentModal: React.FC = () => {
                 <span>Enviar confirmación por WhatsApp</span>
                 <ExternalLink className="w-3.5 h-3.5 opacity-80" />
               </a>
-              <Button variant="subtle" size="md" onClick={closeTransferModal}>
+              <Button
+                variant="subtle"
+                size="md"
+                onClick={closeTransferModal}
+                title="Cerrar este aviso y regresar al consultorio"
+              >
                 Cerrar y volver al consultorio
               </Button>
             </div>
@@ -146,6 +151,7 @@ export const TransferPaymentModal: React.FC = () => {
                         key={opt.id}
                         type="button"
                         onClick={() => setSelectedCycle(opt.id)}
+                        title={`Seleccionar frecuencia de facturación: ${opt.shortLabel}`}
                         className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
                           active
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-2xs'
@@ -168,6 +174,7 @@ export const TransferPaymentModal: React.FC = () => {
                       key={plan.id}
                       type="button"
                       onClick={() => setSelectedTier(plan.id)}
+                      title={`Seleccionar ${plan.name} (USD ${pCalc.effectiveMonthlyUsd}/mes)`}
                       className={`p-4 rounded-2xl border text-left transition-all cursor-pointer ${
                         isSelected
                           ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/35 ring-1 ring-teal-600'
@@ -223,6 +230,7 @@ export const TransferPaymentModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleCopyCode}
+                  title="Copiar el código de referencia del consultorio para incluirlo en la transferencia"
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-500 transition-colors cursor-pointer"
                 >
                   {copiedCode ? (
@@ -303,10 +311,22 @@ export const TransferPaymentModal: React.FC = () => {
               </div>
 
               <div className="flex flex-col-reverse sm:flex-row justify-end gap-2.5 pt-2">
-                <Button type="button" variant="ghost" size="md" onClick={closeTransferModal}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="md"
+                  onClick={closeTransferModal}
+                  title="Cancelar y cerrar sin informar transferencia"
+                >
                   Cancelar
                 </Button>
-                <Button type="submit" variant="primary" size="md" loading={submitting}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  loading={submitting}
+                  title="Enviar los datos de tu transferencia para verificar y activar el plan"
+                >
                   Registrar aviso de transferencia
                 </Button>
               </div>

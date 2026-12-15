@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
+  UI_CURRENCY_OPTIONS,
   buildAppointmentIcs,
   calculateAgeFromBirthDate,
   calculatePatientBalances,
@@ -15,6 +16,8 @@ import {
   generateGoogleCalendarUrl,
   generateWhatsAppUrl,
   getPatientPendingLabAlerts,
+  getPractitionerInitials,
+  getSelectableCurrencyOptions,
   getUpcomingBirthdays,
   packPatientAnamnesis,
   sanitizePhoneForWhatsApp,
@@ -286,6 +289,16 @@ describe('OdontoHelper Clinical Helpers', () => {
     expect(formatMoney(1800, 'MXN', true)).toBe('MXN $ 1,800');
     expect(formatCurrencyHeading('Ingresos', 'UYU', false)).toBe('Ingresos');
     expect(formatCurrencyHeading('Ingresos', 'USD', true)).toBe('Ingresos (USD)');
+    expect(UI_CURRENCY_OPTIONS.map((c) => c.code)).toEqual(['UYU', 'USD', 'ARS']);
+    expect(getSelectableCurrencyOptions().map((c) => c.code)).toEqual(['UYU', 'USD', 'ARS']);
+    expect(getSelectableCurrencyOptions('MXN').map((c) => c.code)).toEqual(['UYU', 'USD', 'ARS', 'MXN']);
+  });
+
+  it('extracts only the first letter of the first name after stripping professional prefixes', () => {
+    expect(getPractitionerInitials('Dr. Test')).toBe('T');
+    expect(getPractitionerInitials('Dra. Sofía Martínez')).toBe('S');
+    expect(getPractitionerInitials('Odont. Lucas Pereira')).toBe('L');
+    expect(getPractitionerInitials('María')).toBe('M');
   });
 
   it('sorts numbers, currency amounts (including negatives), DD/MM/YYYY dates, and Spanish strings via compareTableValues', () => {

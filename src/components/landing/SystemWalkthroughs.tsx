@@ -205,6 +205,7 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
               type="button"
               onClick={() => setIsPlaying((p) => !p)}
               aria-label={isPlaying ? 'Pausar demostración' : 'Reproducir demostración'}
+              title={isPlaying ? 'Pausar animación de demostración' : 'Reanudar animación de demostración'}
               className="w-7 h-7 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 flex items-center justify-center hover:border-teal-500 transition-colors cursor-pointer"
             >
               {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -283,6 +284,7 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
                       setIsPlaying(true);
                     }}
                     aria-label="Iniciar dictado odontológico"
+                    title="Simular inicio de dictado odontológico por voz"
                     className={`relative w-16 h-16 rounded-full flex items-center justify-center text-white shadow-md transition-transform duration-200 cursor-pointer ${
                       isCursorPressingMic
                         ? 'bg-teal-700 scale-92'
@@ -475,6 +477,7 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setTick(148)}
+                  title="Avanzar en la demostración para confirmar el turno en Agenda"
                   className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold text-white transition-transform duration-150 cursor-pointer shrink-0 ${
                     isCursorClickingAgenda ? 'bg-teal-700 scale-95' : 'bg-teal-600 hover:bg-teal-700'
                   }`}
@@ -567,6 +570,7 @@ export const HeroMultiDeviceShowcase: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setTick(item.startTick)}
+                title={`Ir al paso "${item.label}" de la demostración`}
                 className={`px-2 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                   active
                     ? 'bg-teal-600 text-white'
@@ -668,6 +672,7 @@ export const AlternatingModuleShowcases: React.FC = () => {
                   role="tab"
                   aria-selected={!colleagueView}
                   onClick={() => setColleagueView(false)}
+                  title="Ver la ficha clínica completa tal como la ve tu consultorio"
                   className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     !colleagueView
                       ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
@@ -681,6 +686,7 @@ export const AlternatingModuleShowcases: React.FC = () => {
                   role="tab"
                   aria-selected={colleagueView}
                   onClick={() => setColleagueView(true)}
+                  title="Ver cómo recibe la ficha derivada otro especialista sin datos financieros"
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     colleagueView
                       ? 'bg-teal-600 text-white shadow-xs'
@@ -711,6 +717,7 @@ export const AlternatingModuleShowcases: React.FC = () => {
                     key={fdi}
                     type="button"
                     onClick={() => cycleTooth(fdi)}
+                    title={`Cambiar el estado de ejemplo de la pieza dental ${fdi}`}
                     className={`p-2.5 rounded-xl border transition-colors cursor-pointer ${
                       isMarked
                         ? 'bg-teal-600 border-teal-700 text-white shadow-xs'

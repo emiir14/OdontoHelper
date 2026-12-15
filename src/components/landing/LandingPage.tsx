@@ -308,6 +308,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <button
                   type="button"
                   onClick={() => openDemoWhatsapp({ planTier: 'base', billingCycle: selectedCycle })}
+                  title="Solicitar una demostración personalizada por WhatsApp"
                   className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Agendar demo</span>
@@ -320,6 +321,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
               aria-label={mobileMenuOpen ? 'Cerrar menú' : 'Abrir menú'}
+              title={mobileMenuOpen ? 'Cerrar menú de navegación' : 'Abrir menú de navegación'}
               className="md:hidden p-2 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -417,6 +419,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={handlePrimaryAction}
+                    title={
+                      isAuthenticated
+                        ? 'Ir al panel principal de tu consultorio'
+                        : 'Solicitar una demostración personalizada por WhatsApp'
+                    }
                     className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors cursor-pointer shadow-sm whitespace-nowrap shrink-0"
                   >
                     <span>
@@ -431,6 +438,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       const el = document.getElementById('funciones');
                       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
+                    title="Desplazarse para ver los módulos del consultorio"
                     className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl text-sm font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 hover:border-teal-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Play className="w-3.5 h-3.5 text-teal-600 fill-current" />
@@ -594,6 +602,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setSelectedCycle(opt.id)}
+                      title={`Ver precios para ciclo de facturación: ${opt.shortLabel}`}
                       className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-teal-600 text-white'
@@ -666,6 +675,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
                     <button
                       type="button"
+                      title={
+                        isAuthenticated
+                          ? 'Ver detalles del plan dentro de tu consultorio'
+                          : `Agendar una demo para el ${plan.name}`
+                      }
                       onClick={() =>
                         isAuthenticated && onGoToWorkspace
                           ? onGoToWorkspace()
@@ -774,6 +788,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <button
                       type="button"
                       aria-expanded={isOpen}
+                      title={isOpen ? 'Ocultar respuesta' : 'Ver respuesta a esta pregunta'}
                       onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
                       className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left cursor-pointer"
                     >
@@ -809,6 +824,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <button
                 type="button"
                 onClick={handlePrimaryAction}
+                title={
+                  isAuthenticated
+                    ? 'Ir a tu consultorio en OdontoHelper'
+                    : 'Solicitar una demo de OdontoHelper por WhatsApp'
+                }
                 className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-sm font-semibold bg-teal-500 hover:bg-teal-400 text-slate-950 transition-colors shrink-0 cursor-pointer"
               >
                 <span>{isAuthenticated ? 'Ir a mi consultorio' : 'Agendar demo'}</span>
@@ -958,6 +978,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   <button
                     type="button"
                     onClick={handlePrimaryAction}
+                    title={
+                      isAuthenticated
+                        ? 'Ir al panel principal del consultorio'
+                        : 'Agendar una demostración por WhatsApp'
+                    }
                     className="hover:text-teal-700 dark:hover:text-teal-300 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     {isAuthenticated ? 'Panel principal' : 'Agendar demo'}

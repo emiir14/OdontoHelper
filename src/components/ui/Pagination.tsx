@@ -133,6 +133,7 @@ export const Pagination: React.FC<PaginationProps> = ({
                 key={item}
                 type="button"
                 onClick={() => onPageChange(item)}
+                title={`Ir a la página ${item}`}
                 aria-current={item === safePage ? 'page' : undefined}
                 className={buttonClass({
                   variant: item === safePage ? 'primary' : 'ghost',

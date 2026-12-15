@@ -151,10 +151,16 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
       }
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={saving}>
+          <Button variant="ghost" onClick={onClose} disabled={saving} title="Cancelar y cerrar sin guardar cambios">
             Cancelar
           </Button>
-          <Button type="submit" form="lab-order-form" variant="primary" disabled={saving}>
+          <Button
+            type="submit"
+            form="lab-order-form"
+            variant="primary"
+            disabled={saving}
+            title={isEditing ? 'Guardar los cambios en la orden de laboratorio' : 'Registrar la nueva orden de laboratorio'}
+          >
             {saving ? 'Guardando...' : isEditing ? 'Guardar cambios' : 'Guardar orden'}
           </Button>
         </>

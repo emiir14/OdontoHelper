@@ -89,13 +89,14 @@ export const LabOrderDetailModal: React.FC<LabOrderDetailModalProps> = ({
       }
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} title="Cerrar el detalle de la orden de laboratorio">
             Cerrar
           </Button>
           <Button
             variant="primary"
             icon={<Pencil className="w-3.5 h-3.5" />}
             onClick={() => onEdit(order)}
+            title="Modificar los datos o fechas de esta orden de laboratorio"
           >
             Editar orden
           </Button>
@@ -136,6 +137,7 @@ export const LabOrderDetailModal: React.FC<LabOrderDetailModalProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenPatient(order.patientId!)}
+                title={`Ir a la ficha clínica de ${order.patientName}`}
                 className="text-xs font-medium text-teal-600 hover:text-teal-700 dark:text-teal-400 hover:underline"
               >
                 Abrir ficha del paciente →

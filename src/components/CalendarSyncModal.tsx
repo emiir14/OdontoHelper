@@ -131,7 +131,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
       title="Sincronizar Calendarios Externos"
       subtitle="Conectá tu Google Calendar de forma directa o suscribí Apple Calendar (iPhone / Mac) mediante enlace privado."
       footer={
-        <Button variant="primary" onClick={onClose}>
+        <Button variant="primary" onClick={onClose} title="Cerrar la ventana de sincronización de calendarios">
           Listo
         </Button>
       }
@@ -177,6 +177,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                     icon={<RefreshCw className={`w-3.5 h-3.5 ${googleCalendarLoading ? 'animate-spin' : ''}`} />}
                     onClick={() => void refreshGoogleCalendarEvents()}
                     disabled={googleCalendarLoading}
+                    title="Actualizar eventos sincronizados desde Google Calendar"
                   >
                     Actualizar eventos
                   </Button>
@@ -185,6 +186,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                     size="xs"
                     icon={<Unlink className="w-3.5 h-3.5" />}
                     onClick={() => void disconnectGoogleCalendar()}
+                    title="Desconectar tu cuenta de Google Calendar en esta sesión"
                   >
                     Desconectar
                   </Button>
@@ -205,6 +207,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                   icon={<UploadCloud className="w-3.5 h-3.5" />}
                   onClick={handleSyncAllPendingWithConfirm}
                   disabled={googleCalendarSyncing || pendingUpcomingAppointments.length === 0}
+                  title="Enviar los turnos futuros pendientes de la agenda hacia Google Calendar"
                 >
                   {googleCalendarSyncing
                     ? 'Sincronizando...'
@@ -223,6 +226,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
               <GoogleSignInButton
                 onClick={handleConnectGoogle}
                 loading={connectingGoogle}
+                title="Autorizar la sincronización de tus turnos con Google Calendar"
                 className="shrink-0"
               />
             </div>
@@ -262,6 +266,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                     size="sm"
                     icon={copiedKey === 'webcal' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     onClick={() => void handleCopyUrl(feedUrls.webcalUrl, 'webcal')}
+                    title="Copiar el enlace privado webcal:// al portapapeles"
                   >
                     {copiedKey === 'webcal' ? 'Copiado' : 'Copiar webcal'}
                   </Button>
@@ -271,6 +276,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={feedUrls.webcalUrl}
+                  title="Abrir el enlace de suscripción en Apple Calendar"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:opacity-90 transition-opacity"
                 >
                   <Apple className="w-3.5 h-3.5" />
@@ -281,6 +287,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                   href={feedUrls.googleSubscribeUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="Suscribir tu agenda por URL pública en Google Calendar"
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
@@ -294,6 +301,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                   onClick={() =>
                     downloadWorkspaceCalendarIcs(appointments, workspace?.name || 'OdontoHelper')
                   }
+                  title="Descargar toda tu agenda como archivo de calendario .ics"
                 >
                   Descargar agenda (.ics)
                 </Button>
@@ -303,6 +311,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                   size="sm"
                   icon={<RotateCw className="w-3.5 h-3.5" />}
                   onClick={handleRegenerateTokenWithConfirm}
+                  title="Generar un nuevo enlace privado (invalida el enlace anterior)"
                 >
                   Regenerar enlace privado
                 </Button>

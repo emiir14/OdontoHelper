@@ -10,7 +10,6 @@ import {
   BookMarked,
 } from 'lucide-react';
 import {
-  CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
   calculateTreatmentItemSubtotal,
   calculateTreatmentPlanTotals,
@@ -18,6 +17,7 @@ import {
   formatMoney,
   generateWhatsAppUrl,
   getCurrencyMeta,
+  getSelectableCurrencyOptions,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
@@ -210,16 +210,22 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             size="xs"
             icon={<BookMarked className="w-3.5 h-3.5" />}
             onClick={() => setShowCatalogModal(true)}
+            title="Abrir el arancel para crear, editar o consultar precios"
           >
             Administrar arancel
           </Button>
         }
         footer={
           <>
-            <Button variant="ghost" onClick={onClose}>
+            <Button variant="ghost" onClick={onClose} title="Cancelar y cerrar sin guardar">
               Cancelar
             </Button>
-            <Button type="submit" form="treatment-plan-form" variant="primary">
+            <Button
+              type="submit"
+              form="treatment-plan-form"
+              variant="primary"
+              title="Guardar presupuesto para este paciente"
+            >
               Guardar presupuesto
             </Button>
           </>
@@ -254,7 +260,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
               }}
               className={selectClass}
             >
-              {CURRENCY_OPTIONS.map((opt) => (
+              {getSelectableCurrencyOptions(planCurrency).map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.name} ({opt.code})
                 </option>
@@ -309,6 +315,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
               size="xs"
               icon={<Plus className="w-3.5 h-3.5" />}
               onClick={addItemRow}
+              title="Agregar otra fila de tratamiento al presupuesto"
             >
               Agregar ítem
             </Button>
@@ -397,6 +404,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                           onClick={() =>
                             updateItem(item.id, { quantity: Math.max(1, item.quantity - 1) })
                           }
+                          title="Disminuir cantidad"
                           aria-label="Disminuir cantidad"
                           className="p-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
@@ -408,6 +416,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                         <button
                           type="button"
                           onClick={() => updateItem(item.id, { quantity: item.quantity + 1 })}
+                          title="Aumentar cantidad"
                           aria-label="Aumentar cantidad"
                           className="p-1 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                         >
@@ -458,7 +467,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                         }
                         className="w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 cursor-pointer"
                       >
-                        {CURRENCY_OPTIONS.map((opt) => (
+                        {getSelectableCurrencyOptions(itemCurrency).map((opt) => (
                           <option key={opt.code} value={opt.code}>
                             {opt.name} ({opt.code})
                           </option>
@@ -670,6 +679,7 @@ export const TreatmentPlanCard: React.FC<PlanCardProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('procedure')}
+                    title="Ordenar ítems por prestación"
                     className={`${tableHeaderButtonClass} justify-between`}
                   >
                     <span>Prestación</span>
@@ -683,6 +693,7 @@ export const TreatmentPlanCard: React.FC<PlanCardProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('toothFdi')}
+                    title="Ordenar ítems por pieza dental"
                     className={`${tableHeaderButtonClass} justify-between`}
                   >
                     <span>Pieza</span>
@@ -696,6 +707,7 @@ export const TreatmentPlanCard: React.FC<PlanCardProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('quantity')}
+                    title="Ordenar ítems por cantidad"
                     className={`${tableHeaderButtonClass} justify-end`}
                   >
                     <span>Cant.</span>
@@ -709,6 +721,7 @@ export const TreatmentPlanCard: React.FC<PlanCardProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('unitPrice')}
+                    title="Ordenar ítems por valor unitario"
                     className={`${tableHeaderButtonClass} justify-end`}
                   >
                     <span>Valor</span>
@@ -722,6 +735,7 @@ export const TreatmentPlanCard: React.FC<PlanCardProps> = ({
                   <button
                     type="button"
                     onClick={() => toggleSort('subtotal')}
+                    title="Ordenar ítems por subtotal"
                     className={`${tableHeaderButtonClass} justify-end`}
                   >
                     <span>Subtotal</span>
@@ -888,6 +902,7 @@ export const PresupuestosView: React.FC = () => {
             icon={<BookMarked className="w-4 h-4" />}
             className="flex-1 sm:flex-initial justify-center"
             onClick={() => setShowCatalogModal(true)}
+            title="Administrar el arancel de tratamientos y precios sugeridos"
           >
             Administrar arancel
           </Button>
@@ -898,6 +913,7 @@ export const PresupuestosView: React.FC = () => {
             icon={<Plus className="w-4 h-4" />}
             className="flex-1 sm:flex-initial justify-center"
             onClick={() => setShowCreateModal(true)}
+            title="Crear un nuevo presupuesto odontológico para un paciente"
           >
             Nuevo presupuesto
           </Button>
@@ -944,7 +960,12 @@ export const PresupuestosView: React.FC = () => {
           <p className="text-xs text-slate-500 max-w-md mx-auto">
             Para generar un presupuesto odontológico necesitás al menos un paciente en la base.
           </p>
-          <Button variant="primary" size="md" onClick={() => setView('patient-new')}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => setView('patient-new')}
+            title="Registrar el primer paciente para poder armar presupuestos"
+          >
             Crear primer paciente
           </Button>
         </div>
@@ -952,7 +973,12 @@ export const PresupuestosView: React.FC = () => {
         <div className={`${emptyStateClass} space-y-3`}>
           <FileSpreadsheet className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-600" />
           <p className="text-xs text-slate-500">No hay presupuestos que coincidan con el filtro.</p>
-          <Button variant="primary" size="md" onClick={() => setShowCreateModal(true)}>
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => setShowCreateModal(true)}
+            title="Crear el primer presupuesto odontológico"
+          >
             Crear primer presupuesto
           </Button>
         </div>

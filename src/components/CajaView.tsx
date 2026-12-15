@@ -123,10 +123,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       title="Registrar movimiento en Caja / Cuenta Corriente"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            title="Cancelar y cerrar sin guardar el movimiento"
+          >
             Cancelar
           </Button>
-          <Button type="submit" form="transaction-modal-form" variant="primary">
+          <Button
+            type="submit"
+            form="transaction-modal-form"
+            variant="primary"
+            title="Guardar este cobro, cargo o egreso en Caja y Cuenta Corriente"
+          >
             Guardar movimiento
           </Button>
         </>
@@ -147,6 +156,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 if (opt.id === 'charge') setPaymentMethod('cargo_clinico');
                 else if (paymentMethod === 'cargo_clinico') setPaymentMethod('efectivo');
               }}
+              title={`Seleccionar tipo de movimiento: ${opt.label}`}
               className={`py-2 px-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                 type === opt.id
                   ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200'
@@ -617,6 +627,7 @@ export const CajaView: React.FC = () => {
                 selectPatient(patient.id);
                 setView('patients-search');
               }}
+              title={`Abrir la ficha y cuenta corriente de ${patient.fullName}`}
             >
               Ver cuenta
             </Button>
@@ -675,6 +686,7 @@ export const CajaView: React.FC = () => {
             size="sm"
             icon={<Printer className="w-3.5 h-3.5" />}
             onClick={() => window.print()}
+            title="Imprimir o guardar en PDF el arqueo del período visible"
           >
             Imprimir arqueo
           </Button>
@@ -683,6 +695,7 @@ export const CajaView: React.FC = () => {
             size="sm"
             icon={<Plus className="w-4 h-4" />}
             onClick={() => setShowModal(true)}
+            title="Registrar un nuevo cobro de paciente, cargo clínico o gasto del consultorio"
           >
             Registrar cobro / gasto
           </Button>
@@ -696,6 +709,7 @@ export const CajaView: React.FC = () => {
           onClick={() =>
             setModuleQuery({ tab: undefined, page: undefined, sort: undefined })
           }
+          title="Ver ingresos, egresos y saldo neto de caja"
           className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
             activeTab === 'caja'
               ? 'border-teal-600 text-teal-700 dark:text-teal-300'
@@ -709,6 +723,7 @@ export const CajaView: React.FC = () => {
           onClick={() =>
             setModuleQuery({ tab: 'deudores', page: undefined, sort: undefined })
           }
+          title="Ver pacientes con saldo pendiente de cobro"
           className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors font-mono tabular-nums whitespace-nowrap cursor-pointer ${
             activeTab === 'deudores'
               ? 'border-teal-600 text-teal-700 dark:text-teal-300'
@@ -722,6 +737,7 @@ export const CajaView: React.FC = () => {
           onClick={() =>
             setModuleQuery({ tab: 'comisiones', page: undefined, sort: undefined })
           }
+          title="Ver retribuciones por pacientes derivados entre colegas"
           className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-colors font-mono tabular-nums whitespace-nowrap cursor-pointer ${
             activeTab === 'comisiones'
               ? 'border-teal-600 text-teal-700 dark:text-teal-300'

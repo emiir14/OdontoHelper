@@ -185,6 +185,7 @@ export const ProviderFormView: React.FC = () => {
               variant="icon"
               size="md"
               onClick={() => guardNavigation(() => setView('manage-providers'))}
+              title="Volver a la lista de proveedores"
               aria-label="Volver a proveedores"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -228,6 +229,7 @@ export const ProviderFormView: React.FC = () => {
             <button
               type="button"
               onClick={handleDiscardDraft}
+              title="Descartar los cambios del borrador local recuperado"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 cursor-pointer"
             >
               <RotateCcw className="w-3 h-3" />
@@ -377,6 +379,11 @@ export const ProviderFormView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center sm:justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
           <Button
             variant="ghost"
+            title={
+              editingProvider
+                ? 'Cancelar edición y volver a proveedores'
+                : 'Vaciar todos los campos del formulario de nuevo proveedor'
+            }
             onClick={() => {
               if (editingProvider) {
                 guardNavigation(() => setView('manage-providers'));
@@ -398,6 +405,11 @@ export const ProviderFormView: React.FC = () => {
             variant="primary"
             loading={saving}
             icon={editingProvider ? <Save className="w-4 h-4" /> : <Truck className="w-4 h-4" />}
+            title={
+              editingProvider
+                ? 'Guardar las modificaciones de este proveedor'
+                : 'Registrar este proveedor en el directorio del consultorio'
+            }
           >
             {editingProvider ? 'Guardar cambios' : 'Registrar proveedor'}
           </Button>

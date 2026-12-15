@@ -537,6 +537,7 @@ export const AgendaView: React.FC = () => {
               setCursorMonth(today.getMonth());
               setSelectedDate(todayKey);
             }}
+            title="Ir a la fecha de hoy en la agenda"
             className="px-3.5 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px]"
           >
             Hoy
@@ -545,6 +546,7 @@ export const AgendaView: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowSyncModal(true)}
+            title="Configurar sincronización bidireccional con Google Calendar o Apple Calendar"
             className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[40px] whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${googleCalendarConnected ? 'text-emerald-600' : 'text-teal-600'}`} />
@@ -560,6 +562,7 @@ export const AgendaView: React.FC = () => {
               setCapturePatientId('');
               setShowCaptureModal(true);
             }}
+            title="Pegar o escribir una frase para detectar día, hora y motivo y agendar el turno"
             className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/70 hover:bg-teal-100 dark:hover:bg-teal-900/50 transition-colors min-h-[40px] whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-teal-600" />
@@ -569,6 +572,7 @@ export const AgendaView: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenNewModal}
+            title="Crear y confirmar un nuevo turno en la fecha seleccionada"
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors shadow-xs min-h-[40px] whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
@@ -617,6 +621,7 @@ export const AgendaView: React.FC = () => {
               onClick={() =>
                 setModuleQuery({ tab: m.id === 'month' ? undefined : m.id })
               }
+              title={`Cambiar vista de agenda a ${m.label}`}
               className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors ${
                 viewMode === m.id
                   ? 'bg-teal-600 text-white'
@@ -644,6 +649,8 @@ export const AgendaView: React.FC = () => {
                   d.setDate(d.getDate() - 7);
                   setSelectedDate(toLocalIsoDate(d));
                 }}
+                title="Ir a la semana anterior"
+                aria-label="Semana anterior"
                 className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -655,6 +662,8 @@ export const AgendaView: React.FC = () => {
                   d.setDate(d.getDate() + 7);
                   setSelectedDate(toLocalIsoDate(d));
                 }}
+                title="Ir a la semana siguiente"
+                aria-label="Semana siguiente"
                 className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -721,6 +730,7 @@ export const AgendaView: React.FC = () => {
                   type="button"
                   onClick={prevMonth}
                   className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Ir al mes anterior"
                   aria-label="Mes anterior"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -729,6 +739,7 @@ export const AgendaView: React.FC = () => {
                   type="button"
                   onClick={nextMonth}
                   className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  title="Ir al mes siguiente"
                   aria-label="Mes siguiente"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -757,6 +768,7 @@ export const AgendaView: React.FC = () => {
                     key={cell.dateKey}
                     type="button"
                     onClick={() => setSelectedDate(cell.dateKey)}
+                    title={`Ver y gestionar turnos del ${cell.dateKey}${dayAppts.length > 0 ? ` (${dayAppts.length} turnos)` : ''}`}
                     className={`min-h-[50px] sm:min-h-[64px] p-1 sm:p-2 rounded-xl border text-center sm:text-left transition-colors flex flex-col items-center sm:items-start justify-between ${
                       isSelected
                         ? 'bg-teal-50 dark:bg-teal-950/50 border-teal-600 text-teal-900 dark:text-teal-100'
@@ -832,6 +844,7 @@ export const AgendaView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleOpenNewModal}
+                title={`Agendar un nuevo turno para el ${selectedDate}`}
                 className="px-4 py-2 rounded-xl text-xs font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 transition-colors"
               >
                 Agregar turno el {selectedDate}
@@ -872,6 +885,7 @@ export const AgendaView: React.FC = () => {
                           setNotes(ev.description || '');
                           setShowNewModal(true);
                         }}
+                        title="Convertir este evento de Google Calendar en un turno en OdontoHelper"
                         className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 transition-colors"
                       >
                         Bloquear aquí
@@ -947,7 +961,11 @@ export const AgendaView: React.FC = () => {
           subtitle="Vinculá un paciente, definí horario y registrá el motivo."
           footer={
             <>
-              <Button variant="ghost" onClick={() => setShowNewModal(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => setShowNewModal(false)}
+                title="Cancelar y cerrar sin agendar el turno"
+              >
                 Cancelar
               </Button>
               <Button
@@ -955,6 +973,7 @@ export const AgendaView: React.FC = () => {
                 form="agenda-new-form"
                 variant="primary"
                 icon={<CheckCircle2 className="w-4 h-4" />}
+                title="Confirmar y guardar el turno en la agenda"
               >
                 Confirmar turno
               </Button>
@@ -1075,7 +1094,11 @@ export const AgendaView: React.FC = () => {
           subtitle="Escribí o pegá la frase de la consulta; la agenda detectará día, hora y motivo automáticamente."
           footer={
             <>
-              <Button variant="ghost" onClick={() => setShowCaptureModal(false)}>
+              <Button
+                variant="ghost"
+                onClick={() => setShowCaptureModal(false)}
+                title="Cancelar y cerrar sin crear turno"
+              >
                 Cancelar
               </Button>
               <Button
@@ -1083,6 +1106,7 @@ export const AgendaView: React.FC = () => {
                 form="agenda-capture-form"
                 variant="primary"
                 icon={<Sparkles className="w-4 h-4" />}
+                title="Analizar la frase ingresada y agendar el turno detectado"
               >
                 Detectar y agendar
               </Button>

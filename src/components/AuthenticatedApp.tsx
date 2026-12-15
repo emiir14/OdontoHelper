@@ -340,6 +340,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 className="lg:hidden p-2 -ml-1 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title="Abrir menú lateral"
                 aria-label="Abrir menú lateral"
               >
                 <Menu className="w-5 h-5" />

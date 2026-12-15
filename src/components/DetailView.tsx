@@ -336,7 +336,11 @@ export const DetailView: React.FC = () => {
     return (
       <div className="max-w-4xl mx-auto px-4 py-12 text-center">
         <p className="text-slate-500">Sesión no encontrada</p>
-        <button onClick={() => setView('home')} className="mt-4 text-teal-600 font-medium">
+        <button
+          onClick={() => setView('home')}
+          title="Volver a la pantalla de inicio del consultorio"
+          className="mt-4 text-teal-600 font-medium"
+        >
           Volver a grabaciones
         </button>
       </div>
@@ -900,6 +904,7 @@ export const DetailView: React.FC = () => {
               />
               <button
                 type="submit"
+                title="Guardar la referencia y el título editados de la consulta"
                 className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 min-h-[36px]"
               >
                 Guardar
@@ -907,6 +912,7 @@ export const DetailView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsEditingMeta(false)}
+                title="Cancelar la edición del título o referencia"
                 className="px-2.5 py-1.5 text-xs text-slate-500 hover:text-slate-800 min-h-[36px]"
               >
                 Cancelar
@@ -969,6 +975,7 @@ export const DetailView: React.FC = () => {
                   onClick={() => setShowExportMenu((v) => !v)}
                   aria-expanded={showExportMenu}
                   aria-haspopup="menu"
+                  title="Abrir más formatos de exportación y acciones sobre esta consulta"
                   className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[38px] whitespace-nowrap"
                 >
                   <FileText className="w-3.5 h-3.5 text-slate-500" />
@@ -984,6 +991,7 @@ export const DetailView: React.FC = () => {
                 >
                     <button
                       onClick={handlePrintPdf}
+                      title="Imprimir o guardar en PDF la ficha y la transcripción"
                       className="w-full text-left px-3 py-2.5 text-xs font-semibold rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
                       <span>Imprimir / Guardar PDF</span>
@@ -991,6 +999,7 @@ export const DetailView: React.FC = () => {
                     </button>
                     <button
                       onClick={handleCopyTextWithTimestamps}
+                      title="Copiar la transcripción incluyendo cabecera y marcas de tiempo"
                       className="w-full text-left px-3 py-2 text-xs rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between"
                     >
                       <span>Copiar con tiempos y cabecera</span>
@@ -998,6 +1007,7 @@ export const DetailView: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleDownload('md')}
+                      title="Descargar la consulta en formato Markdown (.md)"
                       className="w-full text-left px-3 py-2 text-xs rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between"
                     >
                       <span>Descargar Markdown (.md)</span>
@@ -1005,6 +1015,7 @@ export const DetailView: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleDownload('srt')}
+                      title="Descargar la transcripción como subtítulos (.srt)"
                       className="w-full text-left px-3 py-2 text-xs rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between"
                     >
                       <span>Descargar Subtítulos (.srt)</span>
@@ -1028,6 +1039,7 @@ export const DetailView: React.FC = () => {
                     </button>
                     <button
                       onClick={() => handleDownload('json')}
+                      title="Descargar todos los datos estructurados de la consulta en JSON"
                       className="w-full text-left px-3 py-2 text-xs rounded-lg text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between"
                     >
                       <span>Descargar Datos (.json)</span>
@@ -1043,6 +1055,7 @@ export const DetailView: React.FC = () => {
                           activeSession.id
                         );
                       }}
+                      title="Abrir formulario de Nuevo paciente autocompletado con esta consulta"
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
                       <span>Crear ficha de paciente con esta consulta</span>
@@ -1057,6 +1070,7 @@ export const DetailView: React.FC = () => {
                           activeSession.id
                         );
                       }}
+                      title="Abrir formulario de Nuevo proveedor autocompletado con estos datos"
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
                       <span>Crear proveedor con estos datos</span>
@@ -1067,6 +1081,7 @@ export const DetailView: React.FC = () => {
                         setShowExportMenu(false);
                         openAppointmentPlanner(appointmentSuggestion);
                       }}
+                      title="Agendar un nuevo turno en la Agenda a partir de esta consulta"
                       className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-between"
                     >
                       <span>Agendar turno</span>
@@ -1163,6 +1178,7 @@ export const DetailView: React.FC = () => {
 
                   <button
                     onClick={handleTogglePlay}
+                    title={isPlaying ? 'Pausar reproducción de audio' : 'Reproducir audio de la consulta'}
                     className="w-12 h-12 rounded-full bg-teal-600 hover:bg-teal-700 text-white flex items-center justify-center shadow-md shadow-teal-600/20 active:scale-95 transition-all min-h-[48px] min-w-[48px] cursor-pointer"
                   >
                     {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
@@ -1176,6 +1192,7 @@ export const DetailView: React.FC = () => {
                       key={spd}
                       type="button"
                       onClick={() => setPlaybackRate(spd)}
+                      title={`Reproducir audio a velocidad ${spd}x`}
                       className={`px-2 py-1 text-[11px] font-mono font-semibold rounded-lg transition-colors min-h-[32px] cursor-pointer ${
                         playbackRate === spd
                           ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs'
@@ -1197,6 +1214,7 @@ export const DetailView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void exportSessionAudioWav(activeSession.id)}
+                  title="Descargar el audio temporal de esta consulta en formato .wav"
                   className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-teal-600" />
@@ -1328,6 +1346,7 @@ export const DetailView: React.FC = () => {
                               updateGroqConfig({ consentAccepted: true });
                               void startTranscription(activeSession.id);
                             }}
+                            title="Aceptar el aviso de privacidad e iniciar la transcripción del audio"
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 dark:hover:bg-teal-900/40 transition-colors min-h-[32px]"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" />
@@ -1417,6 +1436,7 @@ export const DetailView: React.FC = () => {
 
                   <button
                     onClick={() => cancelTranscription()}
+                    title="Detener la transcripción conservando los fragmentos ya procesados"
                     className="w-full py-2.5 px-4 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors min-h-[44px]"
                   >
                     Detener transcripción (guarda progreso actual)
@@ -1430,6 +1450,11 @@ export const DetailView: React.FC = () => {
                   <button
                     onClick={() => startTranscription(activeSession.id)}
                     disabled={isAudioRemoteOtherDevice}
+                    title={
+                      isAudioRemoteOtherDevice
+                        ? 'El audio temporal solo existe en el dispositivo donde se grabó'
+                        : 'Iniciar o reanudar la transcripción automática del audio'
+                    }
                     className="w-full py-3.5 px-4 rounded-2xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-teal-600/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 min-h-[48px] cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" />
@@ -1460,6 +1485,7 @@ export const DetailView: React.FC = () => {
                   <>
                     <button
                       onClick={handleRetranscribe}
+                      title="Volver a transcribir el audio aplicando tu glosario odontológico actual"
                       className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/40 border border-teal-200/80 dark:border-teal-800/60 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                     >
                       <RefreshCw className="w-3.5 h-3.5 text-teal-600" />
@@ -1472,6 +1498,7 @@ export const DetailView: React.FC = () => {
                           updateGroqConfig({ consentAccepted: true });
                           void startTranscription(activeSession.id);
                         }}
+                        title="Aceptar el aviso de privacidad e iniciar la transcripción"
                         className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-white dark:bg-slate-900 border border-teal-300 dark:border-teal-700 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
@@ -1490,6 +1517,7 @@ export const DetailView: React.FC = () => {
                           onConfirm: () => deleteAudioForSession(activeSession.id),
                         });
                       }}
+                      title="Liberar el audio temporal conservando el texto de la transcripción"
                       className="w-full py-2.5 px-3 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center gap-2 min-h-[44px] cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5 text-slate-500" />
@@ -1509,6 +1537,7 @@ export const DetailView: React.FC = () => {
                       onConfirm: () => deleteSession(activeSession.id),
                     });
                   }}
+                  title="Eliminar permanentemente la consulta, su transcripción y su audio"
                   className="w-full py-2.5 px-3 rounded-xl text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 border border-rose-200 dark:border-rose-900/60 transition-colors flex items-center justify-center gap-2 min-h-[44px]"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -1527,6 +1556,7 @@ export const DetailView: React.FC = () => {
               <button
                 type="button"
                 onClick={closeClinicalNote}
+                title="Ver la transcripción completa y editable de la consulta"
                 className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[36px] ${
                   !isClinicalNoteOpen
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -1539,6 +1569,7 @@ export const DetailView: React.FC = () => {
               <button
                 type="button"
                 onClick={openClinicalNote}
+                title="Abrir el formulario de ficha clínica estructurada para esta consulta"
                 className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap min-h-[36px] ${
                   isClinicalNoteOpen
                     ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -1599,6 +1630,7 @@ export const DetailView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setAutoScroll(!autoScroll)}
+                      title="Activar o desactivar el desplazamiento automático mientras transcribe"
                       className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors flex items-center gap-1.5 min-h-[36px] ${
                         autoScroll
                           ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800/60'
@@ -1703,12 +1735,14 @@ export const DetailView: React.FC = () => {
                               <div className="flex items-center justify-end gap-2">
                                 <button
                                   onClick={() => setEditingSegmentId(null)}
+                                  title="Cancelar la edición de este fragmento"
                                   className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-800 min-h-[36px]"
                                 >
                                   Cancelar
                                 </button>
                                 <button
                                   onClick={() => saveEdit(segment.id)}
+                                  title="Guardar los cambios en el texto del fragmento"
                                   className="px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-teal-600 text-white hover:bg-teal-700 min-h-[36px]"
                                 >
                                   Guardar
@@ -1801,6 +1835,7 @@ export const DetailView: React.FC = () => {
             <button
               type="button"
               onClick={() => openAppointmentPlanner(appointmentSuggestion)}
+              title="Abrir formulario para agendar este turno en la Agenda"
               className="shrink-0 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors min-h-[44px]"
             >
               Agendar
@@ -1809,6 +1844,7 @@ export const DetailView: React.FC = () => {
               type="button"
               onClick={dismissAppointmentSuggestion}
               aria-label="Descartar sugerencia de turno"
+              title="Descartar esta sugerencia de turno"
               className="shrink-0 p-2.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
             >
               <X className="w-4 h-4" />
@@ -1832,6 +1868,7 @@ export const DetailView: React.FC = () => {
             <button
               type="button"
               onClick={handleCopyClinicalNote}
+              title="Copiar la ficha clínica estructurada al portapapeles"
               className="px-4 py-2.5 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -1843,6 +1880,11 @@ export const DetailView: React.FC = () => {
                 const saved = await handleSaveClinicalNote();
                 if (saved) closeClinicalNote();
               }}
+              title={
+                willCreatePatient
+                  ? 'Guardar la ficha clínica y crear el nuevo paciente en la base de datos'
+                  : 'Guardar los cambios de la ficha clínica'
+              }
               className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 transition-colors flex items-center gap-1.5 min-h-[44px]"
             >
               <Check className="w-3.5 h-3.5" />
@@ -1864,6 +1906,7 @@ export const DetailView: React.FC = () => {
             type="button"
             onClick={handleAutofillClinicalNote}
             disabled={activeTranscript.length === 0}
+            title="Completar automáticamente los campos de la ficha clínica desde la transcripción"
             className="px-3.5 py-2 rounded-xl text-xs font-semibold text-teal-800 dark:text-teal-200 bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 hover:bg-teal-100 disabled:opacity-50 transition-colors whitespace-normal sm:whitespace-nowrap text-center min-h-[40px] w-full sm:w-auto"
           >
             Autocompletar desde transcripción
@@ -1880,6 +1923,7 @@ export const DetailView: React.FC = () => {
             <button
               type="button"
               onClick={handleDiscardNoteDraft}
+              title="Descartar cambios no guardados y restaurar la versión guardada"
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100/70 cursor-pointer"
             >
               <DiscardIcon className="w-3 h-3" />

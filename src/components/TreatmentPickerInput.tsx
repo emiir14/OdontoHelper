@@ -158,6 +158,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
               type="button"
               onClick={() => setOpen((v) => !v)}
               aria-label="Desplegar tratamientos precargados"
+              title="Desplegar u ocultar la lista de tratamientos del arancel"
               className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-md cursor-pointer shrink-0"
             >
               <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -184,6 +185,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                         onSelectCatalogItem(item);
                         setOpen(false);
                       }}
+                      title={`Seleccionar ${item.name} del arancel`}
                       className="flex-1 text-left min-w-0 flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
@@ -221,6 +223,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                   type="button"
                   disabled={quickSaving}
                   onClick={() => void handleQuickSaveCurrent()}
+                  title={`Guardar "${value.trim()}" en tu catálogo de tratamientos y precios`}
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -235,6 +238,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                     setItemModalState({ item: null, draftName: '' });
                     setOpen(false);
                   }}
+                  title="Crear un nuevo tratamiento personalizado en tu arancel"
                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -248,6 +252,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
                   setShowCatalogModal(true);
                   setOpen(false);
                 }}
+                title="Abrir el catálogo completo de tratamientos y precios"
                 className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <Settings2 className="w-3.5 h-3.5" />

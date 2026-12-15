@@ -126,6 +126,7 @@ export const CumpleanosView: React.FC = () => {
             variant={monthFilter === 'upcoming' ? 'primary' : 'secondary'}
             size="sm"
             onClick={() => setModuleQuery({ month: undefined, page: undefined })}
+            title="Mostrar solo los cumpleaños dentro de los próximos 30 días"
           >
             Próximos 30 días
           </Button>
@@ -133,6 +134,7 @@ export const CumpleanosView: React.FC = () => {
             variant={monthFilter === 'all' ? 'primary' : 'secondary'}
             size="sm"
             onClick={() => setModuleQuery({ month: 'all', page: undefined })}
+            title="Mostrar los cumpleaños de todos los pacientes registrados"
           >
             Todos
           </Button>
@@ -244,6 +246,7 @@ export const CumpleanosView: React.FC = () => {
                     size="xs"
                     icon={<ExternalLink className="w-3.5 h-3.5" />}
                     onClick={() => handleOpenPatient(patient.id)}
+                    title={`Abrir la ficha clínica de ${patient.fullName}`}
                   >
                     Ver ficha
                   </Button>
@@ -352,6 +355,7 @@ export const ProximoControlView: React.FC = () => {
           <button
             type="button"
             onClick={() => setModuleQuery({ status: undefined, page: undefined })}
+            title="Ver pacientes que tienen fecha de próximo control asignada"
             className={segmentedTabClass(filter === 'assigned')}
           >
             Asignados ({counts.assigned})
@@ -359,6 +363,7 @@ export const ProximoControlView: React.FC = () => {
           <button
             type="button"
             onClick={() => setModuleQuery({ status: 'overdue', page: undefined })}
+            title="Ver pacientes con fecha de próximo control ya vencida"
             className={segmentedTabClass(filter === 'overdue')}
           >
             Vencidos ({counts.overdue})
@@ -366,6 +371,7 @@ export const ProximoControlView: React.FC = () => {
           <button
             type="button"
             onClick={() => setModuleQuery({ status: 'unassigned', page: undefined })}
+            title="Ver pacientes que aún no tienen fecha de próximo control asignada"
             className={segmentedTabClass(filter === 'unassigned')}
           >
             Sin asignar ({counts.unassigned})
@@ -462,6 +468,7 @@ export const ProximoControlView: React.FC = () => {
                     size="xs"
                     icon={<CalendarPlus className="w-3.5 h-3.5" />}
                     onClick={() => setEditingPatient(patient)}
+                    title={patient.nextControlDate ? 'Modificar la fecha o nota del próximo control' : 'Asignar fecha de próximo control al paciente'}
                   >
                     {patient.nextControlDate ? 'Modificar' : 'Asignar control'}
                   </Button>
@@ -474,6 +481,7 @@ export const ProximoControlView: React.FC = () => {
                       selectPatient(patient.id);
                       setView('patients-search');
                     }}
+                    title={`Abrir la ficha clínica de ${patient.fullName}`}
                   >
                     Ver ficha
                   </Button>

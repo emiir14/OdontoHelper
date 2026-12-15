@@ -230,6 +230,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
           <button
             type="button"
             onClick={onBackToLanding}
+            title="Volver a la página principal de OdontoHelper"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-300 transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
@@ -293,6 +294,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                 setErrorMsg(null);
                 setInviteError(null);
               }}
+              title="Cambiar a inicio de sesión con tu cuenta existente"
               className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 mode === 'login'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -308,6 +310,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                 setErrorMsg(null);
                 setInviteError(null);
               }}
+              title="Activar una cuenta nueva usando un código de invitación"
               className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 mode === 'signup'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -365,6 +368,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                     size="md"
                     onClick={handleValidateInvite}
                     disabled={inviteLoading}
+                    title="Verificar el código de invitación ingresado"
                     icon={
                       inviteLoading ? <RotateCw className="w-4 h-4 animate-spin" /> : undefined
                     }
@@ -464,6 +468,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                     onClick={() => setShowPassword((prev) => !prev)}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                     aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -495,6 +500,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                 size="lg"
                 fullWidth
                 disabled={loading || demoLoading || (mode === 'signup' && !readyToActivate)}
+                title={mode === 'login' ? 'Ingresar al consultorio con tus credenciales' : 'Activar tu cuenta y crear el consultorio'}
                 icon={loading ? <RotateCw className="w-4 h-4 animate-spin" /> : undefined}
               >
                 {loading
@@ -515,6 +521,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                 fullWidth
                 onClick={handleDemoLogin}
                 disabled={loading || demoLoading}
+                title="Ingresar a una sesión de demostración con datos precargados"
                 icon={
                   demoLoading ? (
                     <RotateCw className="w-4 h-4 animate-spin" />

@@ -34,13 +34,18 @@ export const CloudConsentModal: React.FC = () => {
       }
       footer={
         <>
-          <Button variant="ghost" onClick={cancelCloudConsent}>
+          <Button
+            variant="ghost"
+            onClick={cancelCloudConsent}
+            title="Cancelar y cerrar sin iniciar la grabación"
+          >
             Cancelar
           </Button>
           <Button
             variant="primary"
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
             onClick={() => void resolveCloudConsent(true)}
+            title="Confirmar el consentimiento del paciente y comenzar la transcripción"
           >
             Aceptar y transcribir
           </Button>
@@ -57,6 +62,7 @@ export const CloudConsentModal: React.FC = () => {
           <button
             type="button"
             onClick={handleOpenPrivacy}
+            title="Abrir la sección de Privacidad para revisar el detalle técnico"
             className="font-medium text-teal-700 underline decoration-teal-700/40 underline-offset-2 hover:text-teal-800 dark:text-teal-300 dark:hover:text-teal-200 cursor-pointer"
           >
             Ver detalle técnico en Privacidad

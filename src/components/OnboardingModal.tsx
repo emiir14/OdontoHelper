@@ -21,7 +21,13 @@ export const OnboardingModal: React.FC = () => {
         </div>
       }
       footer={
-        <Button variant="primary" size="lg" fullWidth onClick={closeOnboarding}>
+        <Button
+          variant="primary"
+          size="lg"
+          fullWidth
+          onClick={closeOnboarding}
+          title="Cerrar esta bienvenida y comenzar a usar OdontoHelper"
+        >
           Comenzar a usar OdontoHelper
         </Button>
       }

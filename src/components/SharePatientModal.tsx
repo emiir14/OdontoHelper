@@ -552,6 +552,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
             <button
               type="button"
               onClick={() => setTab('external')}
+              title="Generar resumen en PDF o WhatsApp para un colega externo"
               className={
                 segmentedTabClass(tab === 'external') +
                 ' flex items-center justify-center gap-1.5 !whitespace-normal text-center leading-tight'
@@ -563,6 +564,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
             <button
               type="button"
               onClick={() => setTab('internal')}
+              title="Compartir la ficha clínica en tiempo real con otro colega en OdontoHelper"
               className={
                 segmentedTabClass(tab === 'internal') +
                 ' flex items-center justify-center gap-1.5 !whitespace-normal text-center leading-tight'
@@ -630,6 +632,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                   size="md"
                   icon={<Printer className="w-4 h-4" />}
                   onClick={() => setPrintingSheet(true)}
+                  title="Imprimir o guardar en PDF la ficha clínica de derivación (sin precios)"
                 >
                   Imprimir / Guardar PDF
                 </Button>
@@ -638,6 +641,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                   href={externalWhatsAppUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  title="Abrir WhatsApp con el resumen clínico de derivación listo para enviar"
                   className={buttonClass({ variant: 'whatsapp', size: 'md' })}
                 >
                   <WhatsAppIcon className="w-4 h-4" />
@@ -647,6 +651,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                 <Button
                   variant="secondary"
                   size="md"
+                  title="Copiar el resumen clínico completo al portapapeles (sin presupuestos ni precios)"
                   icon={
                     copiedSummary ? (
                       <Check className="w-4 h-4 text-emerald-600" />
@@ -713,6 +718,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                           variant="dangerSoft"
                           size="sm"
                           icon={<Unlink className="w-3.5 h-3.5" />}
+                          title="Desvincular esta ficha clínica compartida de tu consultorio"
                           onClick={() =>
                             openConfirm({
                               title: '¿Desvincular ficha compartida?',
@@ -756,6 +762,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                       disabled={creatingInvite}
                       icon={<Link2 className="w-4 h-4" />}
                       onClick={handleGenerateInvite}
+                      title="Generar un enlace único de invitación para vincular la ficha con un colega"
                     >
                       {creatingInvite
                         ? 'Generando enlace...'
@@ -789,6 +796,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                         <Button
                           variant="secondary"
                           size="sm"
+                          title="Copiar al portapapeles el enlace de derivación recién generado"
                           icon={
                             copiedInviteId === latestGeneratedShare.id ? (
                               <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -923,6 +931,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                                     <Button
                                       variant="secondary"
                                       size="xs"
+                                      title="Copiar enlace único de derivación al portapapeles"
                                       icon={
                                         copiedInviteId === share.id ? (
                                           <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -946,6 +955,7 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                                   variant="dangerSoft"
                                   size="xs"
                                   icon={<Unlink className="w-3.5 h-3.5" />}
+                                  title={isAccepted ? 'Desvincular a este colega de la ficha compartida' : 'Revocar este enlace pendiente para que no pueda usarse'}
                                   onClick={() =>
                                     openConfirm({
                                       title: isAccepted

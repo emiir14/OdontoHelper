@@ -42,6 +42,20 @@ export const CURRENCY_OPTIONS: CurrencyMeta[] = [
   { code: 'VES', name: 'Bolívar Venezolano', country: 'Venezuela', symbol: 'Bs.D', locale: 'es-VE', decimals: 2 },
 ];
 
+export const UI_CURRENCY_CODES: CurrencyCode[] = ['UYU', 'USD', 'ARS'];
+
+export const UI_CURRENCY_OPTIONS: CurrencyMeta[] = CURRENCY_OPTIONS.filter((c) =>
+  UI_CURRENCY_CODES.includes(c.code)
+);
+
+export function getSelectableCurrencyOptions(currentCode?: CurrencyCode): CurrencyMeta[] {
+  if (!currentCode || UI_CURRENCY_CODES.includes(currentCode)) {
+    return UI_CURRENCY_OPTIONS;
+  }
+  const currentMeta = CURRENCY_OPTIONS.find((c) => c.code === currentCode);
+  return currentMeta ? [...UI_CURRENCY_OPTIONS, currentMeta] : UI_CURRENCY_OPTIONS;
+}
+
 export function getCurrencyMeta(code?: CurrencyCode): CurrencyMeta {
   return CURRENCY_OPTIONS.find((c) => c.code === code) || CURRENCY_OPTIONS[0];
 }
@@ -889,14 +903,14 @@ export function downloadAppointmentIcsFile(appt: Appointment): void {
   downloadTextFile(`turno-${safeName}-${appt.date}.ics`, ics, 'text/calendar;charset=utf-8');
 }
 
-function getPractitionerInitials(name: string): string {
-  const cleaned = name
-    .replace(/\b(dr|dra|od|odont)\.?\b/gi, ' ')
+export function getPractitionerInitials(name: string): string {
+  const withoutTitles = name
+    .replace(/(?:^|\s)(?:dr|dra|od|odont)\.?(?=\s|$)/gi, ' ')
+    .replace(/^[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+/, '')
     .trim();
-  const parts = (cleaned || name.trim()).split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'OD';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  const source = withoutTitles || name.replace(/^[^a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]+/, '').trim();
+  const firstLetter = source.match(/[a-zA-ZáéíóúÁÉÍÓÚñÑüÜ]/)?.[0];
+  return firstLetter ? firstLetter.toUpperCase() : 'O';
 }
 
 export function resolvePractitionerDisplay(

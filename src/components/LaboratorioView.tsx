@@ -276,6 +276,7 @@ export const LaboratorioView: React.FC = () => {
           icon={<Plus className="w-4 h-4" />}
           className="w-full sm:w-auto justify-center"
           onClick={() => setShowCreateModal(true)}
+          title="Registrar una nueva orden protésica o trabajo para el laboratorio dental"
         >
           Nueva orden de laboratorio
         </Button>

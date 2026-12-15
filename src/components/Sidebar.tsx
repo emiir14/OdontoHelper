@@ -239,6 +239,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           type="button"
           onClick={onCloseMobile}
           className="lg:hidden p-2 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          title="Cerrar menú lateral"
           aria-label="Cerrar menú"
         >
           <X className="w-5 h-5" />
@@ -280,6 +281,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={() => setInicioExpanded((prev) => !prev)}
               aria-expanded={inicioExpanded}
+              title={inicioExpanded ? 'Contraer sección Inicio' : 'Expandir sección Inicio'}
               className={sectionHeaderClass}
             >
               <span className="flex items-center gap-2">
@@ -373,6 +375,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 onClick={() => setReportsExpanded((prev) => !prev)}
                 aria-expanded={reportsExpanded}
+                title={reportsExpanded ? 'Contraer sección Reportes' : 'Expandir sección Reportes'}
                 className={sectionHeaderClass}
               >
                 <span className="flex items-center gap-2">
@@ -438,6 +441,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={() => setToolsExpanded((prev) => !prev)}
               aria-expanded={toolsExpanded}
+              title={toolsExpanded ? 'Contraer sección Herramientas' : 'Expandir sección Herramientas'}
               className={sectionHeaderClass}
             >
               <span className="flex items-center gap-2">
@@ -522,6 +526,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               onClick={() => setWindowExpanded((prev) => !prev)}
               aria-expanded={windowExpanded}
+              title={windowExpanded ? 'Contraer sección Ventana' : 'Expandir sección Ventana'}
               className={sectionHeaderClass}
             >
               <span className="flex items-center gap-2">

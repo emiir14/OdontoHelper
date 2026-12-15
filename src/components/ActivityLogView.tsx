@@ -94,6 +94,7 @@ export const ActivityLogView: React.FC = () => {
             size="sm"
             icon={<Trash2 className="w-3.5 h-3.5" />}
             className="w-full sm:w-auto justify-center"
+            title="Borrar el historial de eventos recientes del consultorio (no elimina pacientes, turnos ni grabaciones)"
             onClick={() =>
               openConfirm({
                 title: '¿Limpiar historial de actividad?',

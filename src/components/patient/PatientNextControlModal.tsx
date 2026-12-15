@@ -78,10 +78,16 @@ export const PatientNextControlModal: React.FC<PatientNextControlModalProps> = (
       icon={<CalendarCheck className="w-4 h-4 text-teal-600" />}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} title="Cerrar sin guardar cambios">
             Cerrar
           </Button>
-          <Button type="submit" form="next-control-form" variant="primary" loading={saving}>
+          <Button
+            type="submit"
+            form="next-control-form"
+            variant="primary"
+            loading={saving}
+            title="Guardar la fecha y nota del próximo control"
+          >
             {saving ? 'Guardando...' : 'Guardar'}
           </Button>
         </>
@@ -97,6 +103,11 @@ export const PatientNextControlModal: React.FC<PatientNextControlModalProps> = (
               variant={assigned ? 'soft' : 'subtle'}
               size="xs"
               onClick={() => setAssigned((v) => !v)}
+              title={
+                assigned
+                  ? 'Quitar la fecha asignada del próximo control'
+                  : 'Asignar una fecha para el próximo control'
+              }
             >
               {assigned ? 'Fecha asignada' : 'Sin asignar'}
             </Button>

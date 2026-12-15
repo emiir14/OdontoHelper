@@ -104,6 +104,7 @@ export const AppointmentSuggestionCard: React.FC<{
           fullWidth
           icon={<CalendarCheck className="w-3.5 h-3.5" />}
           onClick={onSchedule}
+          title="Abrir confirmación para agendar este turno sugerido en la Agenda"
           className="sm:w-auto"
         >
           Agendar turno
@@ -113,6 +114,7 @@ export const AppointmentSuggestionCard: React.FC<{
           size="sm"
           fullWidth
           onClick={onDismiss}
+          title="Descartar esta sugerencia de turno"
           className="sm:w-auto"
         >
           Descartar
@@ -141,6 +143,7 @@ export const ScheduledAppointmentsCard: React.FC<{
         <button
           type="button"
           onClick={() => onView(appointments[0].date)}
+          title="Abrir la Agenda en el día de este turno"
           className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:underline"
         >
           Ver en Agenda
@@ -173,6 +176,7 @@ export const ScheduledAppointmentsCard: React.FC<{
             <button
               type="button"
               onClick={() => onReschedule(appointment)}
+              title="Modificar fecha, horario o detalles de este turno"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors min-h-[32px]"
             >
               <Pencil className="w-3 h-3" />
@@ -181,6 +185,7 @@ export const ScheduledAppointmentsCard: React.FC<{
             <button
               type="button"
               onClick={() => onRemove(appointment)}
+              title="Quitar este turno de la Agenda"
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors min-h-[32px]"
             >
               <Trash2 className="w-3 h-3" />
@@ -215,6 +220,7 @@ export const EmptyAppointmentCard: React.FC<{ onSchedule: () => void }> = ({ onS
         size="sm"
         icon={<CalendarPlus className="w-3.5 h-3.5" />}
         onClick={onSchedule}
+        title="Agendar un nuevo turno de control desde esta consulta"
         fullWidth
         className="sm:w-auto"
       >
@@ -258,7 +264,13 @@ export const AppointmentConfirmModal: React.FC<{
       icon={<CalendarCheck className="w-4 h-4 text-teal-600" />}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={saving} className="w-full sm:w-auto">
+          <Button
+            variant="ghost"
+            onClick={onClose}
+            disabled={saving}
+            title="Cancelar y cerrar sin guardar el turno"
+            className="w-full sm:w-auto"
+          >
             Cancelar
           </Button>
           <Button
@@ -267,6 +279,7 @@ export const AppointmentConfirmModal: React.FC<{
             variant="primary"
             loading={saving}
             icon={<CalendarCheck className="w-4 h-4" />}
+            title={mode === 'edit' ? 'Guardar los cambios realizados en el turno' : 'Confirmar y guardar el turno en la Agenda'}
             className="w-full sm:w-auto"
           >
             {mode === 'edit' ? 'Guardar cambios' : 'Confirmar y agendar'}

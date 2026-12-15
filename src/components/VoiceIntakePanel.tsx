@@ -51,6 +51,7 @@ export const VoiceIntakePanel: React.FC<VoiceIntakePanelProps> = ({
               size="sm"
               icon={<RotateCcw className="w-3.5 h-3.5" />}
               onClick={onClearDraft}
+              title="Descartar los datos autocompletados del dictado anterior"
             >
               Limpiar borrador
             </Button>

@@ -22,11 +22,11 @@ import {
   getTierDisplayLabel,
 } from '../core/clinic/subscriptionPlans';
 import {
-  CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
   downloadTextFile,
   formatMoney,
   getCurrencyMeta,
+  getSelectableCurrencyOptions,
 } from '../core/clinic/clinicHelpers';
 import { CurrencyCode } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
@@ -307,6 +307,7 @@ export const SettingsView: React.FC = () => {
                 icon={<Landmark className="w-3.5 h-3.5" />}
                 onClick={() => openTransferModal(targetTier, subEval.billingCycle)}
                 className="w-full sm:w-auto justify-center"
+                title="Consultar datos bancarios e informar un pago por transferencia para activar o renovar el plan"
               >
                 {subEval.isTrial ? 'Activar plan por transferencia' : 'Renovar o cambiar plan'}
               </Button>
@@ -491,7 +492,7 @@ export const SettingsView: React.FC = () => {
                     onChange={(e) => updateSettings({ currency: e.target.value as CurrencyCode })}
                     className={`${selectClass} font-medium min-h-[42px]`}
                   >
-                    {CURRENCY_OPTIONS.map((opt) => (
+                    {getSelectableCurrencyOptions(activeCurrency).map((opt) => (
                       <option key={opt.code} value={opt.code}>
                         {opt.code} ({opt.symbol}) — {opt.name} · {opt.country}
                       </option>
@@ -523,6 +524,11 @@ export const SettingsView: React.FC = () => {
                   className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors shrink-0 cursor-pointer ${
                     showCurrencyCode ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
                   }`}
+                  title={
+                    showCurrencyCode
+                      ? 'Ocultar el código de moneda (UYU, USD, ARS) junto a los importes'
+                      : 'Mostrar el código de moneda (UYU, USD, ARS) junto al símbolo en tablas y reportes'
+                  }
                   aria-label="Alternar visualización del tipo de moneda"
                   aria-pressed={showCurrencyCode}
                 >
@@ -577,6 +583,7 @@ export const SettingsView: React.FC = () => {
               <button
                 type="button"
                 onClick={handleRefreshDevices}
+                title="Volver a detectar los micrófonos conectados en este dispositivo"
                 className="self-start sm:self-auto px-3 py-1.5 text-[11px] font-medium rounded-xl text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-1.5 transition-colors min-h-[36px]"
               >
                 <RotateCw className="w-3 h-3 text-slate-500" />
@@ -604,6 +611,11 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={toggleMicTest}
+                  title={
+                    isTestingMic
+                      ? 'Detener la prueba del micrófono'
+                      : 'Probar el nivel de entrada del micrófono seleccionado'
+                  }
                   className={`w-full px-3 py-2 text-xs font-semibold rounded-xl border transition-colors flex items-center justify-center gap-2 min-h-[40px] ${
                     isTestingMic
                       ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-700 dark:text-rose-300'
@@ -657,10 +669,16 @@ export const SettingsView: React.FC = () => {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => updateSettings({ noiseSuppression: !settings?.noiseSuppression })}
               className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors shrink-0 ${
                 settings?.noiseSuppression ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
               }`}
+              title={
+                settings?.noiseSuppression
+                  ? 'Desactivar supresión de ruido del navegador'
+                  : 'Activar supresión de ruido del navegador'
+              }
               aria-label="Alternar supresión de ruido"
             >
               <div
@@ -682,10 +700,16 @@ export const SettingsView: React.FC = () => {
               </p>
             </div>
             <button
+              type="button"
               onClick={() => updateSettings({ requireConsent: !settings?.requireConsent })}
               className={`w-11 h-6 flex items-center rounded-full p-1 transition-colors shrink-0 ${
                 settings?.requireConsent ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
               }`}
+              title={
+                settings?.requireConsent
+                  ? 'Desactivar recordatorio de consentimiento informado antes de grabar'
+                  : 'Activar recordatorio de consentimiento informado antes de grabar'
+              }
               aria-label="Alternar recordatorio de consentimiento"
             >
               <div
@@ -728,6 +752,7 @@ export const SettingsView: React.FC = () => {
               size="xs"
               icon={<Upload className="w-3.5 h-3.5" />}
               onClick={() => glossaryInputRef.current?.click()}
+              title="Importar términos odontológicos desde un archivo JSON"
             >
               Importar
             </Button>
@@ -736,6 +761,7 @@ export const SettingsView: React.FC = () => {
               size="xs"
               icon={<Download className="w-3.5 h-3.5" />}
               onClick={handleExportGlossary}
+              title="Exportar tu glosario odontológico en un archivo JSON"
             >
               Exportar
             </Button>
@@ -744,6 +770,7 @@ export const SettingsView: React.FC = () => {
               size="xs"
               icon={<Plus className="w-3.5 h-3.5" />}
               onClick={() => setIsAddingGlossary(true)}
+              title="Agregar una nueva corrección automática de términos dentales"
             >
               Agregar término
             </Button>
@@ -781,10 +808,20 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">
-              <Button variant="ghost" size="xs" onClick={() => setIsAddingGlossary(false)}>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setIsAddingGlossary(false)}
+                title="Cancelar agregado de término"
+              >
                 Cancelar
               </Button>
-              <Button type="submit" variant="primary" size="xs">
+              <Button
+                type="submit"
+                variant="primary"
+                size="xs"
+                title="Guardar regla de corrección en el glosario"
+              >
                 Guardar
               </Button>
             </div>
@@ -835,6 +872,7 @@ export const SettingsView: React.FC = () => {
             loading={exportingFullBackup}
             onClick={() => void exportFullClinicBackup()}
             className="w-full sm:w-auto justify-center shrink-0"
+            title="Descargar un archivo ZIP con toda la información de la clínica (pacientes, evoluciones, dictados, presupuestos, agenda y caja)"
           >
             Descargar respaldo completo
           </Button>
@@ -906,6 +944,7 @@ export const SettingsView: React.FC = () => {
             size="md"
             className="w-full sm:w-auto"
             disabled={transcribedLocalAudioCount === 0}
+            title="Liberar de la memoria RAM los audios que ya fueron transcritos sin borrar las transcripciones guardadas"
             onClick={() => {
               openConfirm({
                 title: '¿Liberar audio de consultas ya transcritas?',
@@ -925,6 +964,7 @@ export const SettingsView: React.FC = () => {
             size="md"
             className="w-full sm:w-auto"
             disabled={localAudioCount === 0}
+            title="Vaciar todos los audios temporales en memoria RAM de esta pestaña"
             onClick={() => {
               openConfirm({
                 title: '¿Vaciar audios de esta sesión?',
@@ -965,6 +1005,7 @@ export const SettingsView: React.FC = () => {
             icon={<ShieldCheck className="w-3.5 h-3.5" />}
             onClick={() => setView('privacy')}
             className="w-full sm:w-auto justify-center shrink-0"
+            title="Abrir la política de privacidad clínica y términos de uso de OdontoHelper"
           >
             Ver Privacidad y Términos
           </Button>

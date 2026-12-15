@@ -82,6 +82,7 @@ export const ClinicalRecordForm: React.FC<ClinicalRecordFormProps> = ({
                 key={tpl.id}
                 type="button"
                 onClick={() => setNote('templateId', tpl.id as ClinicalTemplateId)}
+                title={`Aplicar plantilla de ${tpl.label} en esta ficha clínica`}
                 className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors min-h-[36px] cursor-pointer ${
                   active
                     ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-semibold'

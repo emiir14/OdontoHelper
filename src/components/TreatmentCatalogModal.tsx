@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookMarked, Check, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import {
-  CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
   formatMoney,
+  getSelectableCurrencyOptions,
 } from '../core/clinic/clinicHelpers';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStore } from '../store/useAppStore';
@@ -129,7 +129,13 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
       subtitle="Se guardará en tu arancel para reutilizarlo en presupuestos y cuentas."
       footer={
         <>
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            title="Cancelar y cerrar ventana"
+          >
             Cancelar
           </Button>
           <Button
@@ -139,6 +145,11 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
             size="sm"
             loading={saving}
             icon={<Check className="w-3.5 h-3.5" />}
+            title={
+              isEditing
+                ? 'Guardar cambios en el arancel'
+                : 'Guardar nuevo tratamiento en tu arancel'
+            }
           >
             {isEditing ? 'Guardar cambios' : 'Agregar tratamiento'}
           </Button>
@@ -181,7 +192,7 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
               className={selectClass}
             >
-              {CURRENCY_OPTIONS.map((opt) => (
+              {getSelectableCurrencyOptions(currency).map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.name} ({opt.code})
                 </option>
@@ -307,6 +318,7 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
             size="xs"
             icon={<Plus className="w-3.5 h-3.5" />}
             onClick={startCreate}
+            title="Agregar un tratamiento personalizado a tu arancel"
           >
             Nuevo tratamiento
           </Button>
@@ -326,6 +338,7 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
               size="xs"
               icon={<Plus className="w-3.5 h-3.5" />}
               onClick={startCreate}
+              title="Crear un nuevo tratamiento en el arancel"
             >
               Crear tratamiento
             </Button>
@@ -427,7 +440,7 @@ export const TreatmentCatalogModal: React.FC<TreatmentCatalogModalProps> = ({
       title="Arancel de tratamientos y precios"
       subtitle="Precargá tus prestaciones y valores para seleccionarlos al instante en Cuentas y Presupuestos."
       footer={
-        <Button variant="ghost" size="sm" onClick={onClose}>
+        <Button variant="ghost" size="sm" onClick={onClose} title="Cerrar ventana de arancel">
           Cerrar
         </Button>
       }

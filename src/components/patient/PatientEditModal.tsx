@@ -118,10 +118,16 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
       title="Editar Paciente"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} title="Cerrar sin guardar cambios">
             Cerrar
           </Button>
-          <Button type="submit" form="patient-edit-form" variant="primary" loading={saving}>
+          <Button
+            type="submit"
+            form="patient-edit-form"
+            variant="primary"
+            loading={saving}
+            title="Guardar los cambios realizados en la ficha del paciente"
+          >
             {saving ? 'Guardando...' : 'Guardar cambios'}
           </Button>
         </>
@@ -149,11 +155,17 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
               size="xs"
               icon={<Camera className="w-3 h-3" />}
               onClick={() => fileRef.current?.click()}
+              title="Seleccionar una foto de perfil del paciente"
             >
               Elegir foto
             </Button>
             {photoDataUrl && (
-              <Button variant="ghost" size="xs" onClick={() => setPhotoDataUrl(undefined)}>
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setPhotoDataUrl(undefined)}
+                title="Quitar la foto actual del paciente"
+              >
                 Quitar
               </Button>
             )}
@@ -228,6 +240,11 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
                 type="button"
                 role="switch"
                 aria-checked={hasBirthDate}
+                title={
+                  hasBirthDate
+                    ? 'Ocultar o quitar fecha de nacimiento'
+                    : 'Activar campo de fecha de nacimiento'
+                }
                 onClick={() => setHasBirthDate((v) => !v)}
                 className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
                   hasBirthDate ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
@@ -310,6 +327,11 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
           <button
             type="button"
             aria-expanded={showMoreInfo}
+            title={
+              showMoreInfo
+                ? 'Ocultar datos adicionales, alergias y antecedentes'
+                : 'Mostrar datos adicionales, mutualista, alergias y antecedentes'
+            }
             onClick={() => {
               const next = !showMoreInfo;
               setShowMoreInfo(next);

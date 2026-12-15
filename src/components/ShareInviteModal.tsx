@@ -36,7 +36,12 @@ export const ShareInviteModal: React.FC = () => {
       subtitle="Vinculación clínica en tiempo real · OdontoHelper"
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={dismissShareInvite}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={dismissShareInvite}
+            title={canAccept ? 'Rechazar y cerrar esta invitación de ficha compartida' : 'Cerrar esta ventana'}
+          >
             {canAccept ? 'Cancelar' : 'Cerrar'}
           </Button>
           {canAccept && (
@@ -46,6 +51,7 @@ export const ShareInviteModal: React.FC = () => {
               disabled={shareInviteLoading}
               icon={<CheckCircle2 className="w-4 h-4" />}
               onClick={() => void acceptShareInvite(shareInviteToken)}
+              title="Aceptar la derivación y vincular esta ficha clínica en tiempo real a tu consultorio"
             >
               {shareInviteLoading
                 ? 'Vinculando...'

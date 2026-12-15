@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { FilePlus2, Minus, Plus } from 'lucide-react';
 import {
-  CURRENCY_OPTIONS,
   DEFAULT_CURRENCY,
   formatMoney,
+  getSelectableCurrencyOptions,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
@@ -156,7 +156,13 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
       subtitle={patientName}
       footer={
         <>
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onClose}
+            title="Cerrar sin guardar el tratamiento"
+          >
             Cancelar
           </Button>
           <Button
@@ -165,6 +171,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
             variant="primary"
             size="sm"
             loading={saving}
+            title="Imputar el tratamiento en la cuenta del paciente y registrar evolución clínica si corresponde"
           >
             Guardar tratamiento
           </Button>
@@ -239,6 +246,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                title="Disminuir cantidad"
                 aria-label="Disminuir cantidad"
                 className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -250,6 +258,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => q + 1)}
+                title="Aumentar cantidad"
                 aria-label="Aumentar cantidad"
                 className="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
@@ -300,7 +309,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
               onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
               className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600 cursor-pointer"
             >
-              {CURRENCY_OPTIONS.map((opt) => (
+              {getSelectableCurrencyOptions(currency).map((opt) => (
                 <option key={opt.code} value={opt.code}>
                   {opt.name} ({opt.code})
                 </option>

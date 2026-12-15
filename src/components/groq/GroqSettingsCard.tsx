@@ -104,6 +104,11 @@ export const GroqSettingsCard: React.FC = () => {
           role="switch"
           aria-checked={config.enabled}
           aria-label="Activar transcripción en la nube"
+          title={
+            config.enabled
+              ? 'Desactivar la transcripción en la nube'
+              : 'Activar la transcripción en la nube'
+          }
           onClick={() => updateConfig({ enabled: !config.enabled })}
           className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
             config.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
@@ -175,6 +180,7 @@ export const GroqSettingsCard: React.FC = () => {
               size="sm"
               loading={testing}
               onClick={handleTest}
+              title="Probar si la conexión con el servicio de transcripción en la nube responde correctamente"
               icon={<RefreshCw className="w-3.5 h-3.5" />}
             >
               Probar conexión
@@ -208,6 +214,7 @@ export const GroqSettingsCard: React.FC = () => {
                     key={model.id}
                     type="button"
                     onClick={() => updateConfig({ model: model.id })}
+                    title={`Seleccionar el modelo ${model.label} para transcribir las consultas`}
                     className={`p-3 rounded-2xl border text-left transition-all min-h-[44px] ${
                       selected
                         ? 'border-teal-600 bg-teal-50/50 dark:bg-teal-950/30 ring-1 ring-teal-600'

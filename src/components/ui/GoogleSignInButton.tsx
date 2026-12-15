@@ -5,6 +5,7 @@ interface GoogleSignInButtonProps {
   disabled?: boolean;
   loading?: boolean;
   label?: string;
+  title?: string;
   className?: string;
 }
 
@@ -16,6 +17,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
   disabled = false,
   loading = false,
   label = 'Conectar con Google Calendar',
+  title,
   className = '',
 }) => {
   return (
@@ -23,6 +25,7 @@ export const GoogleSignInButton: React.FC<GoogleSignInButtonProps> = ({
       type="button"
       onClick={onClick}
       disabled={disabled || loading}
+      title={title ?? label}
       className={`inline-flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 shadow-xs hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 disabled:cursor-not-allowed transition-colors min-h-[40px] ${className}`}
     >
       <svg

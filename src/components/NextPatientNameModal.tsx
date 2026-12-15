@@ -87,6 +87,7 @@ export const NextPatientNameModal: React.FC = () => {
             variant="ghost"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => finishAndStart()}
+            title="Omitir el nombre y comenzar a grabar directamente con etiqueta automática"
           >
             Omitir y grabar
           </Button>
@@ -96,6 +97,7 @@ export const NextPatientNameModal: React.FC = () => {
             variant="primary"
             onPointerDown={(e) => e.stopPropagation()}
             icon={<Mic className="w-3.5 h-3.5" />}
+            title="Confirmar referencia del próximo paciente e iniciar grabación"
           >
             {patientName.trim() ? 'Guardar y grabar' : 'Comenzar grabación'}
           </Button>

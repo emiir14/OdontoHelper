@@ -176,16 +176,17 @@ export const ManageProvidersView: React.FC = () => {
       label: 'Acciones',
       align: 'left',
       sortable: false,
-      headerClassName: 'w-px whitespace-nowrap',
-      cellClassName: 'w-px whitespace-nowrap',
+      headerClassName: 'w-px whitespace-nowrap !px-2.5',
+      cellClassName: 'w-px whitespace-nowrap !px-2',
       render: (pr) => (
         <div
-          className="flex items-center justify-start gap-1"
+          className="inline-flex items-center justify-start gap-0.5"
           onClick={(e) => e.stopPropagation()}
         >
           <Button
             variant="icon"
             size="xs"
+            className="!p-1 !min-h-[26px] !min-w-[26px]"
             onClick={() => setViewingProviderId(pr.id)}
             title="Ver ficha del proveedor"
             aria-label="Ver ficha del proveedor"
@@ -195,6 +196,7 @@ export const ManageProvidersView: React.FC = () => {
           <Button
             variant="icon"
             size="xs"
+            className="!p-1 !min-h-[26px] !min-w-[26px]"
             onClick={() => startEditProvider(pr.id)}
             title="Editar proveedor"
             aria-label="Editar proveedor"
@@ -204,7 +206,7 @@ export const ManageProvidersView: React.FC = () => {
           <Button
             variant="icon"
             size="xs"
-            className="text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+            className="!p-1 !min-h-[26px] !min-w-[26px] text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
             onClick={() =>
               openConfirm({
                 title: '¿Eliminar proveedor?',
@@ -294,6 +296,7 @@ export const ManageProvidersView: React.FC = () => {
               size="sm"
               icon={<Download className="w-3.5 h-3.5 text-slate-500" />}
               onClick={() => exportRowsToCsv(providers, 'Listado de proveedores exportado')}
+              title="Exportar todo el directorio de proveedores a un archivo CSV"
             >
               Exportar proveedores
             </Button>
@@ -304,6 +307,7 @@ export const ManageProvidersView: React.FC = () => {
             size="sm"
             icon={<Truck className="w-4 h-4" />}
             onClick={() => setView('provider-new')}
+            title="Registrar un nuevo laboratorio, casa de insumos o especialista"
           >
             Nuevo proveedor
           </Button>
@@ -367,6 +371,7 @@ export const ManageProvidersView: React.FC = () => {
               variant="secondary"
               size="xs"
               icon={<Download className="w-3.5 h-3.5" />}
+              title="Exportar únicamente los proveedores seleccionados a un archivo CSV"
               onClick={() => {
                 const selectedSet = new Set(selectedIds);
                 const subset = providers.filter((pr) => selectedSet.has(pr.id));
@@ -379,6 +384,7 @@ export const ManageProvidersView: React.FC = () => {
               variant="dangerSoft"
               size="xs"
               icon={<Trash2 className="w-3.5 h-3.5" />}
+              title="Eliminar los proveedores seleccionados del directorio activo"
               onClick={() =>
                 openConfirm({
                   title: `¿Eliminar ${selectedIds.length} proveedores seleccionados?`,
@@ -400,6 +406,7 @@ export const ManageProvidersView: React.FC = () => {
               variant="ghost"
               size="xs"
               icon={<X className="w-3.5 h-3.5" />}
+              title="Quitar la selección actual de proveedores"
               onClick={() => setSelectedIds([])}
             >
               Deseleccionar
@@ -415,7 +422,12 @@ export const ManageProvidersView: React.FC = () => {
                 : 'Todavía no registraste proveedores.'}
             </p>
             {!query && categoryFilter === 'all' && (
-              <Button variant="primary" size="sm" onClick={() => setView('provider-new')}>
+              <Button
+                variant="primary"
+                size="sm"
+                title="Abrir formulario para registrar el primer proveedor"
+                onClick={() => setView('provider-new')}
+              >
                 Registrar primer proveedor
               </Button>
             )}
@@ -455,6 +467,7 @@ export const ManageProvidersView: React.FC = () => {
                     href={waUrl}
                     target="_blank"
                     rel="noopener noreferrer"
+                    title="Abrir chat de WhatsApp con este proveedor"
                     className={buttonClass({ variant: 'whatsapp', size: 'sm' })}
                   >
                     <WhatsAppIcon className="w-3.5 h-3.5" />
@@ -464,6 +477,7 @@ export const ManageProvidersView: React.FC = () => {
                 <Button
                   variant="secondary"
                   size="sm"
+                  title="Cerrar ficha del proveedor"
                   onClick={() => setViewingProviderId(null)}
                 >
                   Cerrar
@@ -472,6 +486,7 @@ export const ManageProvidersView: React.FC = () => {
                   variant="primary"
                   size="sm"
                   icon={<Edit2 className="w-3.5 h-3.5" />}
+                  title="Modificar los datos de este proveedor"
                   onClick={() => {
                     const id = viewingProvider.id;
                     setViewingProviderId(null);
@@ -622,6 +637,7 @@ export const ManageProvidersView: React.FC = () => {
                     <Button
                       variant="ghost"
                       size="xs"
+                      title="Abrir el módulo completo de trabajos de laboratorio"
                       onClick={() => {
                         setViewingProviderId(null);
                         setView('lab');
