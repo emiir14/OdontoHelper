@@ -31,12 +31,12 @@ import {
 import { RecordingController, VuData } from '../core/audio/recordingController';
 import {
   GoogleCalendarEventItem,
+  connectGoogleCalendarPopup,
   deleteGoogleCalendarEvent,
+  disconnectGoogleCalendarConnection,
+  fetchGoogleCalendarStatus,
   getGoogleCalendarAccessToken,
   listGoogleCalendarEvents,
-  signInWithGoogleCalendar,
-  signOutGoogleCalendar,
-  subscribeGoogleCalendarAuthState,
   upsertAppointmentToGoogleCalendar,
 } from '../core/calendar/googleCalendarClient';
 import { generateCalendarFeedToken } from '../core/clinic/calendarFeed';
@@ -491,6 +491,7 @@ interface AppState {
   activeReportType: ReportTypeId;
 
   // External Calendar Sync (Apple webcal:// feed + Google Calendar OAuth)
+  googleCalendarAvailable: boolean;
   googleCalendarConnected: boolean;
   googleCalendarUserEmail: string | null;
   googleCalendarEvents: GoogleCalendarEventItem[];
@@ -801,6 +802,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedAgendaDate: null,
   activeReportType: 'caja',
 
+  googleCalendarAvailable: false,
   googleCalendarConnected: false,
   googleCalendarUserEmail: null,
   googleCalendarEvents: [],
@@ -2815,37 +2817,58 @@ export const useAppStore = create<AppState>((set, get) => ({
     get().showToast('Turno eliminado', 'info');
   },
 
-  initGoogleCalendarListener: () =>
-    subscribeGoogleCalendarAuthState(
-      (user) => {
+  initGoogleCalendarListener: () => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const status = await fetchGoogleCalendarStatus();
+        if (cancelled) return;
         set({
-          googleCalendarConnected: true,
-          googleCalendarUserEmail: user.email || user.displayName || 'Cuenta Google',
+          googleCalendarAvailable: status.available,
+          googleCalendarConnected: status.connected,
+          googleCalendarUserEmail: status.connected ? status.email : null,
+          ...(status.connected ? {} : { googleCalendarEvents: [] }),
         });
-      },
-      () => {
+        if (status.available && status.connected) {
+          await get().refreshGoogleCalendarEvents();
+        }
+      } catch {
+        if (cancelled) return;
         set({
+          googleCalendarAvailable: false,
           googleCalendarConnected: false,
           googleCalendarUserEmail: null,
           googleCalendarEvents: [],
         });
       }
-    ),
+    })();
+    return () => {
+      cancelled = true;
+    };
+  },
 
   connectGoogleCalendar: async () => {
     try {
-      const { user, accessToken } = await signInWithGoogleCalendar();
+      const result = await connectGoogleCalendarPopup();
+      if (result.status === 'redirecting') return false;
+      if (result.status === 'cancelled') {
+        get().showToast('Conexión con Google Calendar cancelada.', 'info');
+        return false;
+      }
+      if (result.status === 'error') {
+        get().showToast(result.message, 'warning');
+        return false;
+      }
       set({
+        googleCalendarAvailable: true,
         googleCalendarConnected: true,
-        googleCalendarUserEmail: user.email || user.displayName || 'Cuenta Google',
+        googleCalendarUserEmail: result.email || 'Cuenta Google',
       });
       await get().refreshGoogleCalendarEvents();
-      if (accessToken) {
-        get().showToast(
-          `Google Calendar conectado (${user.email || 'cuenta Google'})`,
-          'success'
-        );
-      }
+      get().showToast(
+        `Google Calendar conectado (${result.email || 'cuenta Google'})`,
+        'success'
+      );
       return true;
     } catch (err: unknown) {
       const msg =
@@ -2856,23 +2879,35 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   disconnectGoogleCalendar: async () => {
-    await signOutGoogleCalendar();
+    try {
+      await disconnectGoogleCalendarConnection();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo desconectar Google Calendar.';
+      get().showToast(msg, 'warning');
+      return;
+    }
     set({
       googleCalendarConnected: false,
       googleCalendarUserEmail: null,
       googleCalendarEvents: [],
     });
-    get().showToast('Sesión de Google Calendar desconectada', 'info');
+    get().showToast('Cuenta de Google Calendar desconectada', 'info');
   },
 
   refreshGoogleCalendarEvents: async (centerDate?: string) => {
-    const token = getGoogleCalendarAccessToken();
-    if (!token) {
-      set({ googleCalendarConnected: false, googleCalendarEvents: [] });
-      return;
-    }
     set({ googleCalendarLoading: true });
     try {
+      const token = await getGoogleCalendarAccessToken();
+      if (!token) {
+        set({
+          googleCalendarConnected: false,
+          googleCalendarUserEmail: null,
+          googleCalendarEvents: [],
+          googleCalendarLoading: false,
+        });
+        return;
+      }
       const base = centerDate ? new Date(`${centerDate}T12:00:00`) : new Date();
       const validBase = Number.isNaN(base.getTime()) ? new Date() : base;
       const start = new Date(validBase);
@@ -2887,24 +2922,29 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (err: unknown) {
       set({ googleCalendarLoading: false });
       const msg =
-        err instanceof Error ? err.message : 'No se pudieron leer eventos de Google Calendar.';
-      if (msg.toLowerCase().includes('expir')) {
-        set({ googleCalendarConnected: false, googleCalendarEvents: [] });
+        err instanceof Error && err.message
+          ? err.message
+          : 'No se pudieron leer eventos de Google Calendar.';
+      const status = err && typeof err === 'object' ? (err as { status?: number }).status : undefined;
+      const code = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+      if (code === 'GOOGLE_REAUTH_REQUIRED' || status === 404) {
+        set({
+          googleCalendarConnected: false,
+          googleCalendarUserEmail: null,
+          googleCalendarEvents: [],
+        });
       }
       get().showToast(msg, 'warning');
     }
   },
 
   pushAppointmentToGoogleCalendar: async (appointmentId: string) => {
-    const token = getGoogleCalendarAccessToken();
-    if (!token) {
-      get().showToast('Conectá tu cuenta de Google Calendar primero.', 'warning');
-      return false;
-    }
     const appt = get().appointments.find((a) => a.id === appointmentId && !a.deletedAt);
     if (!appt) return false;
     set({ googleCalendarSyncing: true });
     try {
+      const token = await getGoogleCalendarAccessToken();
+      if (!token) throw new Error('Conectá tu cuenta de Google Calendar primero.');
       const result = await upsertAppointmentToGoogleCalendar(token, appt);
       await appointmentRepo.update(appt.id, {
         googleEventId: result.googleEventId,
@@ -2933,6 +2973,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     } catch (err: unknown) {
       set({ googleCalendarSyncing: false });
+      const code = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+      if (code === 'GOOGLE_REAUTH_REQUIRED') {
+        set({ googleCalendarConnected: false, googleCalendarEvents: [] });
+      }
       const msg =
         err instanceof Error ? err.message : 'Error al sincronizar con Google Calendar.';
       get().showToast(msg, 'warning');
@@ -2941,16 +2985,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   syncPendingAppointmentsToGoogleCalendar: async (appointmentIds: string[]) => {
-    const token = getGoogleCalendarAccessToken();
-    if (!token) {
-      get().showToast('Conectá tu cuenta de Google Calendar primero.', 'warning');
-      return 0;
-    }
     if (appointmentIds.length === 0) return 0;
     set({ googleCalendarSyncing: true });
     let synced = 0;
     const updatedMap = new Map<string, { googleEventId: string; googleSyncedAt: number }>();
     try {
+      const token = await getGoogleCalendarAccessToken();
+      if (!token) throw new Error('Conectá tu cuenta de Google Calendar primero.');
       for (const id of appointmentIds) {
         const appt = get().appointments.find((a) => a.id === id && !a.deletedAt);
         if (!appt) continue;
@@ -2987,6 +3028,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       );
       return synced;
     } catch (err: unknown) {
+      const code = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+      if (code === 'GOOGLE_REAUTH_REQUIRED') {
+        set({ googleCalendarConnected: false, googleCalendarEvents: [] });
+      }
       const msg =
         err instanceof Error ? err.message : 'Error sincronizando turnos con Google Calendar.';
       get().showToast(msg, 'warning');
@@ -2997,15 +3042,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   removeAppointmentFromGoogleCalendar: async (appointmentId: string) => {
-    const token = getGoogleCalendarAccessToken();
-    if (!token) {
-      get().showToast('Conectá tu cuenta de Google Calendar primero.', 'warning');
-      return false;
-    }
     const appt = get().appointments.find((a) => a.id === appointmentId);
     if (!appt?.googleEventId) return false;
     set({ googleCalendarSyncing: true });
     try {
+      const token = await getGoogleCalendarAccessToken();
+      if (!token) throw new Error('Conectá tu cuenta de Google Calendar primero.');
       await deleteGoogleCalendarEvent(token, appt.googleEventId);
       await appointmentRepo.update(appt.id, {
         googleEventId: undefined,
@@ -3024,6 +3066,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       return true;
     } catch (err: unknown) {
       set({ googleCalendarSyncing: false });
+      const code = err && typeof err === 'object' ? (err as { code?: string }).code : undefined;
+      if (code === 'GOOGLE_REAUTH_REQUIRED') {
+        set({ googleCalendarConnected: false, googleCalendarEvents: [] });
+      }
       const msg =
         err instanceof Error ? err.message : 'No se pudo quitar el evento de Google Calendar.';
       get().showToast(msg, 'warning');

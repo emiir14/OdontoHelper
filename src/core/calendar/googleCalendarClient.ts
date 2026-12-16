@@ -1,194 +1,199 @@
-import type { Auth, User } from 'firebase/auth';
-import { Appointment } from '../types';
+import type { Appointment } from '../types';
+import { apiRequest } from '../../adapters/cloudflare/CloudflareClient';
+import { GOOGLE_CALENDAR_SCOPES } from './googleCalendarScopes';
 
 /**
- * Google Calendar API client using Firebase Auth popup for OAuth tokens.
- * Follows least privilege: requests ONLY `calendar.events` (Sensitive, not Restricted).
- * Access token is strictly cached in memory (never localStorage or sessionStorage).
+ * Google Calendar API client.
+ * OAuth 2.0 se resuelve en el Worker (authorization code + PKCE + refresh token
+ * cifrado en D1). El navegador solo recibe access tokens de corta duración,
+ * cacheados en memoria (nunca en localStorage/sessionStorage).
  */
-export const GOOGLE_CALENDAR_SCOPES = [
-  'https://www.googleapis.com/auth/calendar.events',
-] as const;
+export { GOOGLE_CALENDAR_SCOPES };
 
 const GOOGLE_CALENDAR_API_BASE = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 
-interface FirebaseWebConfig {
-  apiKey?: string;
-  authDomain?: string;
-  projectId?: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  appId?: string;
+export interface GoogleCalendarConnectionStatus {
+  available: boolean;
+  connected: boolean;
+  email: string | null;
+  connectedAt: number | null;
 }
 
-const localAppletConfigModules = import.meta.glob<{ default?: FirebaseWebConfig }>(
-  '/firebase-applet-config.json',
-  { eager: true }
-);
+export type GoogleCalendarConnectResult =
+  | { status: 'connected'; email: string | null }
+  | { status: 'cancelled' }
+  | { status: 'redirecting' }
+  | { status: 'error'; message: string };
 
-export function resolveFirebaseWebConfig(
-  env: Record<string, string | undefined> = import.meta.env as Record<string, string | undefined>,
-  fallbackFileConfig?: FirebaseWebConfig | null
-): FirebaseWebConfig | null {
-  const apiKey = env.VITE_FIREBASE_API_KEY?.trim();
-  const projectId = env.VITE_FIREBASE_PROJECT_ID?.trim();
-  const authDomain = env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
+let cachedAccessToken: { token: string; expiresAt: number } | null = null;
+let pendingAccessToken: Promise<string | null> | null = null;
 
-  if (apiKey && projectId && authDomain) {
-    return {
-      apiKey,
-      authDomain,
-      projectId,
-      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || undefined,
-      messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || undefined,
-      appId: env.VITE_FIREBASE_APP_ID?.trim() || undefined,
-    };
-  }
-
-  const localMod = localAppletConfigModules['/firebase-applet-config.json'];
-  const fileCfg =
-    fallbackFileConfig ??
-    localMod?.default ??
-    (localMod as unknown as FirebaseWebConfig | undefined);
-
-  if (fileCfg?.apiKey && fileCfg?.projectId && fileCfg?.authDomain) {
-    return fileCfg;
-  }
-
-  return null;
+export function clearGoogleCalendarTokenCache(): void {
+  cachedAccessToken = null;
 }
 
-let cachedAccessToken: string | null = null;
-let isSigningIn = false;
-let authInstance: Auth | null = null;
-
-type FirebaseAppModule = typeof import('firebase/app');
-type FirebaseAuthModule = typeof import('firebase/auth');
-
-/**
- * Firebase se carga de forma diferida: el SDK (~150 KB) solo viaja al navegador
- * cuando el profesional abre la integración de Google Calendar.
- */
-async function loadFirebaseModules(): Promise<{
-  app: FirebaseAppModule;
-  auth: FirebaseAuthModule;
-} | null> {
-  const firebaseConfig = resolveFirebaseWebConfig();
-  if (!firebaseConfig?.apiKey || !firebaseConfig.projectId || !firebaseConfig.authDomain) {
-    return null;
-  }
-  try {
-    const [app, auth] = await Promise.all([import('firebase/app'), import('firebase/auth')]);
-    return { app, auth };
-  } catch {
-    return null;
-  }
-}
-
-async function getFirebaseAuthInstance(): Promise<Auth | null> {
-  if (authInstance) return authInstance;
-  const modules = await loadFirebaseModules();
-  const firebaseConfig = resolveFirebaseWebConfig();
-  if (!modules || !firebaseConfig?.apiKey || !firebaseConfig.projectId || !firebaseConfig.authDomain) {
-    return null;
-  }
-  try {
-    const app =
-      modules.app.getApps().length > 0
-        ? modules.app.getApp()
-        : modules.app.initializeApp(firebaseConfig);
-    authInstance = modules.auth.getAuth(app);
-    return authInstance;
-  } catch {
-    return null;
-  }
-}
-
-export function isGoogleCalendarIntegrationAvailable(): boolean {
-  const firebaseConfig = resolveFirebaseWebConfig();
-  return Boolean(
-    typeof window !== 'undefined' &&
-      firebaseConfig?.apiKey &&
-      firebaseConfig?.projectId &&
-      firebaseConfig?.authDomain
-  );
-}
-
-export function subscribeGoogleCalendarAuthState(
-  onConnected: (user: User, token: string) => void,
-  onDisconnected: () => void
-): () => void {
-  let cancelled = false;
-  let unsubscribe: () => void = () => {};
-
-  void (async () => {
-    const modules = await loadFirebaseModules();
-    const auth = await getFirebaseAuthInstance();
-    if (cancelled) return;
-    if (!modules || !auth) {
-      onDisconnected();
-      return;
-    }
-    unsubscribe = modules.auth.onAuthStateChanged(auth, (user) => {
-      if (user && cachedAccessToken) {
-        onConnected(user, cachedAccessToken);
-      } else if (!isSigningIn) {
-        cachedAccessToken = null;
-        onDisconnected();
-      }
-    });
-  })().catch(() => {
-    if (!cancelled) onDisconnected();
-  });
-
-  return () => {
-    cancelled = true;
-    unsubscribe();
+export async function fetchGoogleCalendarStatus(): Promise<GoogleCalendarConnectionStatus> {
+  const res = await apiRequest<{
+    available?: boolean;
+    connected?: boolean;
+    email?: string | null;
+    connectedAt?: number | null;
+  }>('/api/calendar/google/status', { method: 'GET' });
+  const available = Boolean(res.available);
+  return {
+    available,
+    connected: Boolean(available && res.connected),
+    email: res.email ?? null,
+    connectedAt: typeof res.connectedAt === 'number' ? res.connectedAt : null,
   };
 }
 
-export async function signInWithGoogleCalendar(): Promise<{
-  user: User;
-  accessToken: string;
-}> {
-  const modules = await loadFirebaseModules();
-  const auth = await getFirebaseAuthInstance();
-  if (!modules || !auth) {
-    throw new Error('La configuración de Google Calendar no está disponible en este entorno.');
-  }
-  const provider = new modules.auth.GoogleAuthProvider();
-  for (const scope of GOOGLE_CALENDAR_SCOPES) {
-    provider.addScope(scope);
-  }
-  provider.setCustomParameters({ prompt: 'select_account' });
+export async function disconnectGoogleCalendarConnection(): Promise<void> {
+  clearGoogleCalendarTokenCache();
+  await apiRequest('/api/calendar/google/disconnect', { method: 'POST' });
+}
 
-  isSigningIn = true;
-  try {
-    const result = await modules.auth.signInWithPopup(auth, provider);
-    const credential = modules.auth.GoogleAuthProvider.credentialFromResult(result);
-    if (!credential?.accessToken) {
-      throw new Error('No se recibió token de acceso de Google Calendar.');
-    }
-    cachedAccessToken = credential.accessToken;
-    return {
-      user: result.user,
-      accessToken: cachedAccessToken,
+function waitForGoogleCalendarPopup(
+  popup: Window
+): Promise<{ ok: boolean; reason: 'closed' | 'error'; message?: string }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    let poll: number | null = null;
+    let closeTimer: number | null = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', onMessage);
+      if (poll !== null) window.clearInterval(poll);
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
     };
-  } finally {
-    isSigningIn = false;
-  }
+    const finish = (result: { ok: boolean; reason: 'closed' | 'error'; message?: string }) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as { type?: unknown; ok?: unknown; message?: unknown } | null;
+      if (!data || data.type !== 'odontohelper:google-calendar') return;
+      finish({
+        ok: Boolean(data.ok),
+        reason: 'error',
+        message: typeof data.message === 'string' ? data.message : undefined,
+      });
+    };
+
+    poll = window.setInterval(() => {
+      if (settled || !popup.closed) return;
+      if (poll !== null) {
+        window.clearInterval(poll);
+        poll = null;
+      }
+      // Dar margen a que llegue el postMessage que se envía justo antes de cerrar.
+      closeTimer = window.setTimeout(() => finish({ ok: false, reason: 'closed' }), 400);
+    }, 400);
+    window.addEventListener('message', onMessage);
+  });
 }
 
-export async function signOutGoogleCalendar(): Promise<void> {
-  cachedAccessToken = null;
-  const auth = await getFirebaseAuthInstance();
-  if (auth) {
-    await auth.signOut();
+/**
+ * Abre el popup de Google (debe llamarse dentro del gesto del usuario).
+ * Si el navegador bloquea el popup, cae a redirección completa.
+ */
+export async function connectGoogleCalendarPopup(): Promise<GoogleCalendarConnectResult> {
+  const popup =
+    typeof window !== 'undefined'
+      ? window.open(
+          'about:blank',
+          'odontohelper_google_calendar',
+          'width=520,height=680,resizable=yes,scrollbars=yes'
+        )
+      : null;
+
+  let authUrl = '';
+  try {
+    const res = await apiRequest<{ url?: string }>('/api/calendar/google/start', {
+      method: 'POST',
+    });
+    authUrl = res.url || '';
+  } catch (err) {
+    try {
+      popup?.close();
+    } catch {
+      // ignore
+    }
+    throw err;
   }
+  if (!authUrl) {
+    try {
+      popup?.close();
+    } catch {
+      // ignore
+    }
+    throw new Error('No se pudo iniciar la conexión con Google Calendar.');
+  }
+
+  if (!popup || typeof window === 'undefined') {
+    if (typeof window !== 'undefined') window.location.assign(authUrl);
+    return { status: 'redirecting' };
+  }
+
+  try {
+    popup.location.href = authUrl;
+  } catch {
+    window.location.assign(authUrl);
+    return { status: 'redirecting' };
+  }
+
+  const result = await waitForGoogleCalendarPopup(popup);
+  if (!result.ok) {
+    if (result.reason === 'closed') return { status: 'cancelled' };
+    return {
+      status: 'error',
+      message: result.message || 'No se pudo conectar con Google Calendar.',
+    };
+  }
+  const status = await fetchGoogleCalendarStatus();
+  return { status: 'connected', email: status.email };
 }
 
-export function getGoogleCalendarAccessToken(): string | null {
-  return cachedAccessToken;
+/**
+ * Devuelve un access token vigente para Google Calendar.
+ * El Worker renueva el token con el refresh token guardado; si la conexión
+ * ya no existe devuelve null.
+ */
+export async function getGoogleCalendarAccessToken(): Promise<string | null> {
+  if (cachedAccessToken && cachedAccessToken.expiresAt - 60_000 > Date.now()) {
+    return cachedAccessToken.token;
+  }
+  if (!pendingAccessToken) {
+    pendingAccessToken = (async (): Promise<string | null> => {
+      try {
+        const res = await apiRequest<{ accessToken?: string; expiresAt?: number }>(
+          '/api/calendar/google/access-token',
+          { method: 'GET' }
+        );
+        if (!res.accessToken) {
+          throw new Error('Google Calendar no devolvió un token de acceso.');
+        }
+        const expiresAt =
+          typeof res.expiresAt === 'number' && Number.isFinite(res.expiresAt)
+            ? res.expiresAt
+            : Date.now() + 55 * 60 * 1000;
+        cachedAccessToken = { token: res.accessToken, expiresAt };
+        return res.accessToken;
+      } catch (err) {
+        cachedAccessToken = null;
+        if (err && typeof err === 'object' && (err as { status?: number }).status === 404) {
+          return null;
+        }
+        throw err;
+      } finally {
+        pendingAccessToken = null;
+      }
+    })();
+  }
+  return pendingAccessToken;
 }
 
 export interface GoogleCalendarEventItem {
@@ -442,6 +447,6 @@ export async function deleteGoogleCalendarEvent(
   }
   if (!res.ok && res.status !== 404 && res.status !== 410) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`No se pudo eliminar el evento de Google Calendar (${res.status}). ${errText}`);
+    throw new Error(`No se pudo eliminar el evento en Google Calendar (${res.status}). ${errText}`);
   }
 }

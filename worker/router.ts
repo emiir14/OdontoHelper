@@ -73,6 +73,21 @@ import {
   slugifyWorkspaceName,
 } from './seed.ts';
 import { sendTransactionalEmail } from './email.ts';
+import {
+  GOOGLE_CALENDAR_CALLBACK_PATH,
+  GOOGLE_OAUTH_STATE_TTL_MS,
+  buildGoogleCalendarAuthUrl,
+  buildGoogleCalendarCallbackHtml,
+  createPkcePair,
+  decryptGoogleRefreshToken,
+  encryptGoogleRefreshToken,
+  exchangeGoogleAuthCode,
+  fetchGoogleUserEmail,
+  readEmailFromIdToken,
+  refreshGoogleAccessToken,
+  resolveGoogleOAuthConfig,
+  revokeGoogleToken,
+} from './googleCalendar.ts';
 import type { AuthenticatedContext, D1Database, WorkerEnv } from './types.ts';
 
 const SESSION_COOKIE_NAME = 'oh_session';
@@ -1237,6 +1252,8 @@ const WRITE_PATHS_ALLOWED_WHEN_EXPIRED = new Set([
   '/api/admin/invitations',
   // Permite informar la transferencia y reactivar el plan.
   '/api/subscriptions/transfer',
+  // Desconectar Google Calendar siempre debe estar disponible.
+  '/api/calendar/google/disconnect',
 ]);
 
 async function getWorkspaceSubscriptionAccess(
@@ -1331,6 +1348,125 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         'Cache-Control': 'no-cache, max-age=0',
       },
     });
+  }
+
+  // Google Calendar OAuth callback (público: valida el state de un solo uso en D1)
+  if (path === GOOGLE_CALENDAR_CALLBACK_PATH && method === 'GET') {
+    const origin = url.origin;
+    const htmlResponse = (ok: boolean, message: string) =>
+      new Response(buildGoogleCalendarCallbackHtml({ ok, message, siteOrigin: origin }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-store',
+        },
+      });
+
+    const oauthError = url.searchParams.get('error');
+    if (oauthError) {
+      const denied = oauthError === 'access_denied';
+      return htmlResponse(
+        false,
+        denied
+          ? 'Cancelaste el acceso a Google Calendar. Podés volver a intentar cuando quieras.'
+          : 'Google no completó la autorización. Volvé a intentar.'
+      );
+    }
+
+    const state = url.searchParams.get('state')?.trim() || '';
+    const code = url.searchParams.get('code')?.trim() || '';
+    if (!state || state.length > 256 || !code) {
+      return htmlResponse(false, 'La respuesta de Google está incompleta. Volvé a intentar.');
+    }
+
+    const stateHash = await sha256Hex(state);
+    const now = Date.now();
+    const stateRow = await env.DB
+      .prepare(
+        `SELECT user_id, workspace_id, code_verifier, redirect_uri, expires_at, used_at
+         FROM google_oauth_states WHERE state_hash = ? LIMIT 1`
+      )
+      .bind(stateHash)
+      .first<{
+        user_id: string;
+        workspace_id: string;
+        code_verifier: string;
+        redirect_uri: string;
+        expires_at: number;
+        used_at: number | null;
+      }>();
+    if (!stateRow || stateRow.used_at || Number(stateRow.expires_at) < now) {
+      return htmlResponse(
+        false,
+        'La solicitud de conexión venció o ya fue utilizada. Volvé a intentar desde OdontoHelper.'
+      );
+    }
+
+    const claim = await env.DB
+      .prepare(`UPDATE google_oauth_states SET used_at = ? WHERE state_hash = ? AND used_at IS NULL`)
+      .bind(now, stateHash)
+      .run();
+    if (Number(claim.meta?.changes || 0) !== 1) {
+      return htmlResponse(
+        false,
+        'La solicitud de conexión ya fue utilizada. Volvé a intentar desde OdontoHelper.'
+      );
+    }
+
+    const googleConfig = resolveGoogleOAuthConfig(env);
+    if (!googleConfig) {
+      return htmlResponse(
+        false,
+        'La configuración de Google Calendar no está disponible en el servidor.'
+      );
+    }
+
+    const exchanged = await exchangeGoogleAuthCode({
+      clientId: googleConfig.clientId,
+      clientSecret: googleConfig.clientSecret,
+      code,
+      redirectUri: stateRow.redirect_uri,
+      codeVerifier: stateRow.code_verifier,
+    });
+    if (!exchanged.ok) {
+      return htmlResponse(false, exchanged.error);
+    }
+
+    const googleEmail =
+      readEmailFromIdToken(exchanged.idToken) || (await fetchGoogleUserEmail(exchanged.accessToken));
+    const encryptedRefreshToken = await encryptGoogleRefreshToken(
+      exchanged.refreshToken,
+      googleConfig.tokenKey
+    );
+    const connectedAt = Date.now();
+    await env.DB
+      .prepare(
+        `INSERT INTO google_calendar_connections
+           (id, workspace_id, user_id, google_email, refresh_token_cipher, scopes, connected_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id, user_id) DO UPDATE SET
+           google_email = excluded.google_email,
+           refresh_token_cipher = excluded.refresh_token_cipher,
+           scopes = excluded.scopes,
+           connected_at = excluded.connected_at,
+           updated_at = excluded.updated_at`
+      )
+      .bind(
+        generateRecordId('gcal'),
+        stateRow.workspace_id,
+        stateRow.user_id,
+        googleEmail,
+        encryptedRefreshToken,
+        exchanged.scopes,
+        connectedAt,
+        connectedAt
+      )
+      .run();
+
+    return htmlResponse(
+      true,
+      `Google Calendar conectado${googleEmail ? ` (${googleEmail})` : ''}. Ya podés cerrar esta ventana.`
+    );
   }
 
   // Groq transcription proxy (enforces session auth if GROQ_PROXY_REQUIRE_AUTH=1)
@@ -1986,6 +2122,160 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       .bind(newToken, now, wsId)
       .run();
     return json({ ok: true, token: newToken });
+  }
+
+  // Google Calendar OAuth (conexión directa por profesional)
+  if (path === '/api/calendar/google/status' && method === 'GET') {
+    const googleConfig = resolveGoogleOAuthConfig(env);
+    const row = googleConfig
+      ? await env.DB
+          .prepare(
+            `SELECT google_email, connected_at FROM google_calendar_connections
+             WHERE workspace_id = ? AND user_id = ? LIMIT 1`
+          )
+          .bind(wsId, auth.userId)
+          .first<{ google_email: string | null; connected_at: number }>()
+      : null;
+    return json({
+      ok: true,
+      available: Boolean(googleConfig),
+      connected: Boolean(row),
+      email: row?.google_email ?? null,
+      connectedAt: row ? Number(row.connected_at) : null,
+    });
+  }
+
+  if (path === '/api/calendar/google/start' && method === 'POST') {
+    const googleConfig = resolveGoogleOAuthConfig(env);
+    if (!googleConfig) {
+      return errorJson(
+        'La configuración de Google Calendar no está disponible en este entorno.',
+        503
+      );
+    }
+    const now = Date.now();
+    const redirectUri = `${url.origin}${GOOGLE_CALENDAR_CALLBACK_PATH}`;
+    const state = generateOpaqueToken(32);
+    const stateHash = await sha256Hex(state);
+    const pkce = await createPkcePair();
+    await env.DB
+      .prepare(
+        `INSERT INTO google_oauth_states
+           (state_hash, user_id, workspace_id, code_verifier, redirect_uri, expires_at, used_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`
+      )
+      .bind(
+        stateHash,
+        auth.userId,
+        wsId,
+        pkce.verifier,
+        redirectUri,
+        now + GOOGLE_OAUTH_STATE_TTL_MS,
+        now
+      )
+      .run();
+    await env.DB
+      .prepare(`DELETE FROM google_oauth_states WHERE expires_at < ?`)
+      .bind(now - DAY_MS)
+      .run();
+    return json({
+      ok: true,
+      url: buildGoogleCalendarAuthUrl({
+        clientId: googleConfig.clientId,
+        redirectUri,
+        state,
+        codeChallenge: pkce.challenge,
+      }),
+    });
+  }
+
+  if (path === '/api/calendar/google/access-token' && method === 'GET') {
+    const googleConfig = resolveGoogleOAuthConfig(env);
+    if (!googleConfig) {
+      return errorJson(
+        'La configuración de Google Calendar no está disponible en este entorno.',
+        503
+      );
+    }
+    const row = await env.DB
+      .prepare(
+        `SELECT id, refresh_token_cipher, google_email FROM google_calendar_connections
+         WHERE workspace_id = ? AND user_id = ? LIMIT 1`
+      )
+      .bind(wsId, auth.userId)
+      .first<{ id: string; refresh_token_cipher: string; google_email: string | null }>();
+    if (!row) {
+      return errorJson('No hay una cuenta de Google Calendar conectada.', 404);
+    }
+    const refreshToken = await decryptGoogleRefreshToken(
+      row.refresh_token_cipher,
+      googleConfig.tokenKey
+    );
+    if (!refreshToken) {
+      await env.DB
+        .prepare(`DELETE FROM google_calendar_connections WHERE id = ? AND workspace_id = ?`)
+        .bind(row.id, wsId)
+        .run();
+      return json(
+        {
+          ok: false,
+          code: 'GOOGLE_REAUTH_REQUIRED',
+          error: 'La conexión con Google Calendar no es válida. Volvé a conectarte.',
+        },
+        409
+      );
+    }
+    const refreshed = await refreshGoogleAccessToken({
+      clientId: googleConfig.clientId,
+      clientSecret: googleConfig.clientSecret,
+      refreshToken,
+    });
+    if (!refreshed.ok) {
+      if (refreshed.error === 'invalid_grant') {
+        await env.DB
+          .prepare(`DELETE FROM google_calendar_connections WHERE id = ? AND workspace_id = ?`)
+          .bind(row.id, wsId)
+          .run();
+        return json(
+          { ok: false, code: 'GOOGLE_REAUTH_REQUIRED', error: refreshed.message },
+          409
+        );
+      }
+      return errorJson(refreshed.message, 502);
+    }
+    return json({
+      ok: true,
+      accessToken: refreshed.accessToken,
+      expiresAt: Date.now() + refreshed.expiresIn * 1000,
+      email: row.google_email,
+    });
+  }
+
+  if (path === '/api/calendar/google/disconnect' && method === 'POST') {
+    const row = await env.DB
+      .prepare(
+        `SELECT id, refresh_token_cipher FROM google_calendar_connections
+         WHERE workspace_id = ? AND user_id = ? LIMIT 1`
+      )
+      .bind(wsId, auth.userId)
+      .first<{ id: string; refresh_token_cipher: string }>();
+    if (row) {
+      const googleConfig = resolveGoogleOAuthConfig(env);
+      if (googleConfig) {
+        const refreshToken = await decryptGoogleRefreshToken(
+          row.refresh_token_cipher,
+          googleConfig.tokenKey
+        );
+        if (refreshToken) await revokeGoogleToken(refreshToken);
+      }
+      await env.DB
+        .prepare(
+          `DELETE FROM google_calendar_connections WHERE id = ? AND workspace_id = ? AND user_id = ?`
+        )
+        .bind(row.id, wsId, auth.userId)
+        .run();
+    }
+    return json({ ok: true });
   }
 
   // Glossary

@@ -83,6 +83,11 @@ export interface WorkerEnv {
   EMAIL_FROM?: string;
   AUTH_SECRET?: string;
   SITE_URL?: string;
+  /** OAuth de Google Calendar (sincronización directa opcional). */
+  GOOGLE_OAUTH_CLIENT_ID?: string;
+  GOOGLE_OAUTH_CLIENT_SECRET?: string;
+  /** Clave para cifrar los refresh tokens de Google guardados en D1. */
+  GOOGLE_TOKEN_KEY?: string;
 }
 
 export interface AuthenticatedContext {

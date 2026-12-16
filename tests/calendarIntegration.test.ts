@@ -9,8 +9,8 @@ import {
   GOOGLE_CALENDAR_SCOPES,
   buildGoogleCalendarEventBody,
   mapGoogleApiEvent,
-  resolveFirebaseWebConfig,
 } from '../src/core/calendar/googleCalendarClient';
+import { GOOGLE_CALENDAR_ALL_SCOPES } from '../src/core/calendar/googleCalendarScopes';
 import { Appointment } from '../src/core/types';
 
 describe('Apple Calendar webcal:// Feed & iCal Generator', () => {
@@ -124,33 +124,13 @@ describe('Google Calendar API Adapter & Least-Privilege Scope', () => {
     expect(cancelled).toBeNull();
   });
 
-  it('prefers VITE_FIREBASE_* environment variables over file fallback for zero-secret builds', () => {
-    const fromEnv = resolveFirebaseWebConfig(
-      {
-        VITE_FIREBASE_API_KEY: 'test-browser-key-placeholder',
-        VITE_FIREBASE_PROJECT_ID: 'demo-proj',
-        VITE_FIREBASE_AUTH_DOMAIN: 'demo-proj.firebaseapp.com',
-        VITE_FIREBASE_APP_ID: '1:123:web:abc',
-      },
-      null
+  it('requests identity scopes plus calendar.events and no restricted scopes', () => {
+    expect(GOOGLE_CALENDAR_ALL_SCOPES).toContain('openid');
+    expect(GOOGLE_CALENDAR_ALL_SCOPES).toContain('email');
+    expect(GOOGLE_CALENDAR_ALL_SCOPES).toContain(
+      'https://www.googleapis.com/auth/calendar.events'
     );
-    expect(fromEnv).toEqual({
-      apiKey: 'test-browser-key-placeholder',
-      projectId: 'demo-proj',
-      authDomain: 'demo-proj.firebaseapp.com',
-      appId: '1:123:web:abc',
-      storageBucket: undefined,
-      messagingSenderId: undefined,
-    });
-
-    const fromFallback = resolveFirebaseWebConfig(
-      {},
-      {
-        apiKey: 'fallback-placeholder',
-        projectId: 'fallback-proj',
-        authDomain: 'fallback-proj.firebaseapp.com',
-      }
-    );
-    expect(fromFallback?.projectId).toBe('fallback-proj');
+    expect(GOOGLE_CALENDAR_ALL_SCOPES.join(' ')).not.toContain('auth/gmail');
+    expect(GOOGLE_CALENDAR_ALL_SCOPES.join(' ')).not.toContain('auth/drive');
   });
 });

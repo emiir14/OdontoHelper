@@ -129,6 +129,27 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 )`,
+  `CREATE TABLE IF NOT EXISTS google_calendar_connections (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  google_email TEXT,
+  refresh_token_cipher TEXT NOT NULL,
+  scopes TEXT NOT NULL,
+  connected_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(workspace_id, user_id)
+)`,
+  `CREATE TABLE IF NOT EXISTS google_oauth_states (
+  state_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  workspace_id TEXT NOT NULL,
+  code_verifier TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+)`,
   `CREATE TABLE IF NOT EXISTS lab_orders (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -463,6 +484,8 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_files_ws_pat ON patient_files(workspace_id, patient_id)`,
   `CREATE INDEX IF NOT EXISTS idx_glossary_ws
   ON glossary_entries(workspace_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_google_oauth_states_expires
+  ON google_oauth_states(expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_lab_ws ON lab_orders(workspace_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_odontograms_pat ON odontograms(patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_odontograms_ws_pat ON odontograms(workspace_id, patient_id, deleted_at)`,

@@ -68,8 +68,6 @@ de planes. No es obligatorio que todo sea free tier.
 npm install
 ```
 
-> Los warnings `EBADENGINE` de `@firebase/storage-compat` piden Node ≥ 24.12.
-> Son solo warnings: el build funciona en Node 22. Se eliminan actualizando a Node 24 LTS.
 > El warning de `glob` viene de `workbox-build` y no se puede resolver sin actualización upstream.
 
 ## 3. Iniciar sesión en Cloudflare
@@ -276,24 +274,44 @@ La agenda siempre permite **suscribir un calendario ICS** (Apple Calendar, Googl
 u otro cliente) mediante un enlace privado; eso no requiere configuración extra.
 
 La **sincronización directa** (crear/actualizar/borrar eventos en Google Calendar con
-OAuth) usa Firebase Auth con popup y el scope `calendar.events`. Sin configuración, la app
-muestra “La configuración de Google Calendar no está disponible en este entorno” y el
-resto de la agenda sigue funcionando. Para habilitarla:
+OAuth) usa el flujo `authorization code + PKCE` del lado del servidor: el Worker hace el
+intercambio, guarda el **refresh token cifrado con AES-GCM** en D1 y renueva los access
+tokens solo. El profesional conecta una vez y el navegador nunca ve el refresh token.
+Sin configuración, la app muestra “La configuración de Google Calendar no está disponible
+en este entorno” y el resto de la agenda sigue funcionando.
 
-1. Creá un proyecto en <https://console.firebase.google.com> y agregá una app web.
-2. En *Authentication* → *Sign-in method*, habilitá **Google**.
-3. En *Authentication* → *Settings* → *Authorized domains*, agregá el dominio de la app
-   (`odontohelper.dashboardsis.workers.dev` y tu dominio propio, si lo usás).
-4. En Google Cloud Console, habilitá **Google Calendar API** y configurá la pantalla de
-   consentimiento OAuth con el scope `.../auth/calendar.events`.
-5. Copiá las claves web del proyecto (`apiKey`, `authDomain`, `projectId`, etc.) y
-   cargalas en GitHub → *Settings* → *Secrets and variables* → *Actions*:
-   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
-   `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_STORAGE_BUCKET`,
-   `VITE_FIREBASE_MESSAGING_SENDER_ID`. El workflow las pasa al paso `npm run build`.
-   En local podés ponerlas en `.env` o crear `firebase-applet-config.json` en la raíz.
-6. Volvé a desplegar. El token de acceso queda solo en memoria del navegador (nunca en
-   localStorage/sessionStorage).
+Todo es gratuito y no requiere tarjeta (Calendar API Standard Tier + OAuth sin
+verificación para hasta 100 usuarios). Para habilitarla:
+
+1. En <https://console.cloud.google.com> creá un proyecto (o usá uno existente) y en
+   *APIs y servicios* habilitá **Google Calendar API**.
+2. En *Google Auth Platform* → *Audiencia* (pantalla de consentimiento OAuth), elegí
+   tipo **External** y agregá los scopes `openid`, `email` y
+   `https://www.googleapis.com/auth/calendar.events`. Después tocá **Publicar app**
+   (*In production*): sin verificación permite hasta 100 usuarios, que ven una vez el
+   aviso “Google no verificó esta app” y continúan. No la dejes en *Testing*: ahí los
+   refresh tokens expiran a los 7 días y hay que cargar cada usuario a mano.
+3. En *Clientes* → **Crear cliente de OAuth** → tipo **Aplicación web**, agregá en
+   *URIs de redireccionamiento autorizados*:
+   `https://odontohelper.dashboardsis.workers.dev/api/calendar/google/callback`
+   (y el equivalente de tu dominio propio o `http://localhost:3000/...` si los usás).
+   No se necesitan orígenes JavaScript autorizados.
+4. Cargá los 3 secretos del Worker:
+   ```bash
+   npx wrangler secret put GOOGLE_OAUTH_CLIENT_ID
+   npx wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
+   npx wrangler secret put GOOGLE_TOKEN_KEY   # p. ej. `openssl rand -hex 32`
+   ```
+   `GOOGLE_TOKEN_KEY` cifra los refresh tokens en D1: no la cambies sin avisar (si
+   cambia, las conexiones existentes se invalidan y hay que reconectar). En local, los
+   mismos nombres van en `.dev.vars`.
+5. Redesplegá. No hace falta ningún `VITE_*`: el build ya no incluye Firebase. La app
+   consulta `/api/calendar/google/status` y, si los secretos faltan, oculta la conexión
+   directa y deja disponible el enlace ICS.
+
+Notas: cada profesional conecta su propia cuenta (la conexión es por usuario +
+consultorio); “Desconectar” revoca el token en Google y borra la conexión local. El feed
+ICS sigue disponible como alternativa sin configuración.
 
 ## 9. Dominio personalizado
 
@@ -430,7 +448,7 @@ Descomentá el bloque `r2_buckets` en `wrangler.jsonc` y volvé a desplegar con
 - [ ] Binding `send_email` + `EMAIL_FROM` configurados (o decidido compartir links a mano).
 - [ ] `/api/health` devuelve `ok: true`, `databaseReady: true` y `groqProxyConfigured: true`.
 - [ ] Demo agendada + cuenta creada por invitación + dictado de prueba funcionando.
-- [ ] Secretos `VITE_FIREBASE_*` cargados si se quiere habilitar la sincronización directa con Google Calendar (opcional; el enlace ICS funciona sin ellos).
+- [ ] Secretos `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` y `GOOGLE_TOKEN_KEY` cargados si se quiere habilitar la sincronización directa con Google Calendar (opcional; el enlace ICS funciona sin ellos).
 - [ ] `npm run usage:report` muestra el consumo del dictado de prueba.
 - [ ] Dominio personalizado y certificado activos (si corresponde).
 - [ ] Decidido free tier vs. Workers Paid y Groq free vs. pago antes de vender planes.

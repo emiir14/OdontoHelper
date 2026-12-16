@@ -119,8 +119,6 @@ export default defineConfig(({ mode }) => {
         'react/jsx-dev-runtime',
         'lucide-react',
         'zustand',
-        'firebase/app',
-        'firebase/auth',
       ],
     },
     server: {

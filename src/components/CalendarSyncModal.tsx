@@ -17,7 +17,6 @@ import {
   downloadWorkspaceCalendarIcs,
   isValidCalendarFeedToken,
 } from '../core/clinic/calendarFeed';
-import { isGoogleCalendarIntegrationAvailable } from '../core/calendar/googleCalendarClient';
 import { toLocalIsoDate } from '../core/clinic/clinicHelpers';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
@@ -33,6 +32,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
     workspace,
     settings,
     appointments,
+    googleCalendarAvailable,
     googleCalendarConnected,
     googleCalendarUserEmail,
     googleCalendarLoading,
@@ -49,7 +49,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
   const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'webcal' | 'https' | null>(null);
 
-  const googleAvailable = isGoogleCalendarIntegrationAvailable();
+  const googleAvailable = googleCalendarAvailable || googleCalendarConnected;
   const feedToken = settings?.calendarFeedToken;
   const origin =
     typeof window !== 'undefined' && window.location.origin.startsWith('http')
@@ -165,7 +165,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-xs">
                 <div>
-                  <div className="text-slate-400 text-[11px]">Cuenta conectada en esta sesión</div>
+                  <div className="text-slate-400 text-[11px]">Cuenta conectada</div>
                   <div className="font-semibold text-slate-900 dark:text-slate-100">
                     {googleCalendarUserEmail}
                   </div>
@@ -186,7 +186,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                     size="xs"
                     icon={<Unlink className="w-3.5 h-3.5" />}
                     onClick={() => void disconnectGoogleCalendar()}
-                    title="Desconectar tu cuenta de Google Calendar en esta sesión"
+                    title="Desconectar tu cuenta de Google Calendar"
                   >
                     Desconectar
                   </Button>
