@@ -38,15 +38,39 @@ function toUtcIcsTimestamp(ms: number): string {
   )}${pad(dt.getUTCMinutes())}${pad(dt.getUTCSeconds())}Z`;
 }
 
+/**
+ * La agenda guarda fecha y hora locales de Uruguay (UTC-3 todo el año).
+ * El feed se arma en el Worker, que corre en UTC: interpretar "15:30" con
+ * `new Date(...)` produciría 15:30Z (12:30 en Montevideo). Convertimos la
+ * hora local a UTC de forma explícita.
+ */
+const CALENDAR_FEED_UTC_OFFSET_MINUTES = -180;
+
 function appointmentToUtcRange(dateStr: string, timeStr: string, durationMin: number): {
   dtStart: string;
   dtEnd: string;
 } {
-  const dt = new Date(`${dateStr}T${timeStr || '09:00'}:00`);
-  if (Number.isNaN(dt.getTime())) {
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateStr || '').trim());
+  const timeMatch = /^(\d{1,2}):(\d{2})/.exec((timeStr || '09:00').trim());
+  const year = dateMatch ? Number(dateMatch[1]) : NaN;
+  const month = dateMatch ? Number(dateMatch[2]) : NaN;
+  const day = dateMatch ? Number(dateMatch[3]) : NaN;
+  const hours = timeMatch ? Number(timeMatch[1]) : NaN;
+  const minutes = timeMatch ? Number(timeMatch[2]) : NaN;
+  const validDate =
+    Number.isInteger(year) &&
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= 31;
+  const validTime =
+    Number.isInteger(hours) && hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
+  if (!validDate || !validTime) {
     return { dtStart: '20260101T090000Z', dtEnd: '20260101T093000Z' };
   }
-  const startMs = dt.getTime();
+  const startMs =
+    Date.UTC(year, month - 1, day, hours, minutes) -
+    CALENDAR_FEED_UTC_OFFSET_MINUTES * 60 * 1000;
   const endMs = startMs + Math.max(5, durationMin || 30) * 60 * 1000;
   return {
     dtStart: toUtcIcsTimestamp(startMs),

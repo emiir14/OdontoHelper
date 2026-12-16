@@ -72,6 +72,10 @@ describe('Apple Calendar webcal:// Feed & iCal Generator', () => {
     expect(ics).toContain('UID:appt_2@odontohelper.local');
     expect(ics).toContain('SUMMARY:Pérez\\, Juan — Endodoncia\\; pieza 36');
     expect(ics).toContain('Traer radiografía\\nConfirmado');
+    // 15:30 en Uruguay (UTC-3) = 18:30Z, y 09:00 = 12:00Z.
+    expect(ics).toContain('DTSTART:20261201T183000Z');
+    expect(ics).toContain('DTEND:20261201T191500Z');
+    expect(ics).toContain('DTSTART:20261130T120000Z');
     expect(ics).not.toContain('appt_deleted');
     // Chronological order: appt_1 before appt_2
     expect(ics.indexOf('appt_1')).toBeLessThan(ics.indexOf('appt_2'));
