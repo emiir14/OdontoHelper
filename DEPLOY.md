@@ -270,6 +270,31 @@ falla, devuelve `emailStatus: "failed"` y el link sigue disponible.
   falta un reset administrativo manual sobre D1. Si vas a operar con muchos consultorios,
   conviene agregar un flujo de recuperación por email usando el mismo binding `EMAIL`.
 
+### 8.4 Google Calendar (sincronización directa opcional)
+
+La agenda siempre permite **suscribir un calendario ICS** (Apple Calendar, Google Calendar
+u otro cliente) mediante un enlace privado; eso no requiere configuración extra.
+
+La **sincronización directa** (crear/actualizar/borrar eventos en Google Calendar con
+OAuth) usa Firebase Auth con popup y el scope `calendar.events`. Sin configuración, la app
+muestra “La configuración de Google Calendar no está disponible en este entorno” y el
+resto de la agenda sigue funcionando. Para habilitarla:
+
+1. Creá un proyecto en <https://console.firebase.google.com> y agregá una app web.
+2. En *Authentication* → *Sign-in method*, habilitá **Google**.
+3. En *Authentication* → *Settings* → *Authorized domains*, agregá el dominio de la app
+   (`odontohelper.dashboardsis.workers.dev` y tu dominio propio, si lo usás).
+4. En Google Cloud Console, habilitá **Google Calendar API** y configurá la pantalla de
+   consentimiento OAuth con el scope `.../auth/calendar.events`.
+5. Copiá las claves web del proyecto (`apiKey`, `authDomain`, `projectId`, etc.) y
+   cargalas en GitHub → *Settings* → *Secrets and variables* → *Actions*:
+   `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`,
+   `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_STORAGE_BUCKET`,
+   `VITE_FIREBASE_MESSAGING_SENDER_ID`. El workflow las pasa al paso `npm run build`.
+   En local podés ponerlas en `.env` o crear `firebase-applet-config.json` en la raíz.
+6. Volvé a desplegar. El token de acceso queda solo en memoria del navegador (nunca en
+   localStorage/sessionStorage).
+
 ## 9. Dominio personalizado
 
 1. Cloudflare Dashboard → **Workers & Pages** → `odontohelper`.
@@ -405,6 +430,7 @@ Descomentá el bloque `r2_buckets` en `wrangler.jsonc` y volvé a desplegar con
 - [ ] Binding `send_email` + `EMAIL_FROM` configurados (o decidido compartir links a mano).
 - [ ] `/api/health` devuelve `ok: true`, `databaseReady: true` y `groqProxyConfigured: true`.
 - [ ] Demo agendada + cuenta creada por invitación + dictado de prueba funcionando.
+- [ ] Secretos `VITE_FIREBASE_*` cargados si se quiere habilitar la sincronización directa con Google Calendar (opcional; el enlace ICS funciona sin ellos).
 - [ ] `npm run usage:report` muestra el consumo del dictado de prueba.
 - [ ] Dominio personalizado y certificado activos (si corresponde).
 - [ ] Decidido free tier vs. Workers Paid y Groq free vs. pago antes de vender planes.

@@ -25,18 +25,49 @@ function normalizeSpokenEmail(text: string): string {
   );
   if (emailMatch) return emailMatch[0].toLowerCase();
 
-  // Dictado sin "arroba": "correo lucia.fernandez.gmail.com" → lucia.fernandez@gmail.com
-  const dottedDomain = spokenNormalized.match(
-    /(?:correo(?:\s+electr[oó]nico)?|mail|e-?mail)\s*(?:es|:)?\s*([\p{L}0-9._%+-]+?)\.(gmail|hotmail|outlook|yahoo|icloud|live)\.(com|es|uy|ar|net|org)\b/iu
+  // Dictado sin "arroba": Whisper suele convertir "arroba" en un punto, p. ej.
+  // "correo lucia.fernandez.gmail.com" o "correo lucia.fernandez.ejemplo.com".
+  // Reconstruimos la dirección insertando "@" antes del dominio (última etiqueta
+  // previa al TLD), tolerando TLD de dos etiquetas como "com.uy".
+  const emailClause = spokenNormalized.match(
+    /(?:correo(?:\s+electr[oó]nico)?|mail|e-?mail)\s*(?:es|:)?\s*([^\s,;]+)/i
   );
-  if (dottedDomain) {
-    const local = dottedDomain[1]
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .toLowerCase();
-    return `${local}@${dottedDomain[2].toLowerCase()}.${dottedDomain[3].toLowerCase()}`;
+  const candidate = emailClause?.[1]?.replace(/^[.,;]+|[.,;]+$/g, '') || '';
+  if (!candidate || candidate.includes('@')) return '';
+  const labels = candidate
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split('.')
+    .filter(Boolean);
+  if (labels.length < 3) return '';
+  const TWO_LABEL_TLDS = new Set([
+    'com.uy',
+    'net.uy',
+    'org.uy',
+    'com.ar',
+    'com.br',
+    'com.mx',
+    'com.py',
+    'com.bo',
+    'com.pe',
+    'com.co',
+    'co.uk',
+  ]);
+  const lastTwo = labels.slice(-2).join('.');
+  let tldLabels = 1;
+  if (TWO_LABEL_TLDS.has(lastTwo)) {
+    tldLabels = 2;
+  } else if (!/^[a-z]{2,6}$/.test(labels[labels.length - 1])) {
+    return '';
   }
-  return '';
+  const domainIndex = labels.length - tldLabels - 1;
+  if (domainIndex < 1) return '';
+  const local = labels.slice(0, domainIndex).join('.');
+  const domain = labels.slice(domainIndex).join('.');
+  if (!/^[a-z0-9._%+-]{2,}$/.test(local)) return '';
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) return '';
+  return `${local}@${domain}`;
 }
 
 function extractPhone(text: string): string {
@@ -439,13 +470,18 @@ export function extractPatientFromTranscript(transcriptText: string): Partial<Pa
 
   const address = extractAddress(text);
 
-  const insuranceProvider = extractClause(
-    text,
-    new RegExp(
-      `(?:obra\\s+social|prepaga|mutual|cobertura|seguro\\s+m[eé]dico)\\s*(?:es|:)?\\s+([^.,;\\n]{2,50}?)${STOP_BOUNDARY}`,
-      'i'
-    )
-  );
+  const insuranceProvider =
+    extractClause(
+      text,
+      new RegExp(
+        `(?:obra\\s+social|prepaga|mutual|cobertura|seguro\\s+m[eé]dico)\\s*(?:es|:)?\\s+([^.,;\\n]{2,50}?)${STOP_BOUNDARY}`,
+        'i'
+      )
+    ) ||
+    extractClause(
+      text,
+      new RegExp(`(mutualista\\s+[^.,;\\n]{1,50}?)${STOP_BOUNDARY}`, 'i')
+    );
 
   const insuranceNumber = extractClause(
     text,
@@ -590,7 +626,7 @@ export function extractProviderFromTranscript(
   const contactName = extractClause(
     text,
     new RegExp(
-      `(?:contacto|persona\\s+de\\s+contacto|representante|vendedor|hablar\\s+con|atiende)\\s*(?:es|:)?\\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){0,3})${STOP_BOUNDARY}`,
+      `(?:contacto|persona\\s+de\\s+contacto|representante|vendedor|hablar\\s+con|atiende)\\s*(?:es|:)?\\s*[,\\-–—]?\\s*([A-ZÁÉÍÓÚÑa-záéíóúñ]+(?:\\s+[A-ZÁÉÍÓÚÑa-záéíóúñ]+){0,3})${STOP_BOUNDARY}`,
       'i'
     )
   );
@@ -602,7 +638,7 @@ export function extractProviderFromTranscript(
   const address = extractClause(
     text,
     new RegExp(
-      `(?:direcci[oó]n|domicilio|ubicado\\s+en|zona|sucursal)\\s*(?:es|:)?\\s+([^,;\\n]{3,90}?)${ADDRESS_STOP_BOUNDARY}`,
+      `(?:direcci[oó]n|domicilio|ubicado\\s+en|zona|sucursal)\\s*(?:es|:)?\\s*[,\\-–—]?\\s*([^,;\\n]{3,90}?)${ADDRESS_STOP_BOUNDARY}`,
       'i'
     )
   );
@@ -617,7 +653,7 @@ export function extractProviderFromTranscript(
 
   const paymentTerms = extractClause(
     text,
-    /(?:condiciones?\s+de\s+pago|forma\s+de\s+pago|pago|alias|cbu|facturaci[oó]n)\s*(?:es|por|:)?\s+([^.;\n]{3,80})/i
+    /(?:condiciones?\s+de\s+pago|forma\s+de\s+pago|pago|alias|cbu|facturaci[oó]n)\s*(?:es|por|:)?\s*[,\-–—]?\s*([^.;\n]{3,80})/i
   );
 
   return {
@@ -680,7 +716,27 @@ const SPANISH_NUMBERS: Record<string, number> = {
   diecinueve: 19,
   veinte: 20,
   veintiuno: 21,
+  veintiun: 21,
+  veintiuna: 21,
+  veintidós: 22,
+  veintidos: 22,
+  veintitrés: 23,
+  veintitres: 23,
+  veinticuatro: 24,
+  veinticinco: 25,
+  veintiséis: 26,
+  veintiseis: 26,
+  veintisiete: 27,
+  veintiocho: 28,
+  veintinueve: 29,
   treinta: 30,
+  cuarenta: 40,
+  cincuenta: 50,
+  sesenta: 60,
+  setenta: 70,
+  ochenta: 80,
+  noventa: 90,
+  cien: 100,
 };
 
 const PAST_OR_BIRTH_EXCLUSION_REGEX =
@@ -713,6 +769,47 @@ function parseSpanishCount(raw: string): number {
   const asInt = Number.parseInt(trimmed, 10);
   if (!Number.isNaN(asInt)) return asInt;
   return SPANISH_NUMBERS[trimmed] || 0;
+}
+
+/** Suma frases numéricas compuestas: "cuarenta y cinco" → 45, "treinta y seis" → 36. */
+function parseSpanishNumberPhrase(raw: string): number {
+  const tokens = raw
+    .trim()
+    .toLowerCase()
+    .split(/[\s-]+/)
+    .filter((t) => t && t !== 'y');
+  if (tokens.length === 0) return 0;
+  let total = 0;
+  for (const token of tokens) {
+    const value = parseSpanishCount(token);
+    if (!value) return 0;
+    total += value;
+  }
+  return total;
+}
+
+/** Extrae la duración indicada en el dictado ("45 minutos", "una hora", "hora y media"). */
+function extractDurationMin(clause: string): number {
+  if (/\b(?:una\s+)?hora\s+y\s+media\b/i.test(clause)) return 90;
+  if (/\bmedia\s+hora\b/i.test(clause)) return 30;
+
+  const cue = clause.match(
+    /(?:duraci[oó]n(?:\s+(?:de|aproximada(?:\s+de)?))?|durante|dura)\s+([^,.;\n]{2,50})/i
+  );
+  const candidates = cue?.[1] ? [cue[1], clause] : [clause];
+  for (const candidate of candidates) {
+    const unitMatch = candidate.match(
+      /([\p{L}\d\s]+?)\s*(minutos?|mins?|horas?)\b/iu
+    );
+    if (!unitMatch) continue;
+    const before = unitMatch[1].trim().split(/\s+/).slice(-4).join(' ');
+    const isHours = /^h/i.test(unitMatch[2]);
+    const amount = parseSpanishNumberPhrase(before);
+    if (amount <= 0) continue;
+    const minutes = isHours ? amount * 60 : amount;
+    if (minutes >= 5 && minutes <= 480) return minutes;
+  }
+  return 30;
 }
 
 function extractSpokenTime(clause: string): { startTime: string; explicit: boolean } {
@@ -786,8 +883,20 @@ function extractAppointmentProcedure(clause: string, fullText: string): string {
     .replace(/^(?:un|una|el|la|los|las)\s+/i, '')
     .trim();
 
+  const matchPrefix =
+    purposeMatch?.index !== undefined ? clause.slice(0, purposeMatch.index) : '';
+  const isPatientSlot =
+    /\b(?:turno|cita|agendar(?:le|la|lo)?|reservar|dar(?:le)?|asignar)\s+$|\bpara\s+(?:el|la)\s+(?:paciente|sra?\.?|sr\.?)\s+$/i.test(
+      matchPrefix
+    );
+  // Un nombre de persona ("turno para Lucía Fernández") no es el motivo del turno.
+  const looksLikePersonName =
+    /^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+){1,3}$/u.test(cleanedCandidate);
+
   if (
     cleanedCandidate.length >= 4 &&
+    !isPatientSlot &&
+    !looksLikePersonName &&
     !/^(?:ese\s+d[ií]a|vernos|entonces|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)$/i.test(
       cleanedCandidate
     )
@@ -1037,11 +1146,12 @@ export function extractAppointmentFromTranscript(
 
     const { startTime, explicit } = extractSpokenTime(clause);
     const procedure = extractAppointmentProcedure(clause, clean);
+    const durationMin = extractDurationMin(clause);
 
     return {
       date: resolvedDate.date,
       startTime,
-      durationMin: 30,
+      durationMin,
       procedure,
       matchedText: resolvedDate.matchedText,
       timeExplicit: explicit,

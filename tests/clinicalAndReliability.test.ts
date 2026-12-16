@@ -117,6 +117,30 @@ describe('Clinical FDI Parser & Structured Note Builder', () => {
     expect(md).toContain('4.6');
   });
 
+  it('clasifica "se indica/solicita" como indicación y no como hallazgo', () => {
+    const segments: TranscriptSegment[] = [
+      {
+        id: 's_ind',
+        sessionId: 'sess_ind',
+        start: 0,
+        end: 15,
+        text: 'Paciente Lucía Fernández. Alergia a la penicilina. Refiere dolor en la pieza 3.6 desde hace 3 días. Movilidad grado 1. Se indica radiografía periapical.',
+        originalText:
+          'Paciente Lucía Fernández. Alergia a la penicilina. Refiere dolor en la pieza 3.6 desde hace 3 días. Movilidad grado 1. Se indica radiografía periapical.',
+        speaker: 'Odontólogo',
+        edited: false,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+
+    const note = buildDraftClinicalNote(segments, 'general');
+    expect(note.allergies).toContain('penicilina');
+    expect(note.findings).toContain('Movilidad grado 1');
+    expect(note.findings).not.toContain('radiografía');
+    expect(note.indications).toContain('Se indica radiografía periapical');
+  });
+
   it('serializes dental glossary export payload cleanly', () => {
     const entries: GlossaryEntry[] = [
       {

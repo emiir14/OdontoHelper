@@ -148,6 +148,20 @@ describe('extractPatientFromTranscript', () => {
     expect(res.notes).toContain('Procedimiento realizado: Apertura cameral');
     expect(res.notes).toContain('Próximo control: En 7 días');
   });
+
+  it('reconstruye el correo dictado sin "arroba" y detecta mutualista', () => {
+    const res = extractPatientFromTranscript(
+      'Nuevo paciente Lucía Fernández. Documento 3.542.118. Teléfono 099-123-456. Correo electrónico lucía.fernandez.ejemplo.com. Mutualista médica uruguaya. Alergia a la penicilina. Motivo de consulta, dolor en la pieza 3.6.'
+    );
+
+    expect(res.fullName).toBe('Lucía Fernández');
+    expect(res.dni).toBe('3.542.118');
+    expect(res.phone).toBe('099-123-456');
+    expect(res.email).toBe('lucia.fernandez@ejemplo.com');
+    expect(res.insuranceProvider).toBe('Mutualista médica uruguaya');
+    expect(res.allergies).toBe('penicilina');
+    expect(res.chiefComplaint).toBe('Dolor en la pieza 3.6');
+  });
 });
 
 describe('extractProviderFromTranscript', () => {
@@ -166,6 +180,22 @@ describe('extractProviderFromTranscript', () => {
     expect(res.address).toBe('Av. Rivadavia 4200');
     expect(res.specialtyOrProducts).toContain('coronas de zirconio');
     expect(res.paymentTerms).toContain('cuenta corriente 30 días');
+  });
+
+  it('tolera comas luego de las etiquetas dictadas y correos con TLD de dos etiquetas', () => {
+    const transcript =
+      'Proveedor Distribuidora Dental Sur. Categoría, Insumos Odontológicos. Persona de contacto, Martín Rodríguez. RUC 214567890012. Teléfono 24001234. Correo electrónico ventas.dentalsur.com.uy. Dirección, Avenida Italia 2345. Condiciones de pago, 30 días.';
+
+    const res = extractProviderFromTranscript(transcript);
+
+    expect(res.name).toBe('Distribuidora Dental Sur');
+    expect(res.category).toBe('insumos');
+    expect(res.contactName).toBe('Martín Rodríguez');
+    expect(res.taxId).toBe('214567890012');
+    expect(res.phone).toBe('24001234');
+    expect(res.email).toBe('ventas@dentalsur.com.uy');
+    expect(res.address).toBe('Avenida Italia 2345');
+    expect(res.paymentTerms).toBe('30 días');
   });
 });
 
@@ -218,5 +248,25 @@ describe('extractAppointmentFromTranscript', () => {
       refMonday
     );
     expect(pastAndMeds).toBeNull();
+  });
+
+  it('no confunde el nombre del paciente con el motivo y entiende duraciones habladas', () => {
+    const tuesday = new Date(2026, 11, 15, 12, 0, 0);
+    const res = extractAppointmentFromTranscript(
+      'Agendar turno para Lucía Fernández el viernes a las tres y media de la tarde, tratamiento endodoncia pieza 3.6, duración cuarenta y cinco minutos.',
+      tuesday
+    );
+    expect(res?.date).toBe('2026-12-18');
+    expect(res?.startTime).toBe('15:30');
+    expect(res?.durationMin).toBe(45);
+    expect(res?.procedure.toLowerCase()).toContain('endodoncia');
+    expect(res?.procedure).toContain('3.6');
+    expect(res?.procedure).not.toContain('Lucía');
+
+    const oneHour = extractAppointmentFromTranscript(
+      'Te espero el próximo jueves a las 4 de la tarde para retiro de puntos, duración una hora.',
+      refMonday
+    );
+    expect(oneHour?.durationMin).toBe(60);
   });
 });

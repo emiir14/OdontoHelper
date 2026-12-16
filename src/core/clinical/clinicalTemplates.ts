@@ -204,6 +204,8 @@ export function buildDraftClinicalNote(
   const currentIllnessCueRegex =
     /\b(enfermedad\s+actual|comenz[oó]\s+hace|desde\s+hace\s+\d+|cuadro\s+de\s+\d+|evoluci[oó]n\s+de\s+\d+)\b/i;
   const observationsCueRegex = /\b(observaciones?|se\s+adjunta|se\s+toma\s+radiograf[ií]a\s+de\s+control)\b/i;
+  const indicationCueRegex =
+    /\b(?:se\s+(?:indica|solicita|recomienda|prescribe|deriva)|indicaci[oó]n(?:\s+de)?)\b/i;
   const positiveConsentRegex =
     /(?:otorg[oó]|otorga|brind[oó]|brinda|acept[oó]|acepta|firm[oó]|firma|con|dio|prest[oó])\s+(?:su\s+)?consentimiento(?:\s+informado)?|consentimiento\s+informado\s*(?::|es)?\s*(?:s[ií]|otorgado|aceptado|firmado)/i;
   const negativeConsentRegex =
@@ -297,6 +299,8 @@ export function buildDraftClinicalNote(
         pushUnique(extraoralLines, txt);
       } else if (observationsCueRegex.test(txt)) {
         pushUnique(observationsLines, txt);
+      } else if (indicationCueRegex.test(txt)) {
+        pushUnique(indicationsLines, txt);
       } else if (medicationOrCareRegex.test(txt)) {
         pushUnique(indicationsLines, txt);
       } else if (nextVisitRegex.test(txt)) {
