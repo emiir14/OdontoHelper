@@ -146,7 +146,7 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
                 <span>Google Calendar (Sincronización directa)</span>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Cada profesional conecta su propia cuenta de Google para ver sus eventos personales en la agenda y enviar o actualizar turnos con confirmación.
+                Cada profesional conecta su propia cuenta de Google para ver sus eventos personales en la agenda. Los turnos nuevos se envían automáticamente y se actualizan al editarlos o cambiar su estado.
               </p>
             </div>
             {googleCalendarConnected ? (

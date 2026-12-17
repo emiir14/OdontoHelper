@@ -492,6 +492,7 @@ interface AppState {
 
   // External Calendar Sync (Apple webcal:// feed + Google Calendar OAuth)
   googleCalendarAvailable: boolean;
+  googleCalendarStatusLoaded: boolean;
   googleCalendarConnected: boolean;
   googleCalendarUserEmail: string | null;
   googleCalendarEvents: GoogleCalendarEventItem[];
@@ -623,9 +624,15 @@ interface AppState {
   connectGoogleCalendar: () => Promise<boolean>;
   disconnectGoogleCalendar: () => Promise<void>;
   refreshGoogleCalendarEvents: (centerDate?: string) => Promise<void>;
-  pushAppointmentToGoogleCalendar: (appointmentId: string) => Promise<boolean>;
+  pushAppointmentToGoogleCalendar: (
+    appointmentId: string,
+    options?: { silent?: boolean }
+  ) => Promise<boolean>;
   syncPendingAppointmentsToGoogleCalendar: (appointmentIds: string[]) => Promise<number>;
-  removeAppointmentFromGoogleCalendar: (appointmentId: string) => Promise<boolean>;
+  removeAppointmentFromGoogleCalendar: (
+    appointmentId: string,
+    options?: { silent?: boolean }
+  ) => Promise<boolean>;
   regenerateCalendarFeedToken: () => Promise<string | null>;
   captureAppointmentFromTranscript: (
     transcriptText: string,
@@ -740,7 +747,35 @@ interface AppState {
   closeConfirm: () => void;
 }
 
-export const useAppStore = create<AppState>((set, get) => ({
+export const useAppStore = create<AppState>((set, get) => {
+  const ensureGoogleCalendarStatus = async (): Promise<boolean> => {
+    if (get().googleCalendarStatusLoaded) return get().googleCalendarConnected;
+    try {
+      const status = await fetchGoogleCalendarStatus();
+      set({
+        googleCalendarAvailable: status.available,
+        googleCalendarConnected: status.connected,
+        googleCalendarUserEmail: status.connected ? status.email : null,
+        googleCalendarStatusLoaded: true,
+        ...(status.connected ? {} : { googleCalendarEvents: [] }),
+      });
+      return status.connected;
+    } catch {
+      set({ googleCalendarStatusLoaded: true });
+      return get().googleCalendarConnected;
+    }
+  };
+
+  const autoSyncAppointmentToGoogle = async (appointmentId: string): Promise<boolean> => {
+    const connected = await ensureGoogleCalendarStatus();
+    if (!connected) return false;
+    const appt = get().appointments.find((a) => a.id === appointmentId && !a.deletedAt);
+    if (!appt) return false;
+    return get().pushAppointmentToGoogleCalendar(appointmentId, { silent: true });
+  };
+
+  return {
+
   currentView: 'patients-search',
   currentSessionId: null,
   workspace: null,
@@ -803,6 +838,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeReportType: 'caja',
 
   googleCalendarAvailable: false,
+  googleCalendarStatusLoaded: false,
   googleCalendarConnected: false,
   googleCalendarUserEmail: null,
   googleCalendarEvents: [],
@@ -2764,7 +2800,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       appointment.procedure
     );
     get().showToast('Turno agendado correctamente', 'success');
-    return appointment;
+    await autoSyncAppointmentToGoogle(appointment.id);
+    return get().appointments.find((a) => a.id === appointment.id) ?? appointment;
   },
 
   updateAppointment: async (id: string, patch: Partial<AppointmentDraftInput>) => {
@@ -2779,6 +2816,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
     await get().logActivity('updated', 'appointment', 'Turno modificado en agenda', id);
     get().showToast('Turno actualizado', 'success');
+    const updated = get().appointments.find((a) => a.id === id);
+    if (updated?.googleEventId) {
+      await autoSyncAppointmentToGoogle(id);
+    }
   },
 
   updateAppointmentStatus: async (id: string, status: AppointmentStatus) => {
@@ -2798,10 +2839,20 @@ export const useAppStore = create<AppState>((set, get) => ({
       `Turno de ${target?.patientName || 'paciente'} marcado como ${status}`,
       id
     );
+    const updated = get().appointments.find((a) => a.id === id);
+    if (updated?.googleEventId) {
+      await autoSyncAppointmentToGoogle(id);
+    }
   },
 
   deleteAppointment: async (id: string) => {
     const target = get().appointments.find((a) => a.id === id);
+    if (target?.googleEventId) {
+      const connected = await ensureGoogleCalendarStatus();
+      if (connected) {
+        await get().removeAppointmentFromGoogleCalendar(id, { silent: true });
+      }
+    }
     await appointmentRepo.delete(id);
     set((s) =>
       withPatientIndexes(s, {
@@ -2819,6 +2870,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   initGoogleCalendarListener: () => {
     let cancelled = false;
+    set({ googleCalendarStatusLoaded: false });
     void (async () => {
       try {
         const status = await fetchGoogleCalendarStatus();
@@ -2827,6 +2879,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           googleCalendarAvailable: status.available,
           googleCalendarConnected: status.connected,
           googleCalendarUserEmail: status.connected ? status.email : null,
+          googleCalendarStatusLoaded: true,
           ...(status.connected ? {} : { googleCalendarEvents: [] }),
         });
         if (status.available && status.connected) {
@@ -2838,6 +2891,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           googleCalendarAvailable: false,
           googleCalendarConnected: false,
           googleCalendarUserEmail: null,
+          googleCalendarStatusLoaded: true,
           googleCalendarEvents: [],
         });
       }
@@ -2862,6 +2916,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         googleCalendarAvailable: true,
         googleCalendarConnected: true,
+        googleCalendarStatusLoaded: true,
         googleCalendarUserEmail: result.email || 'Cuenta Google',
       });
       await get().refreshGoogleCalendarEvents();
@@ -2938,9 +2993,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  pushAppointmentToGoogleCalendar: async (appointmentId: string) => {
+  pushAppointmentToGoogleCalendar: async (
+    appointmentId: string,
+    options?: { silent?: boolean }
+  ) => {
     const appt = get().appointments.find((a) => a.id === appointmentId && !a.deletedAt);
     if (!appt) return false;
+    const silent = Boolean(options?.silent);
     set({ googleCalendarSyncing: true });
     try {
       const token = await getGoogleCalendarAccessToken();
@@ -2963,13 +3022,15 @@ export const useAppStore = create<AppState>((set, get) => ({
             : a
         ),
       }));
-      await get().refreshGoogleCalendarEvents(appt.date);
-      get().showToast(
-        appt.googleEventId
-          ? 'Turno actualizado en Google Calendar'
-          : 'Turno guardado en Google Calendar',
-        'success'
-      );
+      if (!silent) {
+        await get().refreshGoogleCalendarEvents(appt.date);
+        get().showToast(
+          appt.googleEventId
+            ? 'Turno actualizado en Google Calendar'
+            : 'Turno guardado en Google Calendar',
+          'success'
+        );
+      }
       return true;
     } catch (err: unknown) {
       set({ googleCalendarSyncing: false });
@@ -3041,9 +3102,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
 
-  removeAppointmentFromGoogleCalendar: async (appointmentId: string) => {
+  removeAppointmentFromGoogleCalendar: async (
+    appointmentId: string,
+    options?: { silent?: boolean }
+  ) => {
     const appt = get().appointments.find((a) => a.id === appointmentId);
     if (!appt?.googleEventId) return false;
+    const silent = Boolean(options?.silent);
     set({ googleCalendarSyncing: true });
     try {
       const token = await getGoogleCalendarAccessToken();
@@ -3061,8 +3126,10 @@ export const useAppStore = create<AppState>((set, get) => ({
             : a
         ),
       }));
-      await get().refreshGoogleCalendarEvents(appt.date);
-      get().showToast('Evento quitado de Google Calendar', 'info');
+      if (!silent) {
+        await get().refreshGoogleCalendarEvents(appt.date);
+        get().showToast('Evento quitado de Google Calendar', 'info');
+      }
       return true;
     } catch (err: unknown) {
       set({ googleCalendarSyncing: false });
@@ -3183,7 +3250,8 @@ export const useAppStore = create<AppState>((set, get) => ({
         'success'
       );
     }
-    return appointment;
+    await autoSyncAppointmentToGoogle(appointment.id);
+    return get().appointments.find((a) => a.id === appointment.id) ?? appointment;
   },
 
   logActivity: async (
@@ -4324,7 +4392,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   closeConfirm: () => {
     set({ confirmDialog: null });
   },
-}));
+  };
+});
 
 function applyThemeClass(theme: 'light' | 'dark' | 'system') {
   if (typeof document === 'undefined') return;

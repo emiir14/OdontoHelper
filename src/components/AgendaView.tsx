@@ -73,7 +73,6 @@ export const AgendaView: React.FC = () => {
     googleCalendarConnected,
     googleCalendarEvents,
     googleCalendarSyncing,
-    initGoogleCalendarListener,
     pushAppointmentToGoogleCalendar,
     removeAppointmentFromGoogleCalendar,
   } = useAppStore();
@@ -104,11 +103,6 @@ export const AgendaView: React.FC = () => {
     setSelectedDateState(nextDate);
     setModuleQuery({ from: nextDate === todayKey ? undefined : nextDate });
   };
-
-  useEffect(() => {
-    const unsub = initGoogleCalendarListener();
-    return () => unsub();
-  }, [initGoogleCalendarListener]);
 
   useEffect(() => {
     if (!selectedAgendaDate) return;

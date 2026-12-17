@@ -128,6 +128,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
     setPostLoginRedirect,
     setView,
     init,
+    initGoogleCalendarListener,
     authRequired,
     isRecording,
     transcribingSessionId,
@@ -155,6 +156,12 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
       onSignedOut();
     }
   }, [workspace, authRequired, onSignedOut]);
+
+  const workspaceId = workspace?.id ?? null;
+  useEffect(() => {
+    if (authRequired || !workspaceId) return;
+    return initGoogleCalendarListener();
+  }, [authRequired, workspaceId, initGoogleCalendarListener]);
 
   useEffect(() => {
     const initialParsed = parseAppLocation(window.location.pathname, window.location.search);
