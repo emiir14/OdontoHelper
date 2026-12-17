@@ -57,7 +57,9 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        // La actualización se avisa dentro de la app y la aplica el usuario al
+        // recargar, para no interrumpir una grabación o una ficha sin guardar.
+        registerType: 'prompt',
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: '/',
@@ -93,8 +95,11 @@ export default defineConfig(({ mode }) => {
           ],
         },
         workbox: {
-          skipWaiting: true,
-          clientsClaim: true,
+          // En modo 'prompt' el nuevo service worker queda esperando y se activa
+          // cuando el usuario acepta recargar (updateSW). No forzamos skipWaiting
+          // ni clientsClaim automáticos para evitar recargas en medio de una consulta.
+          skipWaiting: false,
+          clientsClaim: false,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
           globPatterns: ['**/*.{js,css,html}'],

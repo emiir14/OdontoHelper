@@ -78,6 +78,24 @@ Seguimiento de consumo de dictado por consultorio:
 npm run usage:report
 ```
 
+### Pruebas y entorno de staging
+
+- Cada PR y rama ejecuta `lint`, `schema:check`, tests y build en GitHub Actions
+  (`.github/workflows/ci.yml`).
+- `main` se valida y despliega a producción con `.github/workflows/deploy.yml`.
+- El entorno de staging es un Worker y una D1 separados (`odontohelper-staging` /
+  `odontohelper-staging-db`, sin datos reales). Se despliega manualmente desde
+  **Actions → Deploy a Staging** o con:
+
+```bash
+npx wrangler d1 migrations apply DB --remote --env staging
+npm run build
+npx wrangler deploy --env staging
+```
+
+- Sin R2 configurado, los archivos de pacientes se guardan como data URL en D1 y
+  se rechazan por encima de ~1,3 MB (límite de 2 MB por fila de D1).
+
 ---
 
 ## Documentación Técnica

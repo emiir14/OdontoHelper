@@ -1,0 +1,43 @@
+name: Calidad
+
+# ValidaciA3n rA�pida en PRs y ramas antes de llegar a main.
+# No toca Cloudflare ni datos: solo instala, valida tipos/esquema, tests y build.
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validar:
+    name: Lint, esquema, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dependencias
+        run: npm ci
+
+      - name: Tipos
+        run: npm run lint
+
+      - name: Esquema sincronizado
+        run: npm run schema:check
+
+      - name: Tests
+        run: npx vitest run
+
+      - name: Build
+        run: npm run build

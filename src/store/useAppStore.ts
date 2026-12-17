@@ -3115,8 +3115,8 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!token) throw new Error('Conectá tu cuenta de Google Calendar primero.');
       await deleteGoogleCalendarEvent(token, appt.googleEventId);
       await appointmentRepo.update(appt.id, {
-        googleEventId: undefined,
-        googleSyncedAt: undefined,
+        googleEventId: null,
+        googleSyncedAt: null,
       });
       set((s) => ({
         googleCalendarSyncing: false,

@@ -3837,6 +3837,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       let r2Key: string | null = null;
       let storedDataUrl: string | null = dataUrl;
 
+      // D1 limita cada fila/string a 2.000.000 bytes. Sin R2 el archivo se guarda
+      // como data URL base64 dentro de la fila: rechazamos con un error claro en
+      // vez de dejar que D1 falle con un 500 genérico.
+      const MAX_D1_FILE_DATA_URL_LENGTH = 1_850_000;
+      if (!env.FILES_BUCKET && dataUrl.length > MAX_D1_FILE_DATA_URL_LENGTH) {
+        return errorJson(
+          'El archivo supera el límite de almacenamiento de la base sin R2 (aproximadamente 1,3 MB). Configurá R2 o subí un archivo más chico.',
+          413
+        );
+      }
+
       if (env.FILES_BUCKET) {
         const decoded = decodeDataUrlToBytes(dataUrl);
         if (decoded) {

@@ -28,8 +28,9 @@
 	// R2 opcional para radiografías, fotos clínicas y PDFs.
 	// 1) npx wrangler r2 bucket create odontohelper-files
 	// 2) descomentar el bloque de abajo y volver a desplegar.
-	// Sin R2, los archivos se guardan como data URL dentro de D1 (máx. 2 MB por fila,
-	// 500 MB por base) — suficiente para probar, no para producción.
+	// Sin R2, los archivos se guardan como data URL dentro de D1. Límites de D1:
+	// 2 MB por fila/string; base de 500 MB (Free) o 10 GB (Workers Paid).
+	// Alcanza para probar, no para producción con estudios e imágenes clínicas.
 	// "r2_buckets": [
 	//   { "binding": "FILES_BUCKET", "bucket_name": "odontohelper-files" }
 	// ],
@@ -43,5 +44,25 @@
 	// ],
 	"vars": {
 		"GROQ_PROXY_REQUIRE_AUTH": "1"
+	},
+	// Entorno de pruebas aislado (Worker y D1 propios, sin datos reales).
+	// Deploy manual: npx wrangler d1 migrations apply DB --remote --env staging && npx wrangler deploy --env staging
+	"env": {
+		"staging": {
+			"name": "odontohelper-staging",
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "odontohelper-staging-db",
+					"database_id": "6e235e83-1908-4c1e-af8a-ed2fe4e728dd",
+					"migrations_dir": "migrations"
+				}
+			],
+			"vars": {
+				"GROQ_PROXY_REQUIRE_AUTH": "1",
+				// Solo en staging: permite probar altas y aislamiento entre consultorios.
+				"ALLOW_PUBLIC_SIGNUP": "1"
+			}
+		}
 	}
 }

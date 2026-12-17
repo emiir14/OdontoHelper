@@ -338,8 +338,8 @@ export interface Appointment {
   notes?: string;
   sourceSessionId?: string;
   autoCaptured?: boolean;
-  googleEventId?: string;
-  googleSyncedAt?: number;
+  googleEventId?: string | null;
+  googleSyncedAt?: number | null;
   createdAt: number;
   updatedAt: number;
   deletedAt?: number | null;

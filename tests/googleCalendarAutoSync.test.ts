@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearGoogleCalendarTokenCache } from '../src/core/calendar/googleCalendarClient';
 import { Appointment } from '../src/core/types';
 import { appointmentRepo, useAppStore } from '../src/store/useAppStore';
 
@@ -22,6 +23,12 @@ function buildAppointment(overrides: Partial<Appointment> = {}): Appointment {
 describe('Google Calendar automatic sync on appointment changes', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    // Algunos tests espiaban una acción del store; al mutar el estado la referencia
+    // espiada puede quedar copiada en el estado actual. Restauramos la acción real.
+    useAppStore.setState({
+      removeAppointmentFromGoogleCalendar:
+        useAppStore.getInitialState().removeAppointmentFromGoogleCalendar,
+    });
     vi.spyOn(appointmentRepo, 'create').mockResolvedValue(undefined);
     vi.spyOn(appointmentRepo, 'update').mockResolvedValue(undefined);
     vi.spyOn(appointmentRepo, 'delete').mockResolvedValue(undefined);
@@ -43,6 +50,8 @@ describe('Google Calendar automatic sync on appointment changes', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    clearGoogleCalendarTokenCache();
   });
 
   it('pushes a newly created appointment to Google Calendar silently', async () => {
@@ -138,5 +147,45 @@ describe('Google Calendar automatic sync on appointment changes', () => {
 
     expect(removeSpy).not.toHaveBeenCalled();
     expect(useAppStore.getState().appointments).toHaveLength(0);
+  });
+
+  it('sends explicit nulls to persistence when removing an appointment from Google', async () => {
+    clearGoogleCalendarTokenCache();
+    const appt = buildAppointment({ googleEventId: 'gevt_unlink', googleSyncedAt: 123 });
+    useAppStore.setState({ appointments: [appt] });
+    const updateSpy = vi
+      .spyOn(appointmentRepo, 'update')
+      .mockResolvedValue(undefined);
+    updateSpy.mockClear();
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/calendar/google/access-token')) {
+          return new Response(
+            JSON.stringify({ accessToken: 'tok-access', expiresAt: Date.now() + 3600_000 }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        if (url.includes('googleapis.com/calendar/v3/') && init?.method === 'DELETE') {
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected fetch in test: ${url}`);
+      })
+    );
+
+    const ok = await useAppStore
+      .getState()
+      .removeAppointmentFromGoogleCalendar(appt.id, { silent: true });
+
+    expect(ok).toBe(true);
+    expect(updateSpy).toHaveBeenCalledWith(appt.id, {
+      googleEventId: null,
+      googleSyncedAt: null,
+    });
+    expect(JSON.stringify(updateSpy.mock.calls[0][1])).toContain('"googleEventId":null');
+    expect(JSON.stringify(updateSpy.mock.calls[0][1])).toContain('"googleSyncedAt":null');
+    expect(useAppStore.getState().appointments[0].googleEventId).toBeUndefined();
   });
 });
