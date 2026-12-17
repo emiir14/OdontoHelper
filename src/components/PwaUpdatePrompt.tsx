@@ -82,6 +82,7 @@ export function PwaUpdatePrompt() {
     <div
       role="status"
       aria-live="polite"
+      data-pwa-update-prompt="true"
       className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-1.5rem)] max-w-xl"
     >
       <div className="flex items-start gap-3 rounded-2xl border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 shadow-xl shadow-slate-900/15 px-4 py-3">
