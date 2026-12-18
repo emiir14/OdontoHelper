@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { KeyRound, LogOut, ShieldCheck, Stethoscope, User } from 'lucide-react';
+import { Clock, HardDrive, KeyRound, LogOut, ShieldCheck, Stethoscope, User } from 'lucide-react';
 import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
 import { resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
+import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import {
@@ -13,6 +14,17 @@ import {
   pageTitleClass,
 } from './ui/uiClasses';
 
+function formatQuotaBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const gib = 1024 * 1024 * 1024;
+  const mib = 1024 * 1024;
+  const kib = 1024;
+  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GB`;
+  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MB`;
+  if (bytes >= kib) return `${(bytes / kib).toFixed(1)} KB`;
+  return `${Math.round(bytes)} B`;
+}
+
 export const ProfileView: React.FC = () => {
   const {
     authEmail,
@@ -23,7 +35,16 @@ export const ProfileView: React.FC = () => {
     updatePersonalPractitioner,
     setView,
     showToast,
+    patientFilesUsage,
+    loadPatientFilesUsage,
+    recordingQuota,
+    syncRecordingQuota,
   } = useAppStore();
+
+  useEffect(() => {
+    void loadPatientFilesUsage();
+    void syncRecordingQuota();
+  }, [loadPatientFilesUsage, syncRecordingQuota]);
 
   const practitioner = resolvePractitionerDisplay(professionals, activeProfessionalId, profile);
   const activePractitioner =
@@ -99,6 +120,29 @@ export const ProfileView: React.FC = () => {
       setChangingPassword(false);
     }
   };
+
+  const quotaBlocked = Boolean(recordingQuota?.blocked);
+  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
+  const dailyLimitSec =
+    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
+      ? recordingQuota.dailyLimitSec
+      : null;
+  const dailyUsedSec = recordingQuota?.usedSecondsToday ?? 0;
+  const dailyPct = dailyLimitSec
+    ? Math.min(100, Math.round((dailyUsedSec / dailyLimitSec) * 100))
+    : 0;
+  const monthlyLimitSec =
+    recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
+      ? recordingQuota.monthlyLimitSec
+      : null;
+  const monthlyUsedSec = recordingQuota?.usedSecondsThisMonth ?? 0;
+  const monthlyPct = monthlyLimitSec
+    ? Math.min(100, Math.round((monthlyUsedSec / monthlyLimitSec) * 100))
+    : 0;
+  const hasRecordingLimit = Boolean(dailyLimitSec || monthlyLimitSec);
+  const storagePercent = patientFilesUsage
+    ? Math.min(100, Math.max(0, Math.round(patientFilesUsage.percent)))
+    : 0;
 
   return (
     <div className={`${pageContainerNarrowClass} py-6 sm:py-8 space-y-6`}>
@@ -207,6 +251,154 @@ export const ProfileView: React.FC = () => {
             </Button>
           </div>
         </form>
+      </section>
+
+      {/* Consumption Summary Card */}
+      <section className={`${cardClass} p-4 sm:p-6 space-y-4`}>
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center text-teal-600 dark:text-teal-400 shrink-0">
+            <HardDrive className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Consumo del consultorio
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Cuotas de almacenamiento clínico y grabación compartidas por todos los usuarios de este consultorio.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {/* Clinical storage */}
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/60 dark:bg-slate-900/40 p-4 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                <HardDrive className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                Archivos clínicos
+              </span>
+              {patientFilesUsage ? (
+                <span
+                  className={`font-mono tabular-nums font-bold ${
+                    patientFilesUsage.full
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : patientFilesUsage.warning
+                      ? 'text-amber-600 dark:text-amber-400'
+                      : 'text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  {storagePercent}%
+                </span>
+              ) : (
+                <span className="text-[11px] text-slate-400">Cargando...</span>
+              )}
+            </div>
+            {patientFilesUsage && (
+              <>
+                <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  {formatQuotaBytes(patientFilesUsage.usedBytes)} de{' '}
+                  {formatQuotaBytes(patientFilesUsage.quotaBytes)} ·{' '}
+                  {patientFilesUsage.fileCount}{' '}
+                  {patientFilesUsage.fileCount === 1 ? 'archivo' : 'archivos'}
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      patientFilesUsage.full
+                        ? 'bg-rose-500'
+                        : patientFilesUsage.warning
+                        ? 'bg-amber-500'
+                        : 'bg-teal-600'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(2, storagePercent))}%` }}
+                  />
+                </div>
+                {patientFilesUsage.full && (
+                  <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                    Cuota completa: eliminá archivos antiguos o solicitá ampliarla.
+                  </p>
+                )}
+                {patientFilesUsage.warning && !patientFilesUsage.full && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    Queda poco espacio de almacenamiento clínico.
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* Recording quotas */}
+          <div className="rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-slate-50/60 dark:bg-slate-900/40 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                Horas de grabación
+              </span>
+              {recordingQuota?.blocked && (
+                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                  Cupo agotado
+                </span>
+              )}
+            </div>
+
+            {!recordingQuota && (
+              <div className="text-[11px] text-slate-400">Cargando cuota de grabación...</div>
+            )}
+
+            {recordingQuota && !hasRecordingLimit && (
+              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                Este consultorio no tiene tope de grabación configurado.
+              </div>
+            )}
+
+            {dailyLimitSec && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span>Diaria</span>
+                  <span className="font-mono font-semibold">
+                    {Math.floor(dailyUsedSec / 60)} min / {Math.round(dailyLimitSec / 60)} min hoy
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      quotaBlocked ? 'bg-rose-500' : dailyPct >= 80 ? 'bg-amber-500' : 'bg-teal-600'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(2, dailyPct))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {monthlyLimitSec && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span>Mensual del plan</span>
+                  <span className="font-mono font-semibold">
+                    {Math.round((monthlyUsedSec / 3600) * 10) / 10} h /{' '}
+                    {Math.round(monthlyLimitSec / 3600)} h este mes
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      recordingQuota?.blockedReason === 'monthly' || monthlyPct >= 100
+                        ? 'bg-rose-500'
+                        : monthlyPct >= 85
+                        ? 'bg-amber-500'
+                        : 'bg-teal-600'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(2, monthlyPct))}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            {recordingQuota?.blocked && (
+              <p className="text-[11px] text-rose-700 dark:text-rose-300">{quotaCopy.detail}</p>
+            )}
+          </div>
+        </div>
       </section>
 
       {/* Security & Password Change */}
