@@ -4,6 +4,7 @@ import {
   consumeRecordingQuotaApi,
   fetchAllWorkspaceTranscripts,
   fetchCloudflareBootstrap,
+  fetchCloudflarePatientFileBytes,
   fetchRecordingQuota,
   logoutFromCloudflare,
 } from '../adapters/cloudflare/CloudflareClient';
@@ -74,6 +75,7 @@ import {
 import { exportGlossaryJson, importGlossaryJson } from '../core/export/backup';
 import {
   buildClinicBackupZip,
+  ClinicBackupAttachment,
   ClinicBackupInput,
   ClinicBackupSummary,
 } from '../core/export/clinicBackup';
@@ -120,6 +122,7 @@ import {
   PatientDraftInput,
   PatientFileAttachment,
   PatientFileCategory,
+  PatientFileUsage,
   PatientShareLink,
   PatientSharePreview,
   PeriodontogramRecord,
@@ -219,7 +222,24 @@ function clearBackupZipCache(): void {
 async function computeBackupFingerprint(
   input: Omit<ClinicBackupInput, 'exportedAt'>
 ): Promise<string> {
-  const canonical = JSON.stringify(input);
+  // El contenido binario de los adjuntos no participa del fingerprint: los
+  // metadatos (id, nombre, tamaño, sha256) alcanzan para detectar cambios.
+  const canonical = JSON.stringify(input, (key, value) => {
+    if (key === 'patientFiles' && Array.isArray(value)) {
+      return value.map((item: ClinicBackupAttachment) => ({
+        id: item.id,
+        patientId: item.patientId,
+        name: item.name,
+        category: item.category,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        capturedAt: item.capturedAt,
+        sha256: item.sha256,
+        contentUnavailable: item.contentUnavailable ?? false,
+      }));
+    }
+    return value;
+  });
   if (typeof crypto !== 'undefined' && crypto.subtle) {
     const digest = await crypto.subtle.digest(
       'SHA-256',
@@ -453,6 +473,7 @@ interface AppState {
   patientFiles: PatientFileAttachment[];
   patientFilesLoading: boolean;
   patientFilesCloudError: string | null;
+  patientFilesUsage: PatientFileUsage | null;
   patientIndexes: ClinicPatientIndexes;
   selectedPatientId: string | null;
   selectedPatientSubView: PatientSubViewSlug;
@@ -547,6 +568,7 @@ interface AppState {
   loadSessions: () => Promise<void>;
   loadEmrData: () => Promise<void>;
   loadPatientFiles: (patientId: string) => Promise<void>;
+  loadPatientFilesUsage: () => Promise<void>;
   loadSessionDetail: (sessionId: string) => Promise<void>;
   startRecording: (
     reference?: string,
@@ -686,8 +708,12 @@ interface AppState {
     category: PatientFileCategory;
     mimeType: string;
     sizeBytes: number;
-    dataUrl: string;
+    dataUrl?: string;
     thumbDataUrl?: string;
+    blob?: Blob;
+    thumbBlob?: Blob;
+    onProgress?: (progress: { loaded: number; total: number; percent: number }) => void;
+    signal?: AbortSignal;
     notes?: string;
     capturedAt?: string;
   }) => Promise<PatientFileAttachment | null>;
@@ -804,6 +830,7 @@ export const useAppStore = create<AppState>((set, get) => {
   patientFiles: [],
   patientFilesLoading: false,
   patientFilesCloudError: null,
+  patientFilesUsage: null,
   patientIndexes: EMPTY_PATIENT_INDEXES,
   selectedPatientId: null,
   selectedPatientSubView: 'overview',
@@ -1350,6 +1377,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ patientFilesLoading: true, patientFilesCloudError: null });
     try {
       const files = await patientFileStore.getByPatientId(ws.id, patientId);
+      void get().loadPatientFilesUsage();
       if (get().selectedPatientId === patientId) {
         set({
           patientFiles: files,
@@ -1369,6 +1397,19 @@ export const useAppStore = create<AppState>((set, get) => {
         patientFilesCloudError: msg,
         patientFilesLoading: false,
       });
+    }
+  },
+
+  loadPatientFilesUsage: async () => {
+    const ws = get().workspace;
+    if (!ws || typeof patientFileStore.getUsage !== 'function') return;
+    try {
+      const usage = await patientFileStore.getUsage(ws.id);
+      if (get().workspace?.id === ws.id) {
+        set({ patientFilesUsage: usage });
+      }
+    } catch {
+      // El indicador de cuota es auxiliar: no bloquea la ficha del paciente.
     }
   },
 
@@ -2383,11 +2424,12 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ exportingFullBackup: true });
     try {
       const cached = backupZipCache?.workspaceId === ws.id ? backupZipCache : null;
-      const [loadedSessions, transcriptFetch] = await Promise.all([
+      const [loadedSessions, transcriptFetch, workspaceFiles] = await Promise.all([
         state.sessions.length > 0
           ? Promise.resolve(state.sessions)
           : sessionRepo.getAll(ws.id).catch(() => []),
         fetchAllWorkspaceTranscripts(cached?.transcriptEtag),
+        patientFileStore.getAll(ws.id).catch(() => []),
       ]);
 
       if (transcriptFetch.notModified && !cached) {
@@ -2401,6 +2443,21 @@ export const useAppStore = create<AppState>((set, get) => {
         state.activeProfessionalId,
         state.profile
       );
+
+      const patientNameById = new Map(state.patients.map((p) => [p.id, p.fullName]));
+      const baseAttachments: ClinicBackupAttachment[] = workspaceFiles.map((file) => ({
+        id: file.id,
+        patientId: file.patientId,
+        patientName: patientNameById.get(file.patientId),
+        name: file.name,
+        category: file.category,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        capturedAt: file.capturedAt,
+        notes: file.notes,
+        uploadedBy: file.uploadedBy,
+        sha256: file.sha256,
+      }));
 
       const backupInput: Omit<ClinicBackupInput, 'exportedAt'> = {
         workspace: ws,
@@ -2420,6 +2477,7 @@ export const useAppStore = create<AppState>((set, get) => {
         professionals: state.professionals,
         glossary: state.glossary,
         settings: state.settings,
+        patientFiles: baseAttachments,
       };
       const fingerprint = await computeBackupFingerprint(backupInput);
       const transcriptSegments = transcriptFetch.notModified
@@ -2441,9 +2499,36 @@ export const useAppStore = create<AppState>((set, get) => {
         return true;
       }
 
+      // Solo se descargan los binarios si hace falta regenerar el ZIP.
+      const hydratedAttachments = baseAttachments.slice();
+      if (workspaceFiles.length > 0) {
+        let cursor = 0;
+        const workers = Array.from(
+          { length: Math.min(3, workspaceFiles.length) },
+          async () => {
+            while (cursor < workspaceFiles.length) {
+              const index = cursor;
+              cursor += 1;
+              const file = workspaceFiles[index];
+              try {
+                const content = await fetchCloudflarePatientFileBytes(file.dataUrl);
+                hydratedAttachments[index] = { ...baseAttachments[index], content };
+              } catch {
+                hydratedAttachments[index] = {
+                  ...baseAttachments[index],
+                  contentUnavailable: true,
+                };
+              }
+            }
+          }
+        );
+        await Promise.all(workers);
+      }
+
       const exportedAt = new Date();
       const { filename, blob, bytes, summary } = buildClinicBackupZip({
         ...backupInput,
+        patientFiles: hydratedAttachments,
         transcriptSegments,
         exportedAt,
       });
@@ -2472,7 +2557,9 @@ export const useAppStore = create<AppState>((set, get) => {
         `Respaldo completo descargado (${summary.patientsCount} fichas, ${summary.evolutionsCount} evoluciones, ${summary.transactionsCount} movimientos)`
       );
       get().showToast(
-        `Respaldo completo descargado (${summary.fileCount} archivos ordenados en .zip)`,
+        summary.attachmentsCount > 0
+          ? `Respaldo completo descargado (${summary.fileCount} archivos en .zip, ${summary.attachmentsIncludedCount} de ${summary.attachmentsCount} adjuntos clínicos incluidos${summary.attachmentsUnavailableCount > 0 ? `; ${summary.attachmentsUnavailableCount} no disponibles` : ''}).`
+          : `Respaldo completo descargado (${summary.fileCount} archivos ordenados en .zip)`,
         'success'
       );
       return true;
@@ -3642,7 +3729,7 @@ export const useAppStore = create<AppState>((set, get) => {
       category: input.category,
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
-      dataUrl: input.dataUrl,
+      dataUrl: input.dataUrl || '',
       notes: input.notes,
       uploadedBy: authorDisplay.name,
       authorUserId: get().authUserId || undefined,
@@ -3652,11 +3739,22 @@ export const useAppStore = create<AppState>((set, get) => {
     };
     let saved: PatientFileAttachment | void;
     try {
-      saved = await patientFileStore.add(
-        file,
-        input.thumbDataUrl ? { thumbDataUrl: input.thumbDataUrl } : undefined
-      );
+      const addOptions =
+        input.blob || input.thumbDataUrl
+          ? {
+              fileBlob: input.blob,
+              thumbBlob: input.thumbBlob,
+              thumbDataUrl: input.thumbDataUrl,
+              onProgress: input.onProgress,
+              signal: input.signal,
+            }
+          : undefined;
+      saved = await patientFileStore.add(file, addOptions);
     } catch (err: unknown) {
+      if (err instanceof CloudflareApiError && err.code === 'UPLOAD_ABORTED') {
+        get().showToast('Subida cancelada.', 'info');
+        return null;
+      }
       const msg =
         err instanceof Error
           ? err.message
@@ -3674,14 +3772,7 @@ export const useAppStore = create<AppState>((set, get) => {
       ],
       patientFilesCloudError: null,
     }));
-    if (!deduplicated) {
-      await get().logActivity(
-        'created',
-        'file',
-        `Archivo clínico adjunto: ${storedFile.name}`,
-        storedFile.id
-      );
-    }
+    void get().loadPatientFilesUsage();
     get().showToast(
       deduplicated
         ? 'Ese archivo ya estaba en la ficha del paciente (no se duplicó).'
@@ -3717,6 +3808,7 @@ export const useAppStore = create<AppState>((set, get) => {
     set((s) => ({
       patientFiles: s.patientFiles.filter((f) => f.id !== id),
     }));
+    void get().loadPatientFilesUsage();
     get().showToast('Archivo eliminado de la nube', 'info');
   },
 

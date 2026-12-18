@@ -1,8 +1,11 @@
 import type { PatientFileCategory } from '../types';
 import {
   detectAllowedPatientFileMime,
+  HEIC_FORMAT_ERROR_MESSAGE,
+  isHeicBytes,
   MAX_PATIENT_FILE_BYTES,
   normalizePatientFileName,
+  PATIENT_FILE_FORMAT_ERROR_MESSAGE,
   shouldOptimizePatientImage,
 } from './patientFiles';
 
@@ -15,8 +18,9 @@ export interface PreparedPatientFile {
   name: string;
   mimeType: string;
   sizeBytes: number;
-  dataUrl: string;
-  thumbDataUrl?: string;
+  /** Binario listo para enviar por multipart/form-data (sin base64). */
+  blob: Blob;
+  thumbBlob?: Blob;
   optimized: boolean;
   originalSizeBytes: number;
 }
@@ -28,22 +32,8 @@ export class PatientFileValidationError extends Error {
   }
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const result = typeof reader.result === 'string' ? reader.result : '';
-      if (result) resolve(result);
-      else reject(new PatientFileValidationError('No se pudo leer el archivo seleccionado.'));
-    };
-    reader.onerror = () =>
-      reject(new PatientFileValidationError('No se pudo leer el archivo seleccionado.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
 async function readHeaderBytes(file: Blob): Promise<Uint8Array> {
-  const slice = file.slice(0, 512);
+  const slice = file.slice(0, 1024);
   const buffer = await slice.arrayBuffer();
   return new Uint8Array(buffer);
 }
@@ -138,7 +128,8 @@ function withExtension(name: string, ext: string): string {
 /**
  * Optimiza fotos clínicas en el navegador: redimensiona a 2560 px, recodifica
  * a WebP/JPEG de alta calidad (sin EXIF/GPS) y genera una miniatura liviana.
- * El resto de los archivos (radiografías, PDF, DICOM) se suben intactos.
+ * También intenta convertir HEIC/HEIF si el navegador puede decodificarlo.
+ * El resto de los archivos (radiografías, PDF, DICOM, TIFF, ZIP) se suben intactos.
  */
 export async function preparePatientFileForUpload(
   file: File,
@@ -146,8 +137,15 @@ export async function preparePatientFileForUpload(
 ): Promise<PreparedPatientFile> {
   const header = await readHeaderBytes(file);
   const detectedMime = detectAllowedPatientFileMime(header);
+  const heic = isHeicBytes(header);
+  const photoOptimizable =
+    category === 'foto_clinica' &&
+    ((detectedMime?.startsWith('image/') &&
+      detectedMime !== 'image/tiff' &&
+      shouldOptimizePatientImage(category, detectedMime)) ||
+      heic);
 
-  if (shouldOptimizePatientImage(category, file.type) && detectedMime?.startsWith('image/')) {
+  if (photoOptimizable) {
     let decoded: Awaited<ReturnType<typeof loadImageSource>> | null = null;
     try {
       decoded = await loadImageSource(file);
@@ -170,40 +168,47 @@ export async function preparePatientFileForUpload(
         MAX_PATIENT_THUMB_DIMENSION
       );
       const thumb = await encodeCanvas(thumbCanvas, THUMB_QUALITY);
-      const dataUrl = await blobToDataUrl(main.blob);
-      const thumbDataUrl = await blobToDataUrl(thumb.blob);
       return {
         name: withExtension(file.name, main.ext),
         mimeType: main.mimeType,
         sizeBytes: main.blob.size,
-        dataUrl,
-        thumbDataUrl,
+        blob: main.blob,
+        thumbBlob: thumb.blob,
         optimized: true,
         originalSizeBytes: file.size,
       };
     } catch (err) {
       if (err instanceof PatientFileValidationError) throw err;
-      // Si el navegador no pudo decodificar la imagen, se intenta subir intacta
-      // (el servidor validará firma binaria y tamaño).
+      if (heic) {
+        throw new PatientFileValidationError(HEIC_FORMAT_ERROR_MESSAGE);
+      }
+      // Si el navegador no pudo decodificar la imagen (por ejemplo una foto
+      // dañada o un formato no soportado), se intenta subir intacta y el
+      // servidor validará firma binaria y tamaño.
+      if (detectedMime) {
+        // Continúa al flujo intacto.
+      } else {
+        throw new PatientFileValidationError(PATIENT_FILE_FORMAT_ERROR_MESSAGE);
+      }
     } finally {
       decoded?.revoke?.();
     }
   }
 
+  if (heic) {
+    throw new PatientFileValidationError(HEIC_FORMAT_ERROR_MESSAGE);
+  }
   if (file.size > MAX_PATIENT_FILE_BYTES) {
     throw new PatientFileValidationError('El archivo supera el límite de 15 MB por archivo.');
   }
   if (!detectedMime) {
-    throw new PatientFileValidationError(
-      'Formato no permitido. Solo se aceptan imágenes JPG, PNG o WebP, documentos PDF y estudios DICOM.'
-    );
+    throw new PatientFileValidationError(PATIENT_FILE_FORMAT_ERROR_MESSAGE);
   }
-  const dataUrl = await blobToDataUrl(file);
   return {
     name: normalizePatientFileName(file.name),
     mimeType: detectedMime,
     sizeBytes: file.size,
-    dataUrl,
+    blob: file,
     optimized: false,
     originalSizeBytes: file.size,
   };

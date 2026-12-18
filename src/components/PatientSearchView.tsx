@@ -45,6 +45,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatTimeDisplay } from '../core/export/formatter';
+import { CloudflareApiError } from '../adapters/cloudflare/CloudflareClient';
 import {
   COMMON_DENTAL_PROCEDURES,
   DEFAULT_CURRENCY,
@@ -203,6 +204,8 @@ export const PatientSearchView: React.FC = () => {
     patientFiles,
     patientFilesLoading,
     patientFilesCloudError,
+    patientFilesUsage,
+    loadPatientFilesUsage,
     patientIndexes,
     patientShares,
     referralCommissions,
@@ -318,6 +321,9 @@ export const PatientSearchView: React.FC = () => {
   const [fileCategory, setFileCategory] = useState<PatientFileCategory>('radiografia');
   const [fileNotes, setFileNotes] = useState('');
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadingFileName, setUploadingFileName] = useState('');
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const fileFilter: 'all' | PatientFileCategory =
     moduleQuery.category === 'radiografia' ||
     moduleQuery.category === 'foto_clinica' ||
@@ -348,6 +354,12 @@ export const PatientSearchView: React.FC = () => {
         : undefined,
     [patientIndexes, patients, selectedPatientId]
   );
+
+  useEffect(() => {
+    if (selectedPatient && selectedPatientSubView === 'archivos') {
+      void loadPatientFilesUsage();
+    }
+  }, [selectedPatient, selectedPatientSubView, loadPatientFilesUsage]);
 
   const activeAcceptedSharePatientIds = useMemo(
     () =>
@@ -967,41 +979,86 @@ export const PatientSearchView: React.FC = () => {
     showToast('Examen físico guardado', 'success');
   };
 
-  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const input = e.target;
-    const file = input.files?.[0];
-    if (!file || !selectedPatient || uploadingFile) return;
+  const handleUploadFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).slice(0, 20);
+    if (files.length === 0 || !selectedPatient || uploadingFile) return;
     const patient = selectedPatient;
+    const category = fileCategory;
+    const notes = fileNotes.trim() || undefined;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setUploadingFile(true);
+    let uploadedCount = 0;
+    let optimizedSavedBytes = 0;
+    let validationWarnings = 0;
     try {
-      const prepared = await preparePatientFileForUpload(file, fileCategory);
-      const saved = await addPatientFile({
-        patientId: patient.id,
-        name: prepared.name,
-        category: fileCategory,
-        mimeType: prepared.mimeType,
-        sizeBytes: prepared.sizeBytes,
-        dataUrl: prepared.dataUrl,
-        thumbDataUrl: prepared.thumbDataUrl,
-        notes: fileNotes.trim() || undefined,
-      });
-      if (saved) {
-        setFileNotes('');
-        if (prepared.optimized && prepared.originalSizeBytes > prepared.sizeBytes) {
-          const savedKb = Math.max(1, Math.round((prepared.originalSizeBytes - prepared.sizeBytes) / 1024));
-          showToast(`Foto optimizada sin metadatos (se ahorraron ${savedKb} KB).`, 'info');
+      for (const file of files) {
+        if (controller.signal.aborted) break;
+        setUploadingFileName(file.name);
+        setUploadProgress(0);
+        try {
+          const prepared = await preparePatientFileForUpload(file, category);
+          const saved = await addPatientFile({
+            patientId: patient.id,
+            name: prepared.name,
+            category,
+            mimeType: prepared.mimeType,
+            sizeBytes: prepared.sizeBytes,
+            blob: prepared.blob,
+            thumbBlob: prepared.thumbBlob,
+            notes,
+            capturedAt: toLocalIsoDate(),
+            onProgress: (progress) => setUploadProgress(progress.percent),
+            signal: controller.signal,
+          });
+          if (saved) {
+            uploadedCount += 1;
+            if (prepared.optimized && prepared.originalSizeBytes > prepared.sizeBytes) {
+              optimizedSavedBytes += prepared.originalSizeBytes - prepared.sizeBytes;
+            }
+          }
+          if (controller.signal.aborted) break;
+        } catch (err) {
+          if (err instanceof PatientFileValidationError) {
+            validationWarnings += 1;
+            showToast(`${file.name}: ${err.message}`, 'warning');
+            continue;
+          }
+          if (err instanceof CloudflareApiError && err.code === 'UPLOAD_ABORTED') {
+            break;
+          }
+          throw err;
         }
       }
-    } catch (err) {
-      if (err instanceof PatientFileValidationError) {
-        showToast(err.message, 'warning');
-      } else {
-        showToast('No se pudo preparar el archivo para subir.', 'warning');
+      if (controller.signal.aborted) {
+        showToast('Subida cancelada.', 'info');
+      } else if (uploadedCount > 0) {
+        setFileNotes('');
+        if (optimizedSavedBytes > 0) {
+          const savedKb = Math.max(1, Math.round(optimizedSavedBytes / 1024));
+          showToast(
+            `Foto optimizada sin metadatos (se ahorraron ${savedKb} KB).`,
+            'info'
+          );
+        }
+      } else if (validationWarnings === 0) {
+        showToast('No se pudo completar la subida.', 'warning');
       }
+    } catch {
+      showToast('No se pudo preparar el archivo para subir.', 'warning');
     } finally {
       setUploadingFile(false);
-      input.value = '';
+      setUploadingFileName('');
+      setUploadProgress(0);
+      uploadAbortRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
+  };
+
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    if (!input.files || input.files.length === 0) return;
+    await handleUploadFiles(input.files);
   };
   const handleShareAccountStatement = async () => {
     if (!selectedPatient) return;
@@ -2723,7 +2780,19 @@ export const PatientSearchView: React.FC = () => {
                       </p>
                     </div>
                   )}
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 space-y-3 no-print">
+                  <div
+                    className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800 space-y-3 no-print"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = 'copy';
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (e.dataTransfer.files?.length) {
+                        void handleUploadFiles(e.dataTransfer.files);
+                      }
+                    }}
+                  >
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
                       <div className="sm:col-span-4">
                         <select
@@ -2735,7 +2804,7 @@ export const PatientSearchView: React.FC = () => {
                           className="w-full px-3 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 disabled:opacity-60"
                         >
                           <option value="radiografia">Radiografía / Tomografía</option>
-                          <option value="foto_clinica">Fotografía clínica</option>
+                          <option value="foto_clinica">Fotografía clínica (se optimiza)</option>
                           <option value="documento">Estudio / Documento PDF</option>
                           <option value="consentimiento">Consentimiento firmado</option>
                         </select>
@@ -2756,7 +2825,8 @@ export const PatientSearchView: React.FC = () => {
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.dcm,application/dicom"
+                          multiple
+                          accept="image/jpeg,image/png,image/webp,image/tiff,.tif,.tiff,application/pdf,.pdf,.dcm,application/dicom,application/zip,.zip"
                           onChange={handleUploadFile}
                           className="hidden"
                         />
@@ -2764,7 +2834,7 @@ export const PatientSearchView: React.FC = () => {
                           type="button"
                           disabled={Boolean(patientFilesCloudError) || uploadingFile}
                           onClick={() => fileInputRef.current?.click()}
-                          title="Seleccionar una imagen, PDF o DICOM para subir a la ficha en la nube"
+                          title="Seleccionar imágenes, PDF, DICOM, TIFF o ZIP para subir a la ficha en la nube"
                           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Upload className="w-3.5 h-3.5" />
@@ -2772,6 +2842,66 @@ export const PatientSearchView: React.FC = () => {
                         </button>
                       </div>
                     </div>
+
+                    {uploadingFile && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                          <span className="truncate">
+                            Subiendo <strong>{uploadingFileName || 'archivo'}</strong> ({uploadProgress}%)
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => uploadAbortRef.current?.abort()}
+                            title="Cancelar la subida en curso"
+                            className="shrink-0 px-2 py-0.5 rounded-lg font-semibold text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                          <div
+                            className="h-full bg-teal-600 transition-all"
+                            style={{ width: `${Math.max(2, uploadProgress)}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {patientFilesUsage && !uploadingFile && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                          <span>
+                            Almacenamiento clínico: {(patientFilesUsage.usedBytes / (1024 * 1024)).toFixed(1)} MB de{' '}
+                            {(patientFilesUsage.quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB ({patientFilesUsage.percent}%)
+                          </span>
+                          {patientFilesUsage.full && (
+                            <span className="font-semibold text-rose-600 dark:text-rose-400">Cuota completa</span>
+                          )}
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                          <div
+                            className={`h-full ${patientFilesUsage.full ? 'bg-rose-500' : patientFilesUsage.warning ? 'bg-amber-500' : 'bg-teal-600'}`}
+                            style={{ width: `${Math.min(100, Math.max(1, patientFilesUsage.percent))}%` }}
+                          />
+                        </div>
+                        {patientFilesUsage.warning && !patientFilesUsage.full && (
+                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                            Queda poco espacio de almacenamiento. Considerá ampliar la cuota o descargar un respaldo.
+                          </p>
+                        )}
+                        {patientFilesUsage.full && (
+                          <p className="text-[11px] text-rose-700 dark:text-rose-300">
+                            La cuota de archivos está completa. Eliminá archivos antiguos o solicitá ampliar la cuota.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Hasta 15 MB por archivo. Podés seleccionar varios o arrastrarlos aquí. Fotos clínicas: JPG, PNG,
+                      WebP o HEIC compatible (se optimizan sin datos EXIF/GPS). Radiografías/documentos: JPG, PNG, WebP,
+                      PDF, DICOM, TIFF o ZIP (se guardan intactos, una sola copia).
+                    </p>
                   </div>
 
                   {/* Category filter */}

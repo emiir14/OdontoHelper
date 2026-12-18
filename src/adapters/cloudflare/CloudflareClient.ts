@@ -113,6 +113,146 @@ export async function apiRequest<T>(
   return (payload || {}) as T;
 }
 
+export interface PatientFileUploadProgress {
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
+export interface ApiUploadOptions {
+  onProgress?: (progress: PatientFileUploadProgress) => void;
+  signal?: AbortSignal;
+}
+
+/**
+ * Subida multipart con progreso real y cancelación mediante XMLHttpRequest.
+ * Si el entorno no expone XMLHttpRequest (tests), cae a fetch.
+ */
+export async function apiUploadFormData<T>(
+  path: string,
+  formData: FormData,
+  options: ApiUploadOptions = {}
+): Promise<T> {
+  const token = getCloudflareAuthToken();
+  if (options.signal?.aborted) {
+    throw new CloudflareApiError('Subida cancelada.', 499, 'UPLOAD_ABORTED');
+  }
+  if (typeof XMLHttpRequest === 'undefined') {
+    const headers = new Headers({ Accept: 'application/json' });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetch(path, {
+      method: 'POST',
+      body: formData,
+      headers,
+      credentials: 'include',
+      signal: options.signal,
+    });
+    const payload = (await response.json().catch(() => null)) as
+      | ({ ok?: boolean; error?: string; code?: string } & T)
+      | null;
+    if (!response.ok) {
+      throw new CloudflareApiError(
+        payload?.error || `Error de servidor (${response.status}).`,
+        response.status,
+        payload?.code
+      );
+    }
+    return (payload || {}) as T;
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path, true);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    const onAbort = () => {
+      xhr.abort();
+    };
+    if (options.signal) {
+      if (options.signal.aborted) {
+        reject(new CloudflareApiError('Subida cancelada.', 499, 'UPLOAD_ABORTED'));
+        return;
+      }
+      options.signal.addEventListener('abort', onAbort, { once: true });
+    }
+    const cleanup = () => {
+      if (options.signal) options.signal.removeEventListener('abort', onAbort);
+    };
+
+    xhr.upload.onprogress = (event) => {
+      if (!event.lengthComputable || event.total <= 0) return;
+      options.onProgress?.({
+        loaded: event.loaded,
+        total: event.total,
+        percent: Math.max(0, Math.min(100, Math.round((event.loaded / event.total) * 100))),
+      });
+    };
+    xhr.onload = () => {
+      cleanup();
+      let payload: ({ ok?: boolean; error?: string; code?: string } & T) | null = null;
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        payload = null;
+      }
+      if (xhr.status < 200 || xhr.status >= 300) {
+        reject(
+          new CloudflareApiError(
+            payload?.error || `Error de servidor (${xhr.status}).`,
+            xhr.status,
+            payload?.code
+          )
+        );
+        return;
+      }
+      resolve((payload || {}) as T);
+    };
+    xhr.onerror = () => {
+      cleanup();
+      reject(
+        new CloudflareApiError(
+          'No se pudo completar la subida. Revisá tu conexión e intentá de nuevo.',
+          0
+        )
+      );
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(new CloudflareApiError('Subida cancelada.', 499, 'UPLOAD_ABORTED'));
+    };
+    xhr.send(formData);
+  });
+}
+
+/** Descarga autenticada de un archivo clínico (para respaldo o descarga directa). */
+export async function fetchCloudflarePatientFileBytes(url: string): Promise<Uint8Array> {
+  if (url.startsWith('data:')) {
+    const match = /^data:([^;]+);base64,(.+)$/i.exec(url);
+    if (!match) throw new CloudflareApiError('Data URL inválida.', 400);
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  const headers = new Headers();
+  const token = getCloudflareAuthToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const response = await fetch(url, { method: 'GET', headers, credentials: 'include' });
+  if (!response.ok) {
+    let message = `No se pudo descargar el archivo (${response.status}).`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload?.error) message = payload.error;
+    } catch {
+      // ignore non-json error
+    }
+    throw new CloudflareApiError(message, response.status);
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 export interface AuthSessionBundle {
   token?: string;
   user: {

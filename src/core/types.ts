@@ -467,13 +467,22 @@ export interface PatientFileAttachment {
   thumbUrl?: string;
   /** Hash SHA-256 del contenido original (deduplicación en servidor). */
   sha256?: string;
-  storagePath?: string;
   notes?: string;
   uploadedBy?: string;
   authorUserId?: string;
   authorWorkspaceId?: string;
   capturedAt: string; // YYYY-MM-DD
   createdAt: number;
+}
+
+export interface PatientFileUsage {
+  usedBytes: number;
+  quotaBytes: number;
+  remainingBytes: number;
+  fileCount: number;
+  percent: number;
+  warning: boolean;
+  full: boolean;
 }
 
 /* ---- Colleague Patient Sharing (Single-use WhatsApp Invite + Permanent Linked Clinical Record) ---- */

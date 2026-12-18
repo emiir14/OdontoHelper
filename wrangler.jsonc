@@ -17,6 +17,12 @@
 	"observability": {
 		"enabled": true
 	},
+	// Reconciliación diaria de objetos huérfanos en R2 (03:17 UTC).
+	"triggers": {
+		"crons": [
+			"17 3 * * *"
+		]
+	},
 	"d1_databases": [
 		{
 			"binding": "DB",

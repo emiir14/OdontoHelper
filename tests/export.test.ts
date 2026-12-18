@@ -284,4 +284,176 @@ describe('1-Click Complete Clinic Backup (.zip)', () => {
     expect(trJson.ok).toBe(true);
     expect(Array.isArray(trJson.segments)).toBe(true);
   });
+
+  it('incluye los archivos clínicos adjuntos originales en 05_archivos_clinicos con índice CSV', async () => {
+    const { buildClinicBackupEntries, buildClinicBackupZip } = await import(
+      '../src/core/export/clinicBackup'
+    );
+    const content = new TextEncoder().encode('RADIOGRAFIA-PANORAMICA-BYTES-2026');
+    const thumbContent = new TextEncoder().encode('THUMB-BYTES');
+    const { entries, summary } = buildClinicBackupEntries({
+      workspace: {
+        id: 'ws_demo',
+        name: 'Clínica Pocitos',
+        slug: 'clinica-pocitos',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      practitionerName: 'Dra. Lucía Rodríguez',
+      exportedAt: new Date('2026-12-08T10:30:00Z'),
+      patients: [
+        {
+          id: 'pat_1',
+          workspaceId: 'ws_demo',
+          fullName: 'María Candelaria Rodríguez',
+          dni: '41234567',
+          phone: '099111222',
+          allergies: '',
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      ],
+      clinicalEvolutions: [],
+      odontograms: [],
+      periodontograms: [],
+      treatmentPlans: [],
+      treatmentCatalog: [],
+      financialTransactions: [],
+      referralCommissions: [],
+      appointments: [],
+      providers: [],
+      labOrders: [],
+      sessions: [],
+      patientFiles: [
+        {
+          id: 'pf_1',
+          patientId: 'pat_1',
+          name: '../panoramica.png',
+          category: 'radiografia',
+          mimeType: 'image/png',
+          sizeBytes: content.length,
+          capturedAt: '2026-12-01',
+          notes: 'Control',
+          uploadedBy: 'Dra. Lucía Rodríguez',
+          sha256: 'abc123',
+          content,
+        },
+        {
+          id: 'pf_2',
+          patientId: 'pat_1',
+          name: 'panoramica.png',
+          category: 'radiografia',
+          mimeType: 'image/png',
+          sizeBytes: content.length,
+          capturedAt: '2026-12-02',
+          content,
+        },
+        {
+          id: 'pf_3',
+          patientId: 'pat_1',
+          name: 'sin-descarga.pdf',
+          category: 'documento',
+          mimeType: 'application/pdf',
+          sizeBytes: 2048,
+          capturedAt: '2026-12-03',
+          contentUnavailable: true,
+        },
+        {
+          id: 'pf_4',
+          patientId: 'pat_unknown',
+          name: 'foto.webp',
+          category: 'foto_clinica',
+          mimeType: 'image/webp',
+          sizeBytes: thumbContent.length,
+          capturedAt: '2026-12-04',
+          content: thumbContent,
+        },
+      ],
+    });
+    expect(summary.attachmentsCount).toBe(4);
+    expect(summary.attachmentsIncludedCount).toBe(3);
+    expect(summary.attachmentsUnavailableCount).toBe(1);
+    expect(summary.attachmentsBytes).toBe(content.length * 2 + thumbContent.length);
+
+    const attachmentEntries = entries.filter((e) => e.name.startsWith('05_archivos_clinicos/'));
+    expect(attachmentEntries.map((e) => e.name)).toContain(
+      '05_archivos_clinicos/indice_archivos.csv'
+    );
+    // No permite path traversal en nombres de archivo.
+    for (const entry of attachmentEntries) {
+      expect(entry.name.includes('..')).toBe(false);
+      expect(entry.name.includes('\\')).toBe(false);
+    }
+    const binaryEntries = attachmentEntries.filter(
+      (e) => e.name !== '05_archivos_clinicos/indice_archivos.csv'
+    );
+    expect(binaryEntries.length).toBe(3);
+    const firstBinary = binaryEntries[0];
+    expect(firstBinary.content).toBeInstanceOf(Uint8Array);
+    expect(
+      Buffer.from(firstBinary.content as Uint8Array).equals(Buffer.from(content))
+    ).toBe(true);
+    // Dos archivos con el mismo nombre no se pisan entre sí.
+    const uniqueNames = new Set(binaryEntries.map((e) => e.name));
+    expect(uniqueNames.size).toBe(3);
+
+    const indexEntry = attachmentEntries.find(
+      (e) => e.name === '05_archivos_clinicos/indice_archivos.csv'
+    );
+    const indexCsv = String(indexEntry!.content);
+    expect(indexCsv).toContain('incluido');
+    expect(indexCsv).toContain('no disponible');
+    expect(indexCsv).toContain('panoramica.png');
+
+    const readme = String(entries.find((e) => e.name === 'LEEME_RESPALDO.txt')!.content);
+    expect(readme).toContain('Archivos clínicos adjuntos: 4 (incluidos: 3, no disponibles: 1)');
+    expect(readme).toContain('05_archivos_clinicos/');
+
+    const jsonEntry = entries.find(
+      (e) => e.name === '04_respaldo_integral/respaldo_completo_odontohelper.json'
+    );
+    const parsed = JSON.parse(String(jsonEntry!.content));
+    expect(parsed.counts.patientFiles).toBe(4);
+    expect(parsed.data.patientFiles[0].contentIncluded).toBe(true);
+    expect(parsed.data.patientFiles[0].content).toBeUndefined();
+    expect(parsed.data.patientFiles[2].contentIncluded).toBe(false);
+
+    const { bytes } = buildClinicBackupZip({
+      workspace: {
+        id: 'ws_demo',
+        name: 'Clínica Pocitos',
+        slug: 'clinica-pocitos',
+        createdAt: 1000,
+        updatedAt: 1000,
+      },
+      practitionerName: 'Dra. Lucía Rodríguez',
+      exportedAt: new Date('2026-12-08T10:30:00Z'),
+      patients: [],
+      clinicalEvolutions: [],
+      odontograms: [],
+      periodontograms: [],
+      treatmentPlans: [],
+      treatmentCatalog: [],
+      financialTransactions: [],
+      referralCommissions: [],
+      appointments: [],
+      providers: [],
+      labOrders: [],
+      sessions: [],
+      patientFiles: [
+        {
+          id: 'pf_zip',
+          patientId: 'pat_1',
+          name: 'rx.png',
+          category: 'radiografia',
+          mimeType: 'image/png',
+          sizeBytes: content.length,
+          capturedAt: '2026-12-01',
+          content,
+        },
+      ],
+    });
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+  });
 });

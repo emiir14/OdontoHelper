@@ -131,6 +131,94 @@ describe('Patient Files Cloudflare Sync vs In-Memory Session Audio Architecture'
     );
   });
 
+  it('sube adjuntos por multipart/form-data (sin base64), consulta cuota y descarga bytes', async () => {
+    const file: PatientFileAttachment = {
+      id: 'pf_multi',
+      workspaceId: 'ws_1',
+      patientId: 'pat_1',
+      name: 'sonrisa.webp',
+      category: 'foto_clinica',
+      mimeType: 'image/webp',
+      sizeBytes: 4,
+      dataUrl: '/api/patient-files/pf_multi/content',
+      capturedAt: '2026-12-17',
+      createdAt: 1700000000000,
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, file }), { status: 201 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            ok: true,
+            usage: {
+              usedBytes: 4096,
+              quotaBytes: 1024 * 1024 * 1024,
+              remainingBytes: 1024 * 1024 * 1024 - 4096,
+              fileCount: 2,
+              percent: 0,
+              warning: false,
+              full: false,
+            },
+          }),
+          { status: 200 }
+        )
+      )
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }));
+
+    const store = new CloudflarePatientFileStore();
+    const fileBlob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' });
+    const thumbBlob = new Blob([new Uint8Array([5, 6])], { type: 'image/webp' });
+    const saved = await store.add(file, { fileBlob, thumbBlob });
+    expect(saved).toEqual(file);
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      1,
+      '/api/patient-files',
+      expect.objectContaining({ method: 'POST' })
+    );
+    const init = fetchSpy.mock.calls[0][1] as RequestInit;
+    expect(init.body).toBeInstanceOf(FormData);
+    const form = init.body as FormData;
+    expect(form.get('id')).toBe('pf_multi');
+    expect(form.get('patientId')).toBe('pat_1');
+    expect(form.get('name')).toBe('sonrisa.webp');
+    expect(form.get('category')).toBe('foto_clinica');
+    expect(form.get('file')).toBeInstanceOf(Blob);
+    expect(form.get('thumb')).toBeInstanceOf(Blob);
+
+    const usage = await store.getUsage('ws_1');
+    expect(usage.usedBytes).toBe(4096);
+    expect(usage.fileCount).toBe(2);
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      2,
+      '/api/patient-files/usage',
+      expect.objectContaining({ method: 'GET' })
+    );
+
+    const bytes = await CloudflareClient.fetchCloudflarePatientFileBytes(
+      '/api/patient-files/pf_multi/content'
+    );
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4]);
+    expect(fetchSpy).toHaveBeenNthCalledWith(
+      3,
+      '/api/patient-files/pf_multi/content',
+      expect.objectContaining({ method: 'GET' })
+    );
+
+    const inline = await CloudflareClient.fetchCloudflarePatientFileBytes(
+      'data:image/png;base64,AQID'
+    );
+    expect(Array.from(inline)).toEqual([1, 2, 3]);
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      store.add(file, { fileBlob, signal: controller.signal })
+    ).rejects.toMatchObject({ code: 'UPLOAD_ABORTED' });
+  });
+
   it('surfaces Cloudflare API errors without falling back to local browser storage', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ ok: false, error: 'AUTH_REQUIRED' }), { status: 401 })

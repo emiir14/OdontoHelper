@@ -30,21 +30,43 @@ export interface D1Database {
   exec(query: string): Promise<D1ExecResult>;
 }
 
+export interface R2Range {
+  offset?: number;
+  length?: number;
+  suffix?: number;
+}
+
 export interface R2ObjectBody {
   arrayBuffer(): Promise<ArrayBuffer>;
+  body?: ReadableStream;
+  size?: number;
+  etag?: string;
   httpMetadata?: {
     contentType?: string;
   };
 }
 
+export interface R2ListedObject {
+  key: string;
+  size?: number;
+  uploaded?: Date;
+}
+
+export interface R2ListResult {
+  objects: R2ListedObject[];
+  truncated?: boolean;
+  cursor?: string;
+}
+
 export interface R2Bucket {
-  get(key: string): Promise<R2ObjectBody | null>;
+  get(key: string, options?: { range?: R2Range }): Promise<R2ObjectBody | null>;
   put(
     key: string,
     value: ArrayBuffer | Uint8Array | string,
     options?: { httpMetadata?: { contentType?: string } }
   ): Promise<unknown>;
   delete(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<R2ListResult>;
 }
 
 export interface AssetsFetcher {

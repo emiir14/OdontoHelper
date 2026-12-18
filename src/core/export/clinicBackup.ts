@@ -150,6 +150,23 @@ export function buildZipArchive(entries: ZipEntryInput[]): Uint8Array {
   return result;
 }
 
+export interface ClinicBackupAttachment {
+  id: string;
+  patientId: string;
+  patientName?: string;
+  name: string;
+  category: string;
+  mimeType: string;
+  sizeBytes: number;
+  capturedAt: string;
+  notes?: string;
+  uploadedBy?: string;
+  sha256?: string;
+  /** Contenido binario descargado del almacenamiento clínico (opcional). */
+  content?: Uint8Array;
+  contentUnavailable?: boolean;
+}
+
 export interface ClinicBackupInput {
   workspace: Workspace | null;
   practitionerName: string;
@@ -170,6 +187,8 @@ export interface ClinicBackupInput {
   professionals?: ClinicProfessional[];
   glossary?: GlossaryEntry[];
   settings?: AppSettings | null;
+  /** Archivos clínicos adjuntos (radiografías, fotos, PDF, DICOM). */
+  patientFiles?: ClinicBackupAttachment[];
 }
 
 export interface ClinicBackupSummary {
@@ -182,6 +201,10 @@ export interface ClinicBackupSummary {
   labOrdersCount: number;
   providersCount: number;
   fileCount: number;
+  attachmentsCount: number;
+  attachmentsIncludedCount: number;
+  attachmentsUnavailableCount: number;
+  attachmentsBytes: number;
 }
 
 const TX_TYPE_LABELS: Record<FinancialTransaction['type'], string> = {
@@ -222,6 +245,16 @@ function sanitizeFileSlug(text: string): string {
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
   return cleaned || 'consultorio';
+}
+
+function sanitizeBackupFilename(name: string): string {
+  const base = (name || 'archivo')
+    .replace(/[\\/:*?"<>|]/g, '_')
+    .replace(/[\u0000-\u001f]/g, '')
+    .replace(/^\.+/, '_')
+    .trim()
+    .slice(0, 140);
+  return base || 'archivo';
 }
 
 function formatEpochDateTime(ts?: number | null): { date: string; time: string } {
@@ -667,7 +700,76 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
     true
   );
 
-  // 12. Snapshot JSON integral
+  // 12. Archivos clínicos adjuntos (radiografías, fotos, PDF, DICOM)
+  const backupAttachments = input.patientFiles || [];
+  const usedAttachmentPaths = new Set<string>();
+  const attachmentEntries: ZipEntryInput[] = [];
+  const attachmentRows: Array<Array<string | number>> = [];
+  let attachmentsIncludedCount = 0;
+  let attachmentsUnavailableCount = 0;
+  let attachmentsBytes = 0;
+  for (const att of backupAttachments) {
+    const patientName =
+      att.patientName || patientMap.get(att.patientId)?.fullName || att.patientId || 'Sin paciente';
+    const included = Boolean(att.content && att.content.length > 0);
+    let entryName = '';
+    if (included && att.content) {
+      const folder = `${sanitizeFileSlug(patientName)}_${sanitizeFileSlug(att.patientId).slice(0, 16)}`;
+      const filename = sanitizeBackupFilename(att.name);
+      let candidate = `05_archivos_clinicos/${folder}/${filename}`;
+      let suffix = 1;
+      while (usedAttachmentPaths.has(candidate)) {
+        const dot = filename.lastIndexOf('.');
+        const base = dot > 0 ? filename.slice(0, dot) : filename;
+        const ext = dot > 0 ? filename.slice(dot) : '';
+        candidate = `05_archivos_clinicos/${folder}/${base}_${suffix}${ext}`;
+        suffix += 1;
+      }
+      usedAttachmentPaths.add(candidate);
+      entryName = candidate;
+      attachmentEntries.push({
+        name: candidate,
+        content: att.content,
+        modifiedAt: exportedAt,
+      });
+      attachmentsIncludedCount += 1;
+      attachmentsBytes += att.content.length;
+    } else {
+      attachmentsUnavailableCount += 1;
+    }
+    attachmentRows.push([
+      patientName,
+      att.name,
+      att.category,
+      att.mimeType,
+      att.sizeBytes,
+      att.capturedAt,
+      att.uploadedBy || '',
+      att.notes || '',
+      att.sha256 || '',
+      included ? 'incluido' : 'no disponible',
+      entryName,
+    ]);
+  }
+  const attachmentsCsv = buildCsvString(
+    [
+      'Paciente',
+      'Archivo',
+      'Categoría',
+      'MIME',
+      'Bytes',
+      'Fecha',
+      'Subido por',
+      'Nota',
+      'SHA-256',
+      'Estado',
+      'Ruta en el ZIP',
+    ],
+    attachmentRows,
+    true
+  );
+
+  // 13. Snapshot JSON integral (sin binarios: se incluyen como archivos)
   const fullJson = JSON.stringify(
     {
       schema: 'odontohelper_clinic_backup_v1',
@@ -688,6 +790,7 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
         labOrders: input.labOrders.length,
         sessions: input.sessions.length,
         transcriptSegments: (input.transcriptSegments || []).length,
+        patientFiles: backupAttachments.length,
       },
       data: {
         patients: input.patients,
@@ -706,13 +809,17 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
         professionals: input.professionals || [],
         glossary: input.glossary || [],
         settings: input.settings || null,
+        patientFiles: backupAttachments.map(({ content, ...meta }) => ({
+          ...meta,
+          contentIncluded: Boolean(content && content.length > 0),
+        })),
       },
     },
     null,
     2
   );
 
-  // 13. Guía legible para el profesional y su contador
+  // 14. Guía legible para el profesional y su contador
   const readmeTxt = [
     `RESPALDO COMPLETO DEL CONSULTORIO — ODONTOHELPER`,
     `================================================`,
@@ -729,6 +836,13 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
     `- Turnos en agenda: ${input.appointments.length}`,
     `- Trabajos de laboratorio: ${input.labOrders.length}`,
     `- Proveedores y laboratorios: ${input.providers.length}`,
+    `- Archivos clínicos adjuntos: ${backupAttachments.length} (incluidos: ${attachmentsIncludedCount}, no disponibles: ${attachmentsUnavailableCount})`,
+    ...(attachmentsUnavailableCount > 0
+      ? [
+          `  ATENCIÓN: ${attachmentsUnavailableCount} archivo(s) no se pudieron descargar al momento`,
+          `  del respaldo. Aparecen listados en 05_archivos_clinicos/indice_archivos.csv.`,
+        ]
+      : []),
     ``,
     `ESTRUCTURA DE CARPETAS:`,
     `1) 01_archivo_clinico/`,
@@ -741,6 +855,9 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
     `   Historial de turnos, trabajos enviados a laboratorio y directorio de proveedores.`,
     `4) 04_respaldo_integral/`,
     `   Archivo JSON completo con toda la estructura técnica del consultorio para resguardo propio.`,
+    `5) 05_archivos_clinicos/`,
+    `   Archivos adjuntos originales de cada paciente (radiografías, fotos, PDF, DICOM)`,
+    `   e índice CSV con metadatos y estado de inclusión.`,
   ].join('\n');
 
   const entries: ZipEntryInput[] = [
@@ -757,6 +874,16 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
     { name: '03_agenda_y_laboratorio/trabajos_laboratorio.csv', content: labOrdersCsv, modifiedAt: exportedAt },
     { name: '03_agenda_y_laboratorio/proveedores_y_laboratorios.csv', content: providersCsv, modifiedAt: exportedAt },
     { name: '04_respaldo_integral/respaldo_completo_odontohelper.json', content: fullJson, modifiedAt: exportedAt },
+    ...(backupAttachments.length > 0
+      ? [
+          {
+            name: '05_archivos_clinicos/indice_archivos.csv',
+            content: attachmentsCsv,
+            modifiedAt: exportedAt,
+          },
+          ...attachmentEntries,
+        ]
+      : []),
   ];
 
   const summary: ClinicBackupSummary = {
@@ -769,6 +896,10 @@ export function buildClinicBackupEntries(input: ClinicBackupInput): {
     labOrdersCount: input.labOrders.length,
     providersCount: input.providers.length,
     fileCount: entries.length,
+    attachmentsCount: backupAttachments.length,
+    attachmentsIncludedCount,
+    attachmentsUnavailableCount,
+    attachmentsBytes,
   };
 
   return { entries, summary };

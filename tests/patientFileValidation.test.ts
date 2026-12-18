@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   detectAllowedPatientFileMime,
+  HEIC_FORMAT_ERROR_MESSAGE,
+  isHeicBytes,
   isPreviewablePatientFileMime,
   MAX_PATIENT_FILE_BYTES,
   normalizePatientFileName,
@@ -33,6 +35,38 @@ describe('patient file validation (shared client/server)', () => {
     const dicom = new Uint8Array(140);
     dicom.set(ascii('DICM'), 128);
     expect(detectAllowedPatientFileMime(dicom)).toBe('application/dicom');
+
+    const tiffLe = new Uint8Array(16);
+    tiffLe.set([0x49, 0x49, 0x2a, 0x00]);
+    expect(detectAllowedPatientFileMime(tiffLe)).toBe('image/tiff');
+    const tiffBe = new Uint8Array(16);
+    tiffBe.set([0x4d, 0x4d, 0x00, 0x2a]);
+    expect(detectAllowedPatientFileMime(tiffBe)).toBe('image/tiff');
+
+    expect(detectAllowedPatientFileMime(bytes(0x50, 0x4b, 0x03, 0x04))).toBe('application/zip');
+    expect(detectAllowedPatientFileMime(bytes(0x50, 0x4b, 0x05, 0x06))).toBe('application/zip');
+    expect(detectAllowedPatientFileMime(bytes(0x50, 0x4b, 0x07, 0x08))).toBe('application/zip');
+
+    // PDF con bytes previos del escáner (hasta 1024 bytes de prefijo).
+    const prefixedPdf = new Uint8Array(600);
+    prefixedPdf.set(ascii('%PDF-1.4'), 300);
+    expect(detectAllowedPatientFileMime(prefixedPdf)).toBe('application/pdf');
+    const tooLatePdf = new Uint8Array(1300);
+    tooLatePdf.set(ascii('%PDF-1.4'), 1100);
+    expect(detectAllowedPatientFileMime(tooLatePdf)).toBeNull();
+  });
+
+  it('detecta HEIC/HEIF para dar un mensaje específico', () => {
+    const heic = new Uint8Array(32);
+    heic.set(ascii('ftypheic'), 4);
+    expect(isHeicBytes(heic)).toBe(true);
+    expect(detectAllowedPatientFileMime(heic)).toBeNull();
+    expect(HEIC_FORMAT_ERROR_MESSAGE).toContain('HEIC');
+    const heif = new Uint8Array(32);
+    heif.set(ascii('ftypmif1'), 4);
+    expect(isHeicBytes(heif)).toBe(true);
+    const notHeic = bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    expect(isHeicBytes(notHeic)).toBe(false);
   });
 
   it('rechaza contenido fuera de la allowlist', () => {
@@ -54,11 +88,15 @@ describe('patient file validation (shared client/server)', () => {
     expect(shouldOptimizePatientImage('radiografia', 'image/png')).toBe(false);
     expect(shouldOptimizePatientImage('foto_clinica', 'application/pdf')).toBe(false);
     expect(shouldOptimizePatientImage('documento', 'image/jpeg')).toBe(false);
+    // TIFF se conserva intacto aunque se suba como foto clínica.
+    expect(shouldOptimizePatientImage('foto_clinica', 'image/tiff')).toBe(false);
   });
 
   it('identifica qué MIME se puede previsualizar en el navegador', () => {
     expect(isPreviewablePatientFileMime('image/webp')).toBe(true);
     expect(isPreviewablePatientFileMime('application/pdf')).toBe(true);
+    expect(isPreviewablePatientFileMime('image/tiff')).toBe(false);
+    expect(isPreviewablePatientFileMime('application/zip')).toBe(false);
     expect(isPreviewablePatientFileMime('application/dicom')).toBe(false);
   });
 });

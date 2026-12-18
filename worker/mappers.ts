@@ -407,7 +407,6 @@ export function mapLabOrderRow(row: Row): LabOrder {
 
 export function mapPatientFileRow(row: Row): PatientFileAttachment {
   const id = strOrEmpty(row.id);
-  const storedDataUrl = str(row.data_url);
   const thumbKey = str(row.thumb_key);
   const sha256 = str(row.sha256);
   return {
@@ -418,12 +417,13 @@ export function mapPatientFileRow(row: Row): PatientFileAttachment {
     category: (str(row.category) as PatientFileCategory) || 'documento',
     mimeType: strOrEmpty(row.mime_type) || 'application/octet-stream',
     sizeBytes: num(row.size_bytes, 0),
-    dataUrl: storedDataUrl || `/api/patient-files/${encodeURIComponent(id)}/content`,
+    // Nunca exponemos el base64 de filas legacy en el listado: siempre se
+    // sirve por el endpoint de contenido (con ETag/Range/streaming).
+    dataUrl: `/api/patient-files/${encodeURIComponent(id)}/content`,
     thumbUrl: thumbKey
       ? `/api/patient-files/${encodeURIComponent(id)}/thumb`
       : undefined,
     sha256: sha256 || undefined,
-    storagePath: str(row.r2_key),
     notes: str(row.notes),
     uploadedBy: str(row.uploaded_by),
     authorUserId: str(row.author_user_id),

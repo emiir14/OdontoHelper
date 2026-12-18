@@ -3,6 +3,7 @@ import {
   AudioChunk,
   GlossaryEntry,
   PatientFileAttachment,
+  PatientFileUsage,
   Profile,
   Session,
   TranscriptSegment,
@@ -41,15 +42,24 @@ export interface IAudioStore {
   getStorageEstimate(): Promise<{ usedBytes: number; quotaBytes: number }>;
 }
 
+export interface PatientFileStoreAddOptions {
+  thumbDataUrl?: string;
+  thumbBlob?: Blob;
+  fileBlob?: Blob;
+  onProgress?: (progress: { loaded: number; total: number; percent: number }) => void;
+  signal?: AbortSignal;
+}
+
 export interface IPatientFileStore {
   getAll(workspaceId: string): Promise<PatientFileAttachment[]>;
   getByPatientId(workspaceId: string, patientId: string): Promise<PatientFileAttachment[]>;
   /** Devuelve el archivo tal como quedó almacenado (el servidor puede deduplicar). */
   add(
     file: PatientFileAttachment,
-    options?: { thumbDataUrl?: string }
+    options?: PatientFileStoreAddOptions
   ): Promise<PatientFileAttachment | void>;
   delete(id: string): Promise<void>;
+  getUsage?(workspaceId: string): Promise<PatientFileUsage>;
 }
 
 export interface IGlossaryRepository {

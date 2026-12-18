@@ -8,9 +8,12 @@ import {
 } from '../src/core/clinical/fdi.ts';
 import {
   detectAllowedPatientFileMime,
+  HEIC_FORMAT_ERROR_MESSAGE,
+  isHeicBytes,
   MAX_PATIENT_FILE_BYTES,
   MAX_PATIENT_FILE_THUMB_BYTES,
   normalizePatientFileName,
+  PATIENT_FILE_FORMAT_ERROR_MESSAGE,
 } from '../src/core/clinical/patientFiles.ts';
 import {
   calculateDelegationCommissionUsd,
@@ -450,7 +453,8 @@ function parsePositiveIntEnv(raw: string | undefined, fallback: number): number 
 function buildPatientFileHeaders(
   mimeType: string,
   name: string,
-  disposition: 'inline' | 'attachment'
+  disposition: 'inline' | 'attachment',
+  extraHeaders: Record<string, string> = {}
 ): Record<string, string> {
   const filename = normalizePatientFileName(name);
   const asciiFallback = filename
@@ -462,8 +466,127 @@ function buildPatientFileHeaders(
     'Content-Disposition': `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
     'X-Content-Type-Options': 'nosniff',
     'Cross-Origin-Resource-Policy': 'same-origin',
-    'Cache-Control': 'private, max-age=300',
+    'Cache-Control': 'private, max-age=300, must-revalidate',
+    'Accept-Ranges': 'bytes',
+    ...extraHeaders,
   };
+}
+
+function buildPatientFileEtag(
+  row: Record<string, unknown>,
+  variant: 'content' | 'thumb'
+): string {
+  const raw = String(row.sha256 || row.id || 'file');
+  return `"${raw}${variant === 'thumb' ? '-t' : ''}"`;
+}
+
+function parseRangeHeader(
+  header: string | null,
+  total: number
+): { start: number; end: number } | 'invalid' | null {
+  if (!header || !header.startsWith('bytes=')) return null;
+  const spec = header.slice(6).split(',')[0]?.trim() || '';
+  if (!spec || total <= 0) return 'invalid';
+  const [startRaw, endRaw] = spec.split('-');
+  if (startRaw === '' && endRaw) {
+    const suffix = Number(endRaw);
+    if (!Number.isFinite(suffix) || suffix <= 0) return 'invalid';
+    const length = Math.min(total, Math.floor(suffix));
+    return { start: total - length, end: total - 1 };
+  }
+  const start = Number(startRaw);
+  if (!Number.isFinite(start) || start < 0 || start >= total) return 'invalid';
+  let end = endRaw ? Number(endRaw) : total - 1;
+  if (!Number.isFinite(end) || end < start) return 'invalid';
+  end = Math.min(end, total - 1);
+  return { start: Math.floor(start), end: Math.floor(end) };
+}
+
+/**
+ * Responde el contenido de un archivo clínico con ETag/304, Range/206 y
+ * streaming cuando el objeto viene de R2 (sin cargarlo entero en memoria).
+ */
+function buildPatientFileContentResponse(input: {
+  row: Record<string, unknown>;
+  variant: 'content' | 'thumb';
+  mimeType: string;
+  disposition: 'inline' | 'attachment';
+  source: {
+    kind: 'r2' | 'bytes';
+    body?: ReadableStream;
+    bytes?: Uint8Array | ArrayBuffer;
+    contentType?: string;
+  };
+  request: Request;
+  totalSize: number;
+}): Response {
+  const { row, variant, mimeType, disposition, source, request } = input;
+  const etag = buildPatientFileEtag(row, variant);
+  const filename =
+    variant === 'thumb'
+      ? `${String(row.name || 'archivo')}.thumb`
+      : String(row.name || 'archivo');
+  const ifNoneMatch = request.headers.get('If-None-Match');
+  if (ifNoneMatchIncludes(ifNoneMatch, etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': 'private, max-age=300, must-revalidate',
+        'Accept-Ranges': 'bytes',
+      },
+    });
+  }
+
+  const total = Math.max(0, input.totalSize);
+  let range: { start: number; end: number } | null = null;
+  const rawRange = request.headers.get('Range');
+  if (rawRange) {
+    const ifRange = request.headers.get('If-Range');
+    if (!ifRange || ifRange.trim() === etag || ifRange.trim() === etag.replace(/"/g, '')) {
+      const parsed = parseRangeHeader(rawRange, total);
+      if (parsed === 'invalid') {
+        return new Response(null, {
+          status: 416,
+          headers: {
+            'Content-Range': `bytes */${total}`,
+            'Accept-Ranges': 'bytes',
+          },
+        });
+      }
+      range = parsed;
+    }
+  }
+
+  const headers = buildPatientFileHeaders(
+    source.contentType || mimeType,
+    filename,
+    disposition,
+    {
+      ETag: etag,
+      'Content-Length': String(range ? range.end - range.start + 1 : total),
+      ...(range
+        ? { 'Content-Range': `bytes ${range.start}-${range.end}/${total}` }
+        : {}),
+    }
+  );
+
+  if (source.kind === 'bytes') {
+    const full = source.bytes instanceof Uint8Array
+      ? source.bytes
+      : new Uint8Array(source.bytes || new ArrayBuffer(0));
+    const slice = range ? full.slice(range.start, range.end + 1) : full;
+    return new Response(slice as unknown as BodyInit, {
+      status: range ? 206 : 200,
+      headers,
+    });
+  }
+
+  // R2: el llamador ya pidió el rango correspondiente al bucket.
+  return new Response(source.body ?? null, {
+    status: range ? 206 : 200,
+    headers,
+  });
 }
 
 function isPreviewablePatientMime(mimeType: string): boolean {
@@ -1171,6 +1294,94 @@ async function handleSoftDeleteById(
     .bind(now, now, id, workspaceId)
     .run();
   return json({ ok: true });
+}
+
+/**
+ * Borra los archivos clínicos propios de un consultorio para los pacientes
+ * indicados: filas en D1 y objetos (contenido + miniatura) en R2. Se usa al
+ * eliminar pacientes para no dejar datos huérfanos consumiendo cuota.
+ */
+async function purgePatientFilesForPatients(
+  env: WorkerEnv,
+  workspaceId: string,
+  patientIds: string[]
+): Promise<number> {
+  const uniqueIds = Array.from(new Set(patientIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return 0;
+  const placeholders = uniqueIds.map(() => '?').join(', ');
+  const rows = await env.DB
+    .prepare(
+      `SELECT id, r2_key, thumb_key FROM patient_files
+       WHERE workspace_id = ? AND patient_id IN (${placeholders})`
+    )
+    .bind(workspaceId, ...uniqueIds)
+    .all<{ id: string; r2_key: string | null; thumb_key: string | null }>();
+  if (rows.results.length === 0) return 0;
+  await env.DB
+    .prepare(
+      `DELETE FROM patient_files WHERE workspace_id = ? AND patient_id IN (${placeholders})`
+    )
+    .bind(workspaceId, ...uniqueIds)
+    .run();
+  if (env.FILES_BUCKET) {
+    for (const row of rows.results) {
+      if (row.r2_key) await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
+      if (row.thumb_key) await env.FILES_BUCKET.delete(row.thumb_key).catch(() => undefined);
+    }
+  }
+  return rows.results.length;
+}
+
+/**
+ * Reconciliación de objetos huérfanos en R2: elimina contenido/miniaturas que
+ * no tienen fila en D1 (por ejemplo si una subida falló entre el PUT a R2 y el
+ * INSERT en D1). Solo toca objetos con más antigüedad que la ventana de gracia
+ * para no competir con subidas en curso. Devuelve la cantidad eliminada.
+ */
+export async function reconcileOrphanedPatientFiles(
+  env: WorkerEnv,
+  options: { graceMs?: number; maxObjects?: number } = {}
+): Promise<number> {
+  const bucket = env.FILES_BUCKET;
+  if (!bucket || typeof bucket.list !== 'function') return 0;
+  const graceMs = Math.max(0, options.graceMs ?? 60 * 60 * 1000);
+  const maxObjects = Math.max(1, options.maxObjects ?? 5000);
+  const cutoff = Date.now() - graceMs;
+  let deleted = 0;
+  let scanned = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ limit: 1000, cursor });
+    const pageObjects = page.objects || [];
+    if (pageObjects.length === 0) break;
+    // D1 limita la cantidad de parámetros enlazados por consulta: agrupamos.
+    const liveKeys = new Set<string>();
+    for (let i = 0; i < pageObjects.length; i += 40) {
+      const chunk = pageObjects.slice(i, i + 40).map((o) => o.key);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const referenced = await env.DB
+        .prepare(
+          `SELECT r2_key, thumb_key FROM patient_files
+           WHERE r2_key IN (${placeholders}) OR thumb_key IN (${placeholders})`
+        )
+        .bind(...chunk, ...chunk)
+        .all<{ r2_key: string | null; thumb_key: string | null }>();
+      for (const row of referenced.results) {
+        if (row.r2_key) liveKeys.add(row.r2_key);
+        if (row.thumb_key) liveKeys.add(row.thumb_key);
+      }
+    }
+    for (const obj of pageObjects) {
+      scanned += 1;
+      if (scanned > maxObjects) break;
+      if (liveKeys.has(obj.key)) continue;
+      if (graceMs > 0 && obj.uploaded && obj.uploaded.getTime() > cutoff) continue;
+      await bucket.delete(obj.key).catch(() => undefined);
+      deleted += 1;
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor && scanned < maxObjects);
+  return deleted;
 }
 
 /** Estado de la ventana de límite de frecuencia para exportaciones. */
@@ -2398,6 +2609,9 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       )
       .bind(now, now, wsId, ...ids)
       .run();
+    // Los archivos adjuntos de los pacientes eliminados se borran también de
+    // D1 y R2 para no dejar datos huérfanos consumiendo cuota.
+    await purgePatientFilesForPatients(env, wsId, ids);
     return json({ ok: true, deleted: ids.length });
   }
 
@@ -2535,6 +2749,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return json({ ok: true, patient: updated ? mapPatientRow(updated) : null });
     }
     if (method === 'DELETE') {
+      await purgePatientFilesForPatients(env, wsId, [id]);
       return handleSoftDeleteById(env.DB, 'patients', wsId, id);
     }
   }
@@ -3880,39 +4095,97 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           503
         );
       }
-      const body = await readJsonBody(request);
-      if (!body) return errorJson('Datos inválidos.');
-      const patientId = asOptStr(body.patientId);
-      const rawName = asOptStr(body.name);
-      const dataUrl = asOptStr(body.dataUrl);
-      if (!patientId || !rawName || !dataUrl) {
+
+      const contentType = (request.headers.get('content-type') || '').toLowerCase();
+      let fields: Record<string, unknown> = {};
+      let decoded: { bytes: Uint8Array } | null = null;
+      let thumbDecoded: { bytes: Uint8Array } | null = null;
+      let originalDataUrl: string | null = null;
+
+      if (contentType.startsWith('multipart/form-data')) {
+        const declaredLength = Number(request.headers.get('content-length') || '0');
+        if (
+          Number.isFinite(declaredLength) &&
+          declaredLength > MAX_PATIENT_FILE_BYTES + MAX_PATIENT_FILE_THUMB_BYTES + 1024 * 1024
+        ) {
+          return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+        }
+        let form: FormData;
+        try {
+          form = await request.formData();
+        } catch {
+          return errorJson('Datos inválidos.', 400);
+        }
+        const fileField = form.get('file');
+        if (!fileField || typeof fileField === 'string') {
+          return errorJson('Falta el archivo en la subida.', 400);
+        }
+        const fileBlob = fileField as Blob;
+        if (typeof fileBlob.size === 'number' && fileBlob.size > MAX_PATIENT_FILE_BYTES) {
+          return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+        }
+        const fileBuffer = await fileBlob.arrayBuffer();
+        if (fileBuffer.byteLength > MAX_PATIENT_FILE_BYTES) {
+          return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+        }
+        decoded = { bytes: new Uint8Array(fileBuffer) };
+        const thumbField = form.get('thumb');
+        if (thumbField && typeof thumbField !== 'string') {
+          const thumbBlob = thumbField as Blob;
+          if (typeof thumbBlob.size !== 'number' || thumbBlob.size <= MAX_PATIENT_FILE_THUMB_BYTES) {
+            const thumbBuffer = await thumbBlob.arrayBuffer();
+            if (thumbBuffer.byteLength <= MAX_PATIENT_FILE_THUMB_BYTES) {
+              thumbDecoded = { bytes: new Uint8Array(thumbBuffer) };
+            }
+          }
+        }
+        for (const key of [
+          'id',
+          'patientId',
+          'name',
+          'category',
+          'capturedAt',
+          'notes',
+          'uploadedBy',
+        ]) {
+          const value = form.get(key);
+          if (typeof value === 'string') fields[key] = value;
+        }
+      } else {
+        const body = await readJsonBody(request);
+        if (!body) return errorJson('Datos inválidos.');
+        fields = body;
+        const dataUrl = asOptStr(body.dataUrl);
+        if (!dataUrl) return errorJson('Faltan datos obligatorios del archivo.');
+        if (!env.FILES_BUCKET && dataUrl.length > MAX_D1_FILE_DATA_URL_LENGTH) {
+          return errorJson(
+            'El archivo supera el límite de almacenamiento de la base sin R2 (aproximadamente 1,3 MB). Configurá R2 o subí un archivo más chico.',
+            413
+          );
+        }
+        if (dataUrl.length > MAX_PATIENT_FILE_DATA_URL_LENGTH) {
+          return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+        }
+        const decodedData = decodeDataUrlToBytes(dataUrl);
+        if (!decodedData) {
+          return errorJson('El archivo no tiene un formato válido (data URL base64).', 400);
+        }
+        decoded = decodedData;
+        originalDataUrl = dataUrl;
+        const thumbDataUrl = asOptStr(body.thumbDataUrl);
+        if (
+          thumbDataUrl &&
+          thumbDataUrl.length <= Math.ceil((MAX_PATIENT_FILE_THUMB_BYTES * 4) / 3) + 256
+        ) {
+          const dt = decodeDataUrlToBytes(thumbDataUrl);
+          if (dt) thumbDecoded = dt;
+        }
+      }
+
+      const patientId = asOptStr(fields.patientId);
+      const rawName = asOptStr(fields.name);
+      if (!patientId || !rawName || !decoded) {
         return errorJson('Faltan datos obligatorios del archivo.');
-      }
-      const access = await hasPatientAccess(env.DB, wsId, patientId);
-      if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
-      const normalizedName = normalizePatientFileName(rawName);
-      const categoryRaw = asOptStr(body.category) || 'documento';
-      const category = PATIENT_FILE_CATEGORIES.has(categoryRaw) ? categoryRaw : 'documento';
-      const now = Date.now();
-      const id = asOptStr(body.id) || generateRecordId('pfile');
-
-      // D1 limita cada fila/string a 2.000.000 bytes. Sin R2 el archivo se guarda
-      // como data URL base64 dentro de la fila: rechazamos con un error claro en
-      // vez de dejar que D1 falle con un 500 genérico. Con R2 el límite es de
-      // 15 MB por archivo.
-      if (!env.FILES_BUCKET && dataUrl.length > MAX_D1_FILE_DATA_URL_LENGTH) {
-        return errorJson(
-          'El archivo supera el límite de almacenamiento de la base sin R2 (aproximadamente 1,3 MB). Configurá R2 o subí un archivo más chico.',
-          413
-        );
-      }
-      if (dataUrl.length > MAX_PATIENT_FILE_DATA_URL_LENGTH) {
-        return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
-      }
-
-      const decoded = decodeDataUrlToBytes(dataUrl);
-      if (!decoded) {
-        return errorJson('El archivo no tiene un formato válido (data URL base64).', 400);
       }
       if (decoded.bytes.length === 0) {
         return errorJson('El archivo está vacío.', 400);
@@ -3920,13 +4193,21 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (decoded.bytes.length > MAX_PATIENT_FILE_BYTES) {
         return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
       }
+      const access = await hasPatientAccess(env.DB, wsId, patientId);
+      if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+      const normalizedName = normalizePatientFileName(rawName);
+      const categoryRaw = asOptStr(fields.category) || 'documento';
+      const category = PATIENT_FILE_CATEGORIES.has(categoryRaw) ? categoryRaw : 'documento';
+      const now = Date.now();
+      const id = asOptStr(fields.id) || generateRecordId('pfile');
+
       // Allowlist estricta por firma binaria: no confiamos en el MIME declarado.
       const mimeType = detectAllowedPatientFileMime(decoded.bytes);
       if (!mimeType) {
-        return errorJson(
-          'Formato no permitido. Solo se aceptan imágenes JPG, PNG o WebP, documentos PDF y estudios DICOM.',
-          415
-        );
+        if (isHeicBytes(decoded.bytes)) {
+          return errorJson(HEIC_FORMAT_ERROR_MESSAGE, 415);
+        }
+        return errorJson(PATIENT_FILE_FORMAT_ERROR_MESSAGE, 415);
       }
 
       // Límite de frecuencia por consultorio (ventana móvil de 10 minutos).
@@ -3950,6 +4231,18 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           429,
           { 'Retry-After': '600' }
         );
+      }
+
+      // R2 opcional. Sin R2, D1 limita cada fila/string a ~2 MB.
+      if (!env.FILES_BUCKET && decoded.bytes.length > 0) {
+        const estimatedDataUrlLength =
+          `data:${mimeType};base64,`.length + Math.ceil((decoded.bytes.length * 4) / 3);
+        if (estimatedDataUrlLength > MAX_D1_FILE_DATA_URL_LENGTH) {
+          return errorJson(
+            'El archivo supera el límite de almacenamiento de la base sin R2 (aproximadamente 1,3 MB). Configurá R2 o subí un archivo más chico.',
+            413
+          );
+        }
       }
 
       // Deduplicación por paciente: mismo contenido => misma fila, sin nuevo objeto en R2.
@@ -3983,43 +4276,46 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
       // Miniatura opcional generada en el cliente (solo fotos clínicas optimizadas).
       let thumb: { bytes: Uint8Array; mimeType: string } | null = null;
-      const thumbDataUrl = asOptStr(body.thumbDataUrl);
-      if (
-        env.FILES_BUCKET &&
-        thumbDataUrl &&
-        thumbDataUrl.length <= Math.ceil((MAX_PATIENT_FILE_THUMB_BYTES * 4) / 3) + 256
-      ) {
-        const decodedThumb = decodeDataUrlToBytes(thumbDataUrl);
+      if (env.FILES_BUCKET && thumbDecoded) {
         if (
-          decodedThumb &&
-          decodedThumb.bytes.length > 0 &&
-          decodedThumb.bytes.length <= MAX_PATIENT_FILE_THUMB_BYTES
+          thumbDecoded.bytes.length > 0 &&
+          thumbDecoded.bytes.length <= MAX_PATIENT_FILE_THUMB_BYTES
         ) {
-          const thumbMime = detectAllowedPatientFileMime(decodedThumb.bytes);
+          const thumbMime = detectAllowedPatientFileMime(thumbDecoded.bytes);
           if (
             thumbMime === 'image/webp' ||
             thumbMime === 'image/jpeg' ||
             thumbMime === 'image/png'
           ) {
-            thumb = { bytes: decodedThumb.bytes, mimeType: thumbMime };
+            thumb = { bytes: thumbDecoded.bytes, mimeType: thumbMime };
           }
         }
       }
 
       let r2Key: string | null = null;
       let thumbKey: string | null = null;
-      let storedDataUrl: string | null = dataUrl;
+      let storedDataUrl: string | null = null;
       if (env.FILES_BUCKET) {
         r2Key = `${wsId}/${patientId}/${id}`;
         await env.FILES_BUCKET.put(r2Key, decoded.bytes, {
           httpMetadata: { contentType: mimeType },
         });
-        storedDataUrl = null;
         if (thumb) {
           thumbKey = `${wsId}/${patientId}/${id}.thumb`;
           await env.FILES_BUCKET.put(thumbKey, thumb.bytes, {
             httpMetadata: { contentType: thumb.mimeType },
           });
+        }
+      } else {
+        if (originalDataUrl) {
+          storedDataUrl = originalDataUrl;
+        } else {
+          let binary = '';
+          const chunkSize = 0x8000;
+          for (let i = 0; i < decoded.bytes.length; i += chunkSize) {
+            binary += String.fromCharCode(...decoded.bytes.subarray(i, i + chunkSize));
+          }
+          storedDataUrl = `data:${mimeType};base64,${btoa(binary)}`;
         }
       }
 
@@ -4043,17 +4339,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
             mimeType,
             decoded.bytes.length,
             category,
-            asOptStr(body.capturedAt) || new Date(now).toISOString().slice(0, 10),
+            asOptStr(fields.capturedAt) || new Date(now).toISOString().slice(0, 10),
             storedDataUrl,
             r2Key,
             sha256,
             thumbKey,
             thumb?.mimeType ?? null,
-            asOptStr(body.notes),
-            asOptStr(body.uploadedBy) || auth.fullName,
+            asOptStr(fields.notes),
+            asOptStr(fields.uploadedBy) || auth.fullName,
             auth.userId,
             wsId,
-            asOptNum(body.createdAt) || now,
+            asOptNum(fields.createdAt) || now,
             now,
             wsId,
             decoded.bytes.length,
@@ -4094,15 +4390,62 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           413
         );
       }
+      // Auditoría del lado del servidor (no depende de que el cliente siga abierto).
+      await env.DB
+        .prepare(
+          `INSERT INTO activity_logs (id, workspace_id, action_type, entity_type, entity_id, summary, details, created_at)
+           VALUES (?, ?, 'created', 'file', ?, ?, ?, ?)`
+        )
+        .bind(
+          generateRecordId('act'),
+          wsId,
+          id,
+          `Archivo clínico adjunto: ${normalizedName}`,
+          `${category} · ${decoded.bytes.length} B`,
+          now
+        )
+        .run()
+        .catch(() => undefined);
       const row = await env.DB.prepare(`SELECT * FROM patient_files WHERE id = ?`).bind(id).first();
       return json({ ok: true, file: row ? mapPatientFileRow(row) : null }, 201);
     }
   }
 
+  // Uso de cuota de archivos del consultorio
+  if (path === '/api/patient-files/usage' && method === 'GET') {
+    const quotaBytes = parsePositiveIntEnv(
+      env.PATIENT_FILES_QUOTA_BYTES,
+      DEFAULT_PATIENT_FILES_QUOTA_BYTES
+    );
+    const usageRow = await env.DB
+      .prepare(
+        `SELECT COALESCE(SUM(size_bytes), 0) AS used, COUNT(*) AS cnt
+         FROM patient_files WHERE workspace_id = ?`
+      )
+      .bind(wsId)
+      .first<{ used: number; cnt: number }>();
+    const usedBytes = Math.max(0, Number(usageRow?.used || 0));
+    const fileCount = Math.max(0, Number(usageRow?.cnt || 0));
+    const remainingBytes = Math.max(0, quotaBytes - usedBytes);
+    const percent = quotaBytes > 0 ? Math.min(100, (usedBytes / quotaBytes) * 100) : 0;
+    return json({
+      ok: true,
+      usage: {
+        usedBytes,
+        quotaBytes,
+        remainingBytes,
+        fileCount,
+        percent: Math.round(percent * 10) / 10,
+        warning: percent >= 80,
+        full: usedBytes >= quotaBytes,
+      },
+    });
+  }
+
   const fileContentMatch = /^\/api\/patient-files\/([^/]+)\/(content|thumb)$/.exec(path);
-  if (fileContentMatch && method === 'GET') {
+  if (fileContentMatch && (method === 'GET' || method === 'HEAD')) {
     const id = decodeURIComponent(fileContentMatch[1]);
-    const variant = fileContentMatch[2];
+    const variant = fileContentMatch[2] as 'content' | 'thumb';
     const row = await env.DB
       .prepare(`SELECT * FROM patient_files WHERE id = ? LIMIT 1`)
       .bind(id)
@@ -4112,47 +4455,123 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (!access.allowed && String(row.workspace_id) !== wsId) {
       return errorJson('Sin permiso para ver este archivo.', 403);
     }
-    if (env.FILES_BUCKET && variant === 'thumb' && row.thumb_key) {
+    const mimeType =
+      variant === 'thumb'
+        ? String(row.thumb_mime_type || 'image/webp')
+        : String(row.mime_type || 'application/octet-stream');
+    const disposition: 'inline' | 'attachment' =
+      variant === 'thumb'
+        ? 'inline'
+        : isPreviewablePatientMime(mimeType)
+          ? 'inline'
+          : 'attachment';
+    const total = Math.max(0, Number(row.size_bytes || 0));
+    const etag = buildPatientFileEtag(row, variant);
+    if (ifNoneMatchIncludes(request.headers.get('If-None-Match'), etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': 'private, max-age=300, must-revalidate',
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+
+    // Miniatura desde R2 (si existe).
+    if (variant === 'thumb' && env.FILES_BUCKET && row.thumb_key) {
       const thumbObj = await env.FILES_BUCKET.get(String(row.thumb_key));
       if (thumbObj) {
-        const thumbBytes = await thumbObj.arrayBuffer();
-        return new Response(thumbBytes, {
-          status: 200,
-          headers: buildPatientFileHeaders(
-            String(row.thumb_mime_type || 'image/webp'),
-            `${String(row.name || 'archivo')}.thumb`,
-            'inline'
-          ),
+        const thumbBytes = new Uint8Array(await thumbObj.arrayBuffer());
+        const res = buildPatientFileContentResponse({
+          row,
+          variant,
+          mimeType,
+          disposition,
+          source: { kind: 'bytes', bytes: thumbBytes },
+          request,
+          totalSize: thumbBytes.length,
         });
+        return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
     }
-    const mimeType = String(row.mime_type || 'application/octet-stream');
-    const disposition = isPreviewablePatientMime(mimeType) ? 'inline' : 'attachment';
-    if (env.FILES_BUCKET && row.r2_key) {
-      const obj = await env.FILES_BUCKET.get(String(row.r2_key));
+
+    // Contenido principal desde R2 (streaming + Range + ETag).
+    if (variant === 'content' && env.FILES_BUCKET && row.r2_key) {
+      let range: { start: number; end: number } | null = null;
+      const rawRange = request.headers.get('Range');
+      if (rawRange && total > 0) {
+        const ifRange = request.headers.get('If-Range');
+        if (!ifRange || ifRange.trim() === etag || ifRange.trim() === etag.replace(/"/g, '')) {
+          const parsed = parseRangeHeader(rawRange, total);
+          if (parsed === 'invalid') {
+            return new Response(null, {
+              status: 416,
+              headers: {
+                'Content-Range': `bytes */${total}`,
+                'Accept-Ranges': 'bytes',
+              },
+            });
+          }
+          range = parsed;
+        }
+      }
+      const obj = await env.FILES_BUCKET.get(
+        String(row.r2_key),
+        range ? { range: { offset: range.start, length: range.end - range.start + 1 } } : undefined
+      );
       if (obj) {
-        const bytes = await obj.arrayBuffer();
-        return new Response(bytes, {
-          status: 200,
-          headers: buildPatientFileHeaders(
-            obj.httpMetadata?.contentType || mimeType,
-            String(row.name || 'archivo'),
-            disposition
-          ),
-        });
+        if (obj.body) {
+          const res = buildPatientFileContentResponse({
+            row,
+            variant,
+            mimeType,
+            disposition,
+            source: {
+              kind: 'r2',
+              body: obj.body,
+              contentType: obj.httpMetadata?.contentType || mimeType,
+            },
+            request,
+            totalSize: total,
+          });
+          return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+        }
+        const fullObj = range ? await env.FILES_BUCKET.get(String(row.r2_key)) : obj;
+        if (fullObj) {
+          const bytes = new Uint8Array(await fullObj.arrayBuffer());
+          const res = buildPatientFileContentResponse({
+            row,
+            variant,
+            mimeType,
+            disposition,
+            source: {
+              kind: 'bytes',
+              bytes,
+              contentType: fullObj.httpMetadata?.contentType || mimeType,
+            },
+            request,
+            totalSize: bytes.length,
+          });
+          return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
+        }
       }
     }
+
+    // Fallback legado: fila con data URL en D1 (o miniatura inexistente => contenido).
     if (typeof row.data_url === 'string') {
       const decodedData = decodeDataUrlToBytes(row.data_url);
       if (decodedData) {
-        return new Response(decodedData.bytes as unknown as BodyInit, {
-          status: 200,
-          headers: buildPatientFileHeaders(
-            mimeType || decodedData.mimeType,
-            String(row.name || 'archivo'),
-            disposition
-          ),
+        const res = buildPatientFileContentResponse({
+          row,
+          variant,
+          mimeType: variant === 'content' ? mimeType || decodedData.mimeType : decodedData.mimeType,
+          disposition,
+          source: { kind: 'bytes', bytes: decodedData.bytes },
+          request,
+          totalSize: decodedData.bytes.length,
         });
+        return method === 'HEAD' ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
     }
     return errorJson('Contenido no disponible.', 404);
@@ -4162,9 +4581,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   if (fileMatch && method === 'DELETE') {
     const id = decodeURIComponent(fileMatch[1]);
     const row = await env.DB
-      .prepare(`SELECT workspace_id, r2_key, thumb_key FROM patient_files WHERE id = ? LIMIT 1`)
+      .prepare(
+        `SELECT workspace_id, patient_id, name, r2_key, thumb_key FROM patient_files WHERE id = ? LIMIT 1`
+      )
       .bind(id)
-      .first<{ workspace_id: string; r2_key: string | null; thumb_key: string | null }>();
+      .first<{
+        workspace_id: string;
+        patient_id: string;
+        name: string;
+        r2_key: string | null;
+        thumb_key: string | null;
+      }>();
     if (!row || row.workspace_id !== wsId) {
       return errorJson('Archivo no encontrado o sin permiso.', 404);
     }
@@ -4176,8 +4603,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (row.r2_key) await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
       if (row.thumb_key) await env.FILES_BUCKET.delete(row.thumb_key).catch(() => undefined);
     }
+    await env.DB
+      .prepare(
+        `INSERT INTO activity_logs (id, workspace_id, action_type, entity_type, entity_id, summary, details, created_at)
+         VALUES (?, ?, 'deleted', 'file', ?, ?, NULL, ?)`
+      )
+      .bind(generateRecordId('act'), wsId, id, `Archivo clínico eliminado: ${row.name}`, Date.now())
+      .run()
+      .catch(() => undefined);
     return json({ ok: true });
   }
+
   // Patient shares
   const sharePreviewMatch = /^\/api\/shares\/preview\/([^/]+)$/.exec(path);
   if (sharePreviewMatch && method === 'GET') {

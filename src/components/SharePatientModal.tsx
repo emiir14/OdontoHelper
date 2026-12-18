@@ -57,11 +57,18 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
     patientFiles,
     patientShares,
     referralCommissions,
+    loadPatientFiles,
     createPatientShareInvite,
     unlinkPatientShare,
     openConfirm,
     showToast,
   } = useAppStore();
+
+  useEffect(() => {
+    if (patient.id) {
+      void loadPatientFiles(patient.id);
+    }
+  }, [patient.id, loadPatientFiles]);
 
   const [tab, setTab] = useState<'external' | 'internal'>('external');
   const [referralNote, setReferralNote] = useState('');

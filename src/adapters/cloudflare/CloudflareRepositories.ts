@@ -2,6 +2,7 @@ import type {
   IAuthProvider,
   IGlossaryRepository,
   IPatientFileStore,
+  PatientFileStoreAddOptions,
   ISessionRepository,
   ISettingsRepository,
   ITranscriptRepository,
@@ -18,6 +19,7 @@ import type {
   OdontogramRecord,
   Patient,
   PatientFileAttachment,
+  PatientFileUsage,
   PatientShareLink,
   PatientSharePreview,
   Profile,
@@ -31,7 +33,7 @@ import type {
   Workspace,
   WorkspaceSubscription,
 } from '../../core/types';
-import { apiRequest, fetchCloudflareBootstrap } from './CloudflareClient';
+import { apiRequest, apiUploadFormData, fetchCloudflareBootstrap } from './CloudflareClient';
 
 function createCrudRepository<T extends { id: string }>(
   basePath: string,
@@ -228,8 +230,29 @@ export class CloudflarePatientFileStore implements IPatientFileStore {
 
   public async add(
     file: PatientFileAttachment,
-    options?: { thumbDataUrl?: string }
+    options?: PatientFileStoreAddOptions
   ): Promise<PatientFileAttachment | void> {
+    if (options?.fileBlob) {
+      // Subida multipart: el binario viaja sin base64 (+33% menos tráfico).
+      const form = new FormData();
+      form.append('id', file.id);
+      form.append('patientId', file.patientId);
+      form.append('name', file.name);
+      form.append('category', file.category);
+      if (file.capturedAt) form.append('capturedAt', file.capturedAt);
+      if (file.notes) form.append('notes', file.notes);
+      if (file.uploadedBy) form.append('uploadedBy', file.uploadedBy);
+      form.append('file', options.fileBlob, file.name);
+      if (options.thumbBlob) {
+        form.append('thumb', options.thumbBlob, `${file.name}.thumb`);
+      }
+      const res = await apiUploadFormData<{ file?: PatientFileAttachment }>(
+        '/api/patient-files',
+        form,
+        { onProgress: options.onProgress, signal: options.signal }
+      );
+      return res.file;
+    }
     const payload = options?.thumbDataUrl ? { ...file, thumbDataUrl: options.thumbDataUrl } : file;
     const res = await apiRequest<{ file?: PatientFileAttachment }>('/api/patient-files', {
       method: 'POST',
@@ -240,6 +263,13 @@ export class CloudflarePatientFileStore implements IPatientFileStore {
 
   public async delete(id: string): Promise<void> {
     await apiRequest(`/api/patient-files/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  public async getUsage(_workspaceId: string): Promise<PatientFileUsage> {
+    const res = await apiRequest<{ usage: PatientFileUsage }>('/api/patient-files/usage', {
+      method: 'GET',
+    });
+    return res.usage;
   }
 }
 
