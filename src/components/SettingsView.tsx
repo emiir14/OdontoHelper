@@ -11,7 +11,6 @@ import {
   Upload,
   Coins,
   Landmark,
-  Clock,
   FileArchive,
   ShieldCheck,
 } from 'lucide-react';
@@ -60,7 +59,6 @@ export const SettingsView: React.FC = () => {
     importGlossaryBackup,
     workspace,
     workspaceSubscription,
-    recordingQuota,
     transferRequests,
     openTransferModal,
     patients,
@@ -353,70 +351,6 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              {recordingQuota?.dailyLimitSec && (
-                <div className="pt-2 mt-2 border-t border-current/15 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>
-                        Cuota diaria de grabación (Promo Fundadores{' '}
-                        {recordingQuota.foundingSlot ? `#${recordingQuota.foundingSlot}` : ''})
-                      </span>
-                    </span>
-                    <span className="font-mono tabular-nums font-bold">
-                      {Math.floor(recordingQuota.usedSecondsToday / 60)} min /{' '}
-                      {Math.round(recordingQuota.dailyLimitSec / 60)} min hoy
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        recordingQuota.blocked ? 'bg-rose-600' : 'bg-teal-600'
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            (recordingQuota.usedSecondsToday / recordingQuota.dailyLimitSec) * 100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {recordingQuota?.monthlyLimitSec && (
-                <div className="pt-2 mt-2 border-t border-current/15 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Cuota mensual de grabación del plan</span>
-                    </span>
-                    <span className="font-mono tabular-nums font-bold">
-                      {Math.round(((recordingQuota.usedSecondsThisMonth ?? 0) / 3600) * 10) / 10} h /{' '}
-                      {Math.round(recordingQuota.monthlyLimitSec / 3600)} h este mes
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-black/10 dark:bg-white/10 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        recordingQuota.blockedReason === 'monthly' ? 'bg-rose-600' : 'bg-teal-600'
-                      }`}
-                      style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round(
-                            ((recordingQuota.usedSecondsThisMonth ?? 0) /
-                              recordingQuota.monthlyLimitSec) *
-                              100
-                          )
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
 
             {transferRequests.length > 0 && (

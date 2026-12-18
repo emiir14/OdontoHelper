@@ -3,19 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
-  ExternalLink,
   RefreshCw,
   Server,
   ShieldCheck,
-  Zap,
 } from 'lucide-react';
-import {
-  formatQuotaDuration,
-  formatQuotaHours,
-  formatResetClock,
-  formatTimeUntil,
-  resetGroqQuota,
-} from '../../core/transcription/groq/groqQuota';
 import {
   GROQ_MODELS,
   getGroqReadinessIssue,
@@ -25,24 +16,11 @@ import { validateGroqServerConnection } from '../../core/transcription/groq/groq
 import { useAppStore } from '../../store/useAppStore';
 import { Button } from '../ui/Button';
 import { labelCompactClass } from '../ui/uiClasses';
-import { useGroqConfig, useGroqQuota, useGroqServerStatus } from './useGroq';
-
-const TONE_BAR: Record<'ok' | 'warning' | 'empty', string> = {
-  ok: 'bg-teal-500',
-  warning: 'bg-amber-500',
-  empty: 'bg-rose-500',
-};
-
-const TONE_TEXT: Record<'ok' | 'warning' | 'empty', string> = {
-  ok: 'text-teal-700 dark:text-teal-300',
-  warning: 'text-amber-700 dark:text-amber-300',
-  empty: 'text-rose-700 dark:text-rose-300',
-};
+import { useGroqConfig, useGroqServerStatus } from './useGroq';
 
 export const GroqSettingsCard: React.FC = () => {
   const { showToast } = useAppStore();
   const [config, updateConfig] = useGroqConfig();
-  const quota = useGroqQuota(config.model);
   const server = useGroqServerStatus();
 
   const [testing, setTesting] = useState(false);
@@ -50,8 +28,6 @@ export const GroqSettingsCard: React.FC = () => {
 
   const ready = isGroqReady(config);
   const issue = getGroqReadinessIssue(config);
-  const dailyUsedPct = Math.min(100, Math.round(quota.dailyUsedRatio * 100));
-  const hourlyUsedPct = Math.min(100, Math.round(quota.hourlyUsedRatio * 100));
 
   const handleTest = async () => {
     if (!server.available) {
@@ -69,11 +45,6 @@ export const GroqSettingsCard: React.FC = () => {
     setTestResult({ ok: result.ok, message: result.message });
     setTesting(false);
     showToast(result.message, result.ok ? 'success' : 'warning');
-  };
-
-  const handleResetCounter = () => {
-    resetGroqQuota();
-    showToast('Indicador visual de cuota reiniciado', 'info');
   };
 
   return (
@@ -236,130 +207,6 @@ export const GroqSettingsCard: React.FC = () => {
                   </button>
                 );
               })}
-            </div>
-          </div>
-
-          {/* Contador de cupo */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-3.5 sm:p-4 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Zap className={`w-4 h-4 ${TONE_TEXT[quota.tone]}`} />
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  Cupo gratuito de hoy
-                </span>
-              </div>
-              <span
-                className={`text-xs font-mono font-semibold tabular-nums ${TONE_TEXT[quota.tone]}`}
-              >
-                {formatQuotaHours(quota.remainingSecondsToday)} /{' '}
-                {formatQuotaHours(quota.dailyLimitSeconds)}
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              <div className="h-2.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${TONE_BAR[quota.tone]}`}
-                  style={{ width: `${Math.max(2, dailyUsedPct)}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
-                <span>
-                  Usadas {formatQuotaDuration(quota.usedSecondsToday)} de{' '}
-                  {formatQuotaDuration(quota.dailyLimitSeconds)}
-                </span>
-                <span>
-                  Se renueva a las {formatResetClock(quota.dailyResetAt)} (en{' '}
-                  {formatTimeUntil(quota.dailyResetAt)})
-                </span>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-600 dark:text-slate-300">
-                  Límite por hora
-                  {quota.hourlyIsAuthoritative && (
-                    <span className="ml-1.5 text-[9px] font-semibold uppercase tracking-wide text-teal-600 dark:text-teal-400">
-                      real
-                    </span>
-                  )}
-                </span>
-                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                  {formatQuotaHours(quota.remainingSecondsThisHour)} /{' '}
-                  {formatQuotaHours(quota.hourlyLimitSeconds)}
-                </span>
-              </div>
-              <div className="h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    hourlyUsedPct >= 80 ? 'bg-amber-500' : 'bg-teal-500'
-                  }`}
-                  style={{ width: `${Math.max(2, hourlyUsedPct)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Historial de 7 días */}
-            <div className="pt-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5">
-                Últimos 7 días
-              </div>
-              <div className="flex items-end gap-1 h-10">
-                {quota.history.map((day) => {
-                  const ratio =
-                    quota.dailyLimitSeconds > 0
-                      ? Math.min(1, day.seconds / quota.dailyLimitSeconds)
-                      : 0;
-                  const height = Math.max(6, Math.round(ratio * 100));
-                  const isToday = day.dayKey === quota.history[quota.history.length - 1]?.dayKey;
-                  return (
-                    <div
-                      key={day.dayKey}
-                      className="flex-1 flex flex-col items-center justify-end h-full"
-                      title={`${day.dayKey}: ${formatQuotaDuration(day.seconds)}`}
-                    >
-                      <div
-                        className={`w-full rounded-t ${
-                          isToday ? 'bg-teal-500' : 'bg-teal-500/35 dark:bg-teal-400/30'
-                        }`}
-                        style={{ height: `${height}%` }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex justify-between text-[9px] text-slate-400 dark:text-slate-500 mt-1">
-                <span>hace 6 días</span>
-                <span>hoy</span>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/70 dark:border-slate-800">
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[280px] leading-relaxed">
-                La clave es compartida por toda la instalación: la barra por hora usa el dato real
-                del servicio en la nube y el total diario es una estimación visual de esta sesión,
-                incluyendo el mínimo facturado de 10 s por envío.
-              </p>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleResetCounter}
-                  className="px-2 py-1 rounded-lg text-[10px] font-medium text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors min-h-[28px]"
-                  title="Reinicia el indicador visual sin afectar tu cupo real en la nube"
-                >
-                  Reiniciar contador
-                </button>
-                <a
-                  href="https://console.groq.com/settings/limits"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition-colors min-h-[28px]"
-                >
-                  Ver límites
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
             </div>
           </div>
 

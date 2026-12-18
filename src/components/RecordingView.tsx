@@ -46,27 +46,6 @@ export const RecordingView: React.FC = () => {
   const cloudReady =
     groqConfig.enabled && groqConfig.consentAccepted && groqServer.available;
   const missingCloudSeconds = Math.max(0, 5 - recordingDurationSec);
-  const dailyLimitSec =
-    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
-      ? recordingQuota.dailyLimitSec
-      : null;
-  const projectedDailyUsedSec = dailyLimitSec
-    ? Math.min(dailyLimitSec, recordingQuota!.usedSecondsToday + recordingDurationSec)
-    : 0;
-  const remainingDailySec = dailyLimitSec
-    ? Math.max(0, dailyLimitSec - projectedDailyUsedSec)
-    : null;
-  const monthlyLimitSec =
-    !dailyLimitSec && recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
-      ? recordingQuota.monthlyLimitSec
-      : null;
-  const baseMonthUsedSec = recordingQuota?.usedSecondsThisMonth ?? recordingQuota?.usedSecondsToday ?? 0;
-  const projectedMonthlyUsedSec = monthlyLimitSec
-    ? Math.min(monthlyLimitSec, baseMonthUsedSec + recordingDurationSec)
-    : 0;
-  const remainingMonthlySec = monthlyLimitSec
-    ? Math.max(0, monthlyLimitSec - projectedMonthlyUsedSec)
-    : null;
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -170,46 +149,6 @@ export const RecordingView: React.FC = () => {
             <span>
               <span className="font-semibold">Dictado en la nube:</span> necesita al menos 5
               segundos de voz. Llevás {recordingDurationSec} s, faltan {missingCloudSeconds} s.
-            </span>
-          </div>
-        )}
-
-        {dailyLimitSec !== null && remainingDailySec !== null && (
-          <div
-            className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs font-mono tabular-nums ${
-              remainingDailySec <= 60
-                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                : remainingDailySec <= 300
-                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            <span className="font-sans font-semibold">
-              Tope diario Promo Fundadores (1 h/día)
-            </span>
-            <span>
-              Usado hoy: {formatLargeTimer(projectedDailyUsedSec)} /{' '}
-              {formatLargeTimer(dailyLimitSec)} · Restan {formatLargeTimer(remainingDailySec)}
-            </span>
-          </div>
-        )}
-
-        {monthlyLimitSec !== null && remainingMonthlySec !== null && (
-          <div
-            className={`p-3.5 rounded-2xl border text-xs flex flex-wrap items-center justify-between gap-2 shadow-xs font-mono tabular-nums ${
-              remainingMonthlySec <= 300
-                ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200'
-                : remainingMonthlySec <= 1800
-                ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-                : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-700 dark:text-slate-200'
-            }`}
-          >
-            <span className="font-sans font-semibold">
-              Cupo mensual del plan ({Math.round(monthlyLimitSec / 3600)} h/mes)
-            </span>
-            <span>
-              Usado este mes: {formatLargeTimer(projectedMonthlyUsedSec)} /{' '}
-              {formatLargeTimer(monthlyLimitSec)} · Restan {formatLargeTimer(remainingMonthlySec)}
             </span>
           </div>
         )}

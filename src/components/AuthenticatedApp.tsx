@@ -2,7 +2,6 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Menu, Sun, Moon, RotateCw } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import { CloudConsentModal } from './groq/CloudConsentModal';
-import { GroqQuotaChip } from './groq/GroqQuotaChip';
 import { OnboardingModal } from './OnboardingModal';
 import { ShareInviteModal } from './ShareInviteModal';
 import { OdontoHelperLogo, Sidebar } from './Sidebar';
@@ -386,8 +385,6 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
             </div>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              <GroqQuotaChip onClick={() => guardNavigation(() => setView('settings'))} />
-
               <button
                 type="button"
                 onClick={() => guardNavigation(() => setView('profile'))}

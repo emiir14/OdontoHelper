@@ -39,29 +39,6 @@ export const HomeView: React.FC = () => {
 
   const quotaBlocked = Boolean(recordingQuota?.blocked);
   const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
-  const dailyLimitMin =
-    recordingQuota?.dailyLimitSec != null
-      ? Math.round(recordingQuota.dailyLimitSec / 60)
-      : null;
-  const usedDailyMin = recordingQuota
-    ? Math.floor(recordingQuota.usedSecondsToday / 60)
-    : 0;
-  const remainingDailyMin =
-    recordingQuota?.remainingSecondsToday != null
-      ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
-      : null;
-  const monthlyLimitHours =
-    recordingQuota?.monthlyLimitSec != null
-      ? Math.round(recordingQuota.monthlyLimitSec / 3600)
-      : null;
-  const usedMonthlyHours =
-    recordingQuota?.usedSecondsThisMonth != null
-      ? Math.round((recordingQuota.usedSecondsThisMonth / 3600) * 10) / 10
-      : 0;
-  const remainingMonthlyHours =
-    recordingQuota?.remainingSecondsThisMonth != null
-      ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
-      : null;
 
   const [searchQuery, setSearchQuery] = useState('');
   const statusFilter: 'all' | 'recorded' | 'transcribing' | 'completed' =
@@ -184,104 +161,6 @@ export const HomeView: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {/* Monthly Plan Recording Cap Banner (50h / 75h / 200h) */}
-      {dailyLimitMin === null && monthlyLimitHours !== null && (
-        <div
-          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-            quotaBlocked
-              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
-              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-800 dark:text-slate-200'
-          }`}
-        >
-          <div className="flex items-start sm:items-center gap-2.5">
-            {quotaBlocked ? (
-              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
-            ) : (
-              <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
-            )}
-            <div>
-              <div className="font-semibold">
-                {quotaBlocked ? quotaCopy.headline : 'Cupo mensual de grabación'}
-              </div>
-              <p className="text-[11px] opacity-85">
-                {quotaBlocked
-                  ? quotaCopy.detail
-                  : `Tu plan incluye hasta ${monthlyLimitHours} h de grabación al mes. Quedan ${remainingMonthlyHours} h disponibles este mes.`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-            <span className="font-bold">
-              {usedMonthlyHours} / {monthlyLimitHours} h
-            </span>
-            <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  quotaBlocked ? 'bg-rose-600' : 'bg-teal-600'
-                }`}
-                style={{
-                  width: `${Math.min(
-                    100,
-                    Math.round((usedMonthlyHours / Math.max(1, monthlyLimitHours)) * 100)
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Founding-5 Daily Recording Cap Banner */}
-      {dailyLimitMin !== null && (
-        <div
-          className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
-            quotaBlocked
-              ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-900/70 text-rose-900 dark:text-rose-100'
-              : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800/80 text-slate-800 dark:text-slate-200'
-          }`}
-        >
-          <div className="flex items-start sm:items-center gap-2.5">
-            {quotaBlocked ? (
-              <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
-            ) : (
-              <Clock className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5 sm:mt-0" />
-            )}
-            <div>
-              <div className="font-semibold">
-                {quotaBlocked
-                  ? 'Límite diario de 1 hora de grabación alcanzado'
-                  : 'Promo Fundadores · Cupo diario de grabación'}
-              </div>
-              <p className="text-[11px] opacity-85">
-                {quotaBlocked
-                  ? 'Completaste los 60 minutos diarios incluidos en tu mes gratis. La grabación se desbloquea automáticamente mañana.'
-                  : `Tu mes gratis incluye hasta ${dailyLimitMin} min diarios de grabación. Quedan ${remainingDailyMin} min disponibles hoy.`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-            <span className="font-bold">
-              {usedDailyMin} / {dailyLimitMin} min
-            </span>
-            <div className="w-28 h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full rounded-full transition-all ${
-                  quotaBlocked ? 'bg-rose-600' : 'bg-teal-600'
-                }`}
-                style={{
-                  width: `${Math.min(
-                    100,
-                    Math.round((usedDailyMin / Math.max(1, dailyLimitMin)) * 100)
-                  )}%`,
-                }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Consultas recientes: archivo clínico separado del grabador */}
       <div className="space-y-3">

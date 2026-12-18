@@ -204,8 +204,6 @@ export const PatientSearchView: React.FC = () => {
     patientFiles,
     patientFilesLoading,
     patientFilesCloudError,
-    patientFilesUsage,
-    loadPatientFilesUsage,
     patientIndexes,
     patientShares,
     referralCommissions,
@@ -354,12 +352,6 @@ export const PatientSearchView: React.FC = () => {
         : undefined,
     [patientIndexes, patients, selectedPatientId]
   );
-
-  useEffect(() => {
-    if (selectedPatient && selectedPatientSubView === 'archivos') {
-      void loadPatientFilesUsage();
-    }
-  }, [selectedPatient, selectedPatientSubView, loadPatientFilesUsage]);
 
   const activeAcceptedSharePatientIds = useMemo(
     () =>
@@ -2864,36 +2856,6 @@ export const PatientSearchView: React.FC = () => {
                             style={{ width: `${Math.max(2, uploadProgress)}%` }}
                           />
                         </div>
-                      </div>
-                    )}
-
-                    {patientFilesUsage && !uploadingFile && (
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span>
-                            Almacenamiento clínico: {(patientFilesUsage.usedBytes / (1024 * 1024)).toFixed(1)} MB de{' '}
-                            {(patientFilesUsage.quotaBytes / (1024 * 1024 * 1024)).toFixed(1)} GB ({patientFilesUsage.percent}%)
-                          </span>
-                          {patientFilesUsage.full && (
-                            <span className="font-semibold text-rose-600 dark:text-rose-400">Cuota completa</span>
-                          )}
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                          <div
-                            className={`h-full ${patientFilesUsage.full ? 'bg-rose-500' : patientFilesUsage.warning ? 'bg-amber-500' : 'bg-teal-600'}`}
-                            style={{ width: `${Math.min(100, Math.max(1, patientFilesUsage.percent))}%` }}
-                          />
-                        </div>
-                        {patientFilesUsage.warning && !patientFilesUsage.full && (
-                          <p className="text-[11px] text-amber-700 dark:text-amber-300">
-                            Queda poco espacio de almacenamiento. Considerá ampliar la cuota o descargar un respaldo.
-                          </p>
-                        )}
-                        {patientFilesUsage.full && (
-                          <p className="text-[11px] text-rose-700 dark:text-rose-300">
-                            La cuota de archivos está completa. Eliminá archivos antiguos o solicitá ampliar la cuota.
-                          </p>
-                        )}
                       </div>
                     )}
 

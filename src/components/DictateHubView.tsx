@@ -1,37 +1,12 @@
 import React from 'react';
 import { Mic } from 'lucide-react';
-import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 import { DetailView } from './DetailView';
 import { HomeView } from './HomeView';
 import { RecordingView } from './RecordingView';
 
 export const DictateHubView: React.FC = () => {
-  const { currentView, recordingQuota } = useAppStore();
-
-  const hasDailyLimit = Boolean(
-    recordingQuota?.dailyLimitSec && recordingQuota.dailyLimitSec > 0
-  );
-  const hasMonthlyLimit = Boolean(
-    recordingQuota?.monthlyLimitSec && recordingQuota.monthlyLimitSec > 0
-  );
-  const limitMin =
-    recordingQuota?.dailyLimitSec != null
-      ? Math.round(recordingQuota.dailyLimitSec / 60)
-      : 60;
-  const remainingMin =
-    recordingQuota?.remainingSecondsToday != null
-      ? Math.max(0, Math.ceil(recordingQuota.remainingSecondsToday / 60))
-      : limitMin;
-  const limitHours =
-    recordingQuota?.monthlyLimitSec != null
-      ? Math.round(recordingQuota.monthlyLimitSec / 3600)
-      : 0;
-  const remainingHours =
-    recordingQuota?.remainingSecondsThisMonth != null
-      ? Math.max(0, Math.round((recordingQuota.remainingSecondsThisMonth / 3600) * 10) / 10)
-      : limitHours;
-  const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);
+  const { currentView } = useAppStore();
 
   return (
     <div className="flex flex-col h-full">
@@ -42,18 +17,6 @@ export const DictateHubView: React.FC = () => {
               <Mic className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
               <span>Grabaciones y dictado</span>
             </div>
-
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-              {hasDailyLimit
-                ? recordingQuota?.blocked
-                  ? quotaCopy.shortBadge
-                  : `Restan ${remainingMin} / ${limitMin} min hoy`
-                : hasMonthlyLimit
-                ? recordingQuota?.blocked
-                  ? quotaCopy.shortBadge
-                  : `Restan ${remainingHours} / ${limitHours} h este mes`
-                : 'Transcripción por voz'}
-            </span>
           </div>
         </div>
       )}
