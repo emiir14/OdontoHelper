@@ -98,14 +98,6 @@ export const LOGIN_ROUTE = '/login';
 export const SIGNUP_ROUTE = '/registro';
 export const DEFAULT_AUTHENTICATED_ROUTE = '/inicio';
 
-export const PUBLIC_MARKETING_ROUTES: PublicMarketingRoute[] = [
-  'landing',
-  'funciones',
-  'dictado-por-voz',
-  'planes',
-  'preguntas-frecuentes',
-];
-
 const REPORT_IDS = new Set<string>([
   'caja',
   'generado',

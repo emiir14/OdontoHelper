@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { resolvePractitionerDisplay, toLocalIsoDate } from '../core/clinic/clinicHelpers';
 import { REPORT_DEFINITIONS, ReportTypeId } from '../core/clinic/reportEngine';
+import { useShallow } from 'zustand/react/shallow';
 import { AppView, useAppStore } from '../store/useAppStore';
 
 interface SidebarProps {
@@ -138,7 +139,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
     selectPatient,
     isRecording,
     guardNavigation,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      currentView: s.currentView,
+      setView: s.setView,
+      activeReportType: s.activeReportType,
+      setReportType: s.setReportType,
+      patients: s.patients,
+      providers: s.providers,
+      appointments: s.appointments,
+      labOrders: s.labOrders,
+      treatmentCatalog: s.treatmentCatalog,
+      professionals: s.professionals,
+      activeProfessionalId: s.activeProfessionalId,
+      profile: s.profile,
+      selectPatient: s.selectPatient,
+      isRecording: s.isRecording,
+      guardNavigation: s.guardNavigation,
+    }))
+  );
 
   const practitioner = resolvePractitionerDisplay(professionals, activeProfessionalId, profile);
 

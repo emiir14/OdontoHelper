@@ -34,6 +34,20 @@ describe('preparePatientFileForUpload (client preparation)', () => {
     ).rejects.toThrow('15 MB');
   });
 
+  it('rechaza fotos clínicas de más de 15 MB antes de intentar optimizarlas', async () => {
+    const createImageBitmapSpy = vi.fn();
+    vi.stubGlobal('createImageBitmap', createImageBitmapSpy);
+    const bytes = new Uint8Array(15 * 1024 * 1024 + 1);
+    bytes.set([0xff, 0xd8, 0xff, 0xe0], 0);
+    await expect(
+      preparePatientFileForUpload(
+        makeFile('foto_gigante.jpg', bytes, 'image/jpeg'),
+        'foto_clinica'
+      )
+    ).rejects.toThrow('15 MB');
+    expect(createImageBitmapSpy).not.toHaveBeenCalled();
+  });
+
   it('rechaza formatos desconocidos con el mensaje compartido', async () => {
     const bytes = new TextEncoder().encode('<html>no es un archivo clínico</html>');
     await expect(

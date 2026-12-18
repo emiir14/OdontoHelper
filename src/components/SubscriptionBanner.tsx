@@ -1,16 +1,8 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Clock, Landmark, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { evaluateSubscriptionStatus } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
-
-function formatAlertBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const gib = 1024 * 1024 * 1024;
-  const mib = 1024 * 1024;
-  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GB`;
-  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MB`;
-  return `${Math.round(bytes / 1024)} KB`;
-}
 
 export const SubscriptionBanner: React.FC = () => {
   const {
@@ -19,8 +11,15 @@ export const SubscriptionBanner: React.FC = () => {
     patientFilesUsage,
     transferRequests,
     openTransferModal,
-    setView,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      workspaceSubscription: s.workspaceSubscription,
+      recordingQuota: s.recordingQuota,
+      patientFilesUsage: s.patientFilesUsage,
+      transferRequests: s.transferRequests,
+      openTransferModal: s.openTransferModal,
+    }))
+  );
   const [dismissedOkTrial, setDismissedOkTrial] = useState(false);
 
   if (!workspaceSubscription) return null;
@@ -34,11 +33,10 @@ export const SubscriptionBanner: React.FC = () => {
   const quotaAlerts: string[] = [];
 
   if (patientFilesUsage && (patientFilesUsage.warning || patientFilesUsage.full)) {
-    const pct = Math.round(patientFilesUsage.percent);
     quotaAlerts.push(
       patientFilesUsage.full
-        ? `Almacenamiento clínico completo: ${formatAlertBytes(patientFilesUsage.usedBytes)} de ${formatAlertBytes(patientFilesUsage.quotaBytes)} (${pct} %).`
-        : `Almacenamiento clínico cerca del tope: ${pct} % usado (${formatAlertBytes(patientFilesUsage.usedBytes)} de ${formatAlertBytes(patientFilesUsage.quotaBytes)}).`
+        ? 'El almacenamiento clínico del consultorio está completo.'
+        : 'El almacenamiento clínico del consultorio está cerca del tope.'
     );
   }
 
@@ -50,8 +48,8 @@ export const SubscriptionBanner: React.FC = () => {
     if (pct >= 80) {
       quotaAlerts.push(
         recordingQuota.blockedReason === 'daily' || recordingQuota.blocked
-          ? 'Cupo diario de grabación agotado.'
-          : `Grabación diaria cerca del tope: ${pct} % del cupo usado.`
+          ? 'El cupo diario de grabación está agotado.'
+          : 'El cupo diario de grabación está cerca del tope.'
       );
     }
   }
@@ -66,8 +64,8 @@ export const SubscriptionBanner: React.FC = () => {
     if (pct >= 80) {
       quotaAlerts.push(
         recordingQuota.blockedReason === 'monthly' || recordingQuota.blocked
-          ? 'Cupo mensual de grabación agotado.'
-          : `Grabación mensual cerca del tope: ${pct} % del cupo usado.`
+          ? 'El cupo mensual de grabación está agotado.'
+          : 'El cupo mensual de grabación está cerca del tope.'
       );
     }
   }
@@ -100,17 +98,13 @@ export const SubscriptionBanner: React.FC = () => {
           <div className="max-w-7xl mx-auto flex flex-wrap items-center gap-x-3 gap-y-1">
             <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600 dark:text-rose-400" />
             {quotaAlerts.map((text) => (
-              <span key={text} className="font-semibold tabular-nums">
+              <span key={text} className="font-semibold">
                 {text}
               </span>
             ))}
-            <button
-              type="button"
-              onClick={() => setView('profile')}
-              className="font-semibold underline underline-offset-2 hover:text-rose-900 dark:hover:text-rose-200 cursor-pointer"
-            >
-              Ver consumo en Mi Perfil
-            </button>
+            <span className="text-rose-600 dark:text-rose-400">
+              Revisá Mi Perfil para ver el detalle.
+            </span>
           </div>
         </div>
       )}

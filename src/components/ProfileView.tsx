@@ -3,6 +3,7 @@ import { Clock, HardDrive, KeyRound, LogOut, ShieldCheck, Stethoscope, User } fr
 import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
 import { resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
+import { formatBytes } from '../core/utils/formatBytes';
 import { useAppStore } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import {
@@ -13,17 +14,6 @@ import {
   pageSubtitleClass,
   pageTitleClass,
 } from './ui/uiClasses';
-
-function formatQuotaBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const gib = 1024 * 1024 * 1024;
-  const mib = 1024 * 1024;
-  const kib = 1024;
-  if (bytes >= gib) return `${(bytes / gib).toFixed(2)} GB`;
-  if (bytes >= mib) return `${(bytes / mib).toFixed(1)} MB`;
-  if (bytes >= kib) return `${(bytes / kib).toFixed(1)} KB`;
-  return `${Math.round(bytes)} B`;
-}
 
 export const ProfileView: React.FC = () => {
   const {
@@ -296,8 +286,8 @@ export const ProfileView: React.FC = () => {
             {patientFilesUsage && (
               <>
                 <div className="text-[11px] text-slate-600 dark:text-slate-300 tabular-nums">
-                  {formatQuotaBytes(patientFilesUsage.usedBytes)} de{' '}
-                  {formatQuotaBytes(patientFilesUsage.quotaBytes)} ·{' '}
+                  {formatBytes(patientFilesUsage.usedBytes)} de{' '}
+                  {formatBytes(patientFilesUsage.quotaBytes)} ·{' '}
                   {patientFilesUsage.fileCount}{' '}
                   {patientFilesUsage.fileCount === 1 ? 'archivo' : 'archivos'}
                 </div>

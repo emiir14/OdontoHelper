@@ -1,5 +1,4 @@
 import type {
-  IAuthProvider,
   IGlossaryRepository,
   IPatientFileStore,
   ISessionRepository,
@@ -18,7 +17,6 @@ import {
   cfTreatmentCatalogRepo,
   cfTreatmentPlanRepo,
   CloudflareActivityRepository,
-  CloudflareAuthProvider,
   CloudflareGlossaryRepository,
   CloudflarePatientFileStore,
   CloudflarePatientShareRepository,
@@ -39,7 +37,6 @@ export class CloudRequiredPatientFileError extends Error {
 }
 
 export const sharedAudioStore = new MemoryAudioStore();
-export const sharedAuthProvider: IAuthProvider = new CloudflareAuthProvider();
 export const sharedSessionRepo: ISessionRepository = new CloudflareSessionRepository();
 export const sharedTranscriptRepo: ITranscriptRepository = new CloudflareTranscriptRepository();
 export const sharedSettingsRepo: ISettingsRepository = new CloudflareSettingsRepository();

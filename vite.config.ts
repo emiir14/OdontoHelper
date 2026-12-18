@@ -102,7 +102,26 @@ export default defineConfig(({ mode }) => {
           clientsClaim: false,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
-          globPatterns: ['**/*.{js,css,html}'],
+          // Precarga solo el shell público (entrada + CSS). Los chunks de vistas
+          // clínicas se cachean bajo demanda al visitarlos, para no descargar
+          // ~1,3 MB en la primera visita a la landing.
+          globPatterns: ['index.html', 'manifest.webmanifest', 'assets/index-*.js', 'assets/index-*.css'],
+          runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.(?:js|css|woff2?|png|jpe?g|webp|svg)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'odontohelper-assets-v1',
+                expiration: {
+                  maxEntries: 80,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: false,

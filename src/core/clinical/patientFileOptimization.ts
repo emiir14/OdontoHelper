@@ -135,6 +135,9 @@ export async function preparePatientFileForUpload(
   file: File,
   category: PatientFileCategory
 ): Promise<PreparedPatientFile> {
+  if (file.size > MAX_PATIENT_FILE_BYTES) {
+    throw new PatientFileValidationError('El archivo supera el límite de 15 MB por archivo.');
+  }
   const header = await readHeaderBytes(file);
   const detectedMime = detectAllowedPatientFileMime(header);
   const heic = isHeicBytes(header);
@@ -197,9 +200,6 @@ export async function preparePatientFileForUpload(
 
   if (heic) {
     throw new PatientFileValidationError(HEIC_FORMAT_ERROR_MESSAGE);
-  }
-  if (file.size > MAX_PATIENT_FILE_BYTES) {
-    throw new PatientFileValidationError('El archivo supera el límite de 15 MB por archivo.');
   }
   if (!detectedMime) {
     throw new PatientFileValidationError(PATIENT_FILE_FORMAT_ERROR_MESSAGE);

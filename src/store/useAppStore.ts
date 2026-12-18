@@ -95,7 +95,6 @@ import {
   refreshGroqServerStatus,
   writeGroqConfig,
 } from '../core/transcription/groq/groqConfig';
-import { formatQuotaDuration, getGroqQuotaSnapshot } from '../core/transcription/groq/groqQuota';
 import { PipelineProgress, TranscriptionPipeline } from '../core/transcription/pipeline';
 import {
   ActivityActionType,
@@ -995,6 +994,7 @@ export const useAppStore = create<AppState>((set, get) => {
         patientIndexes,
         workspaceSubscription: boot.subscription,
         recordingQuota: boot.recordingQuota ?? null,
+        patientFilesUsage: get().workspace?.id === ws.id ? get().patientFilesUsage : null,
         transferRequests: boot.transferRequests || [],
         unclosedSession: unclosed,
         showOnboarding,
@@ -1004,6 +1004,7 @@ export const useAppStore = create<AppState>((set, get) => {
           ? {}
           : { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }),
       });
+      void get().loadPatientFilesUsage();
 
       if (selectedPatId) {
         await get().loadPatientFiles(selectedPatId);
@@ -1081,6 +1082,7 @@ export const useAppStore = create<AppState>((set, get) => {
       patientFiles: [],
       patientFilesLoading: false,
       patientFilesCloudError: null,
+      patientFilesUsage: null,
       patientIndexes: EMPTY_PATIENT_INDEXES,
       selectedPatientId: null,
       selectedPatientSubView: 'overview',
@@ -1365,6 +1367,7 @@ export const useAppStore = create<AppState>((set, get) => {
         ? {}
         : { patientFiles: [], patientFilesCloudError: null, patientFilesLoading: false }),
     });
+    void get().loadPatientFilesUsage();
 
     if (selectedPatId) {
       await get().loadPatientFiles(selectedPatId);
@@ -1433,11 +1436,14 @@ export const useAppStore = create<AppState>((set, get) => {
 
   startRecording: async (reference = '', consentGiven = true, options = {}) => {
     if (get().isRecordingQuotaBlocked()) {
-      get().showToast(
-        getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
-        'warning'
-      );
-      return;
+      await get().syncRecordingQuota();
+      if (get().isRecordingQuotaBlocked()) {
+        get().showToast(
+          getRecordingBlockedMessage(get().workspaceSubscription, get().recordingQuota),
+          'warning'
+        );
+        return;
+      }
     }
 
     if (requiresCloudConsent()) {
@@ -2045,20 +2051,7 @@ export const useAppStore = create<AppState>((set, get) => {
         });
       } else {
         set({ activeIntakeRecordingTarget: null });
-        const runInfo = pipeline.getLastRunInfo();
-        if (runInfo) {
-          const quotaSnapshot = getGroqQuotaSnapshot(
-            runInfo.cloudModel || 'whisper-large-v3-turbo'
-          );
-          get().showToast(
-            `Transcrito con Groq (${formatQuotaDuration(runInfo.usedSeconds)} de audio). Quedan ${formatQuotaDuration(
-              quotaSnapshot.remainingSecondsToday
-            )} gratis hoy.`,
-            'success'
-          );
-        } else {
-          get().showToast('Transcripción completada con éxito', 'success');
-        }
+        get().showToast('Transcripción completada con éxito', 'success');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error en la transcripción';

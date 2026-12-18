@@ -18,6 +18,7 @@ import {
   sanitizeInternalNextPath,
 } from '../core/routing/appRoutes';
 import { applyPrivateNoIndexMetadata } from '../core/seo/seoManager';
+import { useShallow } from 'zustand/react/shallow';
 import { AppView, useAppStore } from '../store/useAppStore';
 
 const ActivityLogView = lazy(() =>
@@ -139,7 +140,37 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
     activeProfessionalId,
     profile,
     workspace,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      currentView: s.currentView,
+      activeReportType: s.activeReportType,
+      currentSessionId: s.currentSessionId,
+      selectedPatientId: s.selectedPatientId,
+      selectedPatientSubView: s.selectedPatientSubView,
+      editingPatientId: s.editingPatientId,
+      editingProviderId: s.editingProviderId,
+      selectedAgendaDate: s.selectedAgendaDate,
+      shareInviteToken: s.shareInviteToken,
+      postLoginRedirect: s.postLoginRedirect,
+      moduleQuery: s.moduleQuery,
+      applyParsedRoute: s.applyParsedRoute,
+      setPostLoginRedirect: s.setPostLoginRedirect,
+      setView: s.setView,
+      init: s.init,
+      initGoogleCalendarListener: s.initGoogleCalendarListener,
+      authRequired: s.authRequired,
+      isRecording: s.isRecording,
+      transcribingSessionId: s.transcribingSessionId,
+      dirtyDraftKeys: s.dirtyDraftKeys,
+      guardNavigation: s.guardNavigation,
+      settings: s.settings,
+      updateSettings: s.updateSettings,
+      professionals: s.professionals,
+      activeProfessionalId: s.activeProfessionalId,
+      profile: s.profile,
+      workspace: s.workspace,
+    }))
+  );
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -161,6 +192,26 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
     if (authRequired || !workspaceId) return;
     return initGoogleCalendarListener();
   }, [authRequired, workspaceId, initGoogleCalendarListener]);
+
+  // Al volver a la pestaña (posible cambio de día/mes o consumo desde otro
+  // dispositivo) refrescamos los cupos para que la alerta roja y los bloqueos
+  // usen siempre datos vigentes.
+  useEffect(() => {
+    if (authRequired || !workspaceId) return;
+    const refreshQuotas = () => {
+      if (document.visibilityState === 'hidden') return;
+      const state = useAppStore.getState();
+      void state.syncRecordingQuota();
+      void state.loadPatientFilesUsage();
+    };
+    const onVisibilityChange = () => refreshQuotas();
+    window.addEventListener('focus', refreshQuotas);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', refreshQuotas);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [authRequired, workspaceId]);
 
   useEffect(() => {
     const initialParsed = parseAppLocation(window.location.pathname, window.location.search);

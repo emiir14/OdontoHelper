@@ -1,5 +1,4 @@
 import type {
-  IAuthProvider,
   IGlossaryRepository,
   IPatientFileStore,
   PatientFileStoreAddOptions,
@@ -69,18 +68,6 @@ function createCrudRepository<T extends { id: string }>(
       return res[itemKey];
     },
   };
-}
-
-export class CloudflareAuthProvider implements IAuthProvider {
-  public async getCurrentWorkspace(): Promise<Workspace> {
-    const res = await apiRequest<{ workspace: Workspace }>('/api/auth/me', { method: 'GET' });
-    return res.workspace;
-  }
-
-  public async getCurrentProfile(): Promise<Profile> {
-    const res = await apiRequest<{ profile: Profile }>('/api/auth/me', { method: 'GET' });
-    return res.profile;
-  }
 }
 
 export class CloudflareSessionRepository implements ISessionRepository {

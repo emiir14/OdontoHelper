@@ -11,6 +11,7 @@ import {
   UserPlus,
   Cloud,
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { useGroqConfig, useGroqServerStatus } from './groq/useGroq';
 import { NextPatientNameModal } from './NextPatientNameModal';
@@ -37,7 +38,30 @@ export const RecordingView: React.FC = () => {
     pendingNextPatientModal,
     recordingQuota,
     activeIntakeRecordingTarget,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      activeSession: s.activeSession,
+      recordingDurationSec: s.recordingDurationSec,
+      dayPatientIndex: s.dayPatientIndex,
+      isPaused: s.isPaused,
+      appendingToSessionId: s.appendingToSessionId,
+      vu: s.vu,
+      lastSavedAt: s.lastSavedAt,
+      silenceWarning: s.silenceWarning,
+      trackDisconnectedWarning: s.trackDisconnectedWarning,
+      wakeLockActive: s.wakeLockActive,
+      pauseRecording: s.pauseRecording,
+      resumeRecording: s.resumeRecording,
+      nextPatient: s.nextPatient,
+      stopRecording: s.stopRecording,
+      discardRecording: s.discardRecording,
+      openConfirm: s.openConfirm,
+      storageUsage: s.storageUsage,
+      pendingNextPatientModal: s.pendingNextPatientModal,
+      recordingQuota: s.recordingQuota,
+      activeIntakeRecordingTarget: s.activeIntakeRecordingTarget,
+    }))
+  );
 
   const [secondsSinceLastSave, setSecondsSinceLastSave] = useState(0);
 

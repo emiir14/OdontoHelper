@@ -10,6 +10,7 @@ import {
   detectAllowedPatientFileMime,
   HEIC_FORMAT_ERROR_MESSAGE,
   isHeicBytes,
+  isPreviewablePatientFileMime,
   MAX_PATIENT_FILE_BYTES,
   MAX_PATIENT_FILE_THUMB_BYTES,
   normalizePatientFileName,
@@ -587,10 +588,6 @@ function buildPatientFileContentResponse(input: {
     status: range ? 206 : 200,
     headers,
   });
-}
-
-function isPreviewablePatientMime(mimeType: string): boolean {
-  return mimeType.startsWith('image/') || mimeType === 'application/pdf';
 }
 
 function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
@@ -4462,7 +4459,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const disposition: 'inline' | 'attachment' =
       variant === 'thumb'
         ? 'inline'
-        : isPreviewablePatientMime(mimeType)
+        : isPreviewablePatientFileMime(mimeType)
           ? 'inline'
           : 'attachment';
     const total = Math.max(0, Number(row.size_bytes || 0));

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { registerSW } from 'virtual:pwa-register';
-import { useAppStore } from '../store/useAppStore';
 
 const UPDATE_CHECK_INTERVAL_MS = 15 * 60 * 1000;
 
@@ -57,7 +56,10 @@ export function PwaUpdatePrompt() {
 
   if (!needRefresh) return null;
 
-  const applyUpdate = () => {
+  const applyUpdate = async () => {
+    // Import dinámico: el aviso de actualización vive en el bundle público y no
+    // debe arrastrar el store clínico completo a la landing.
+    const { useAppStore } = await import('../store/useAppStore');
     const state = useAppStore.getState();
     if (state.isRecording || state.transcribingSessionId) {
       state.showToast(
@@ -100,7 +102,7 @@ export function PwaUpdatePrompt() {
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={applyUpdate}
+              onClick={() => void applyUpdate()}
               className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors min-h-[34px]"
             >
               <RefreshCw className="h-3.5 w-3.5" />
