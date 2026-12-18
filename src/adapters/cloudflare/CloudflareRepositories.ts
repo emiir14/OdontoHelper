@@ -226,11 +226,16 @@ export class CloudflarePatientFileStore implements IPatientFileStore {
     return res.files || [];
   }
 
-  public async add(file: PatientFileAttachment): Promise<void> {
-    await apiRequest('/api/patient-files', {
+  public async add(
+    file: PatientFileAttachment,
+    options?: { thumbDataUrl?: string }
+  ): Promise<PatientFileAttachment | void> {
+    const payload = options?.thumbDataUrl ? { ...file, thumbDataUrl: options.thumbDataUrl } : file;
+    const res = await apiRequest<{ file?: PatientFileAttachment }>('/api/patient-files', {
       method: 'POST',
-      body: JSON.stringify(file),
+      body: JSON.stringify(payload),
     });
+    return res.file;
   }
 
   public async delete(id: string): Promise<void> {

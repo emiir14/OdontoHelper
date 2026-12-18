@@ -687,6 +687,7 @@ interface AppState {
     mimeType: string;
     sizeBytes: number;
     dataUrl: string;
+    thumbDataUrl?: string;
     notes?: string;
     capturedAt?: string;
   }) => Promise<PatientFileAttachment | null>;
@@ -3649,8 +3650,12 @@ export const useAppStore = create<AppState>((set, get) => {
       capturedAt: input.capturedAt || toLocalIsoDate(),
       createdAt: Date.now(),
     };
+    let saved: PatientFileAttachment | void;
     try {
-      await patientFileStore.add(file);
+      saved = await patientFileStore.add(
+        file,
+        input.thumbDataUrl ? { thumbDataUrl: input.thumbDataUrl } : undefined
+      );
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -3660,13 +3665,30 @@ export const useAppStore = create<AppState>((set, get) => {
       get().showToast(msg, 'warning');
       return null;
     }
+    const storedFile = saved ?? file;
+    const deduplicated = Boolean(saved && saved.id !== file.id);
     set((s) => ({
-      patientFiles: [file, ...s.patientFiles],
+      patientFiles: [
+        storedFile,
+        ...s.patientFiles.filter((existing) => existing.id !== storedFile.id),
+      ],
       patientFilesCloudError: null,
     }));
-    await get().logActivity('created', 'file', `Archivo clínico adjunto: ${file.name}`, file.id);
-    get().showToast('Imagen / archivo guardado en la nube (ficha del paciente)', 'success');
-    return file;
+    if (!deduplicated) {
+      await get().logActivity(
+        'created',
+        'file',
+        `Archivo clínico adjunto: ${storedFile.name}`,
+        storedFile.id
+      );
+    }
+    get().showToast(
+      deduplicated
+        ? 'Ese archivo ya estaba en la ficha del paciente (no se duplicó).'
+        : 'Imagen / archivo guardado en la nube (ficha del paciente)',
+      deduplicated ? 'info' : 'success'
+    );
+    return storedFile;
   },
 
   deletePatientFile: async (id) => {

@@ -44,7 +44,11 @@ export interface IAudioStore {
 export interface IPatientFileStore {
   getAll(workspaceId: string): Promise<PatientFileAttachment[]>;
   getByPatientId(workspaceId: string, patientId: string): Promise<PatientFileAttachment[]>;
-  add(file: PatientFileAttachment): Promise<void>;
+  /** Devuelve el archivo tal como quedó almacenado (el servidor puede deduplicar). */
+  add(
+    file: PatientFileAttachment,
+    options?: { thumbDataUrl?: string }
+  ): Promise<PatientFileAttachment | void>;
   delete(id: string): Promise<void>;
 }
 

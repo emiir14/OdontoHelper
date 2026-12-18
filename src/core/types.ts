@@ -463,6 +463,10 @@ export interface PatientFileAttachment {
   mimeType: string;
   sizeBytes: number;
   dataUrl: string;
+  /** Miniatura optimizada (solo fotos clínicas almacenadas en R2). */
+  thumbUrl?: string;
+  /** Hash SHA-256 del contenido original (deduplicación en servidor). */
+  sha256?: string;
   storagePath?: string;
   notes?: string;
   uploadedBy?: string;

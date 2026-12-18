@@ -332,7 +332,7 @@ describe('Seguridad y operación del Worker', () => {
       .first();
     expect(notInserted).toBeNull();
 
-    const okDataUrl = 'data:image/png;base64,AAA=';
+    const okDataUrl = 'data:image/png;base64,iVBORw0KGgo=';
     const small = await callApi(env, '/api/patient-files', {
       method: 'POST',
       token: demo.token,

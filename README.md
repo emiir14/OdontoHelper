@@ -93,8 +93,23 @@ npm run build
 npx wrangler deploy --env staging
 ```
 
-- Sin R2 configurado, los archivos de pacientes se guardan como data URL en D1 y
-  se rechazan por encima de ~1,3 MB (límite de 2 MB por fila de D1).
+- Archivos clínicos de pacientes:
+  - **Límite de 15 MB por archivo** y allowlist estricta validada por firma binaria
+    en el servidor: JPG, PNG, WebP, PDF y DICOM. El MIME declarado por el
+    navegador no se confía.
+  - **Fotos clínicas**: se optimizan en el navegador (máx. 2560 px, WebP/JPEG de
+    alta calidad, sin EXIF/GPS) y generan una miniatura liviana. Se guarda una
+    sola copia optimizada.
+  - **Radiografías, PDF y DICOM**: se guardan intactos, sin recomprimir.
+  - Con R2 (`FILES_BUCKET`): objetos privados en `odontohelper-files`
+    (producción) y `odontohelper-staging-files` (staging), con hash SHA-256 y
+    deduplicación por paciente, cuota por consultorio (1 GiB por defecto,
+    `PATIENT_FILES_QUOTA_BYTES`), límite de 60 subidas cada 10 minutos por
+    consultorio (`PATIENT_FILES_UPLOAD_LIMIT_PER_10MIN`) y kill switch de
+    subidas (`FILES_UPLOADS_DISABLED=1`).
+  - Sin R2 configurado, los archivos chicos se siguen guardando como data URL en
+    D1 (límite ~1,3 MB por fila de D1); las fotos igual se optimizan en el
+    cliente.
 
 ---
 

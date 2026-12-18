@@ -203,7 +203,7 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   author_workspace_id TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
-)`,
+, sha256 TEXT, thumb_key TEXT, thumb_mime_type TEXT)`,
   `CREATE TABLE IF NOT EXISTS patient_shares (
   id TEXT PRIMARY KEY,
   owner_workspace_id TEXT NOT NULL,
@@ -480,7 +480,12 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_evolutions_ws_pat ON clinical_evolutions(workspace_id, patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_export_rate_limits_updated
   ON export_rate_limits(updated_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_files_dedup
+  ON patient_files(workspace_id, patient_id, sha256)
+  WHERE sha256 IS NOT NULL`,
   `CREATE INDEX IF NOT EXISTS idx_files_pat ON patient_files(patient_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_files_ws_created
+  ON patient_files(workspace_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_files_ws_pat ON patient_files(workspace_id, patient_id)`,
   `CREATE INDEX IF NOT EXISTS idx_glossary_ws
   ON glossary_entries(workspace_id, created_at)`,

@@ -71,6 +71,10 @@ import { PatientSubViewSlug } from '../core/routing/appRoutes';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { revealExpandedSection } from '../core/utils/scrollReveal';
 import {
+  preparePatientFileForUpload,
+  PatientFileValidationError,
+} from '../core/clinical/patientFileOptimization';
+import {
   AppointmentStatus,
   EvolutionHighlightColor,
   LabOrder,
@@ -313,6 +317,7 @@ export const PatientSearchView: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileCategory, setFileCategory] = useState<PatientFileCategory>('radiografia');
   const [fileNotes, setFileNotes] = useState('');
+  const [uploadingFile, setUploadingFile] = useState(false);
   const fileFilter: 'all' | PatientFileCategory =
     moduleQuery.category === 'radiografia' ||
     moduleQuery.category === 'foto_clinica' ||
@@ -962,33 +967,42 @@ export const PatientSearchView: React.FC = () => {
     showToast('Examen físico guardado', 'success');
   };
 
-  const handleUploadFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !selectedPatient) return;
-    if (file.size > 15 * 1024 * 1024) {
-      showToast('El archivo supera el límite de 15 MB por archivo para subida a la nube.', 'warning');
-      e.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!dataUrl) return;
-      await addPatientFile({
-        patientId: selectedPatient.id,
-        name: file.name,
+  const handleUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file || !selectedPatient || uploadingFile) return;
+    const patient = selectedPatient;
+    setUploadingFile(true);
+    try {
+      const prepared = await preparePatientFileForUpload(file, fileCategory);
+      const saved = await addPatientFile({
+        patientId: patient.id,
+        name: prepared.name,
         category: fileCategory,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: file.size,
-        dataUrl,
+        mimeType: prepared.mimeType,
+        sizeBytes: prepared.sizeBytes,
+        dataUrl: prepared.dataUrl,
+        thumbDataUrl: prepared.thumbDataUrl,
         notes: fileNotes.trim() || undefined,
       });
-      setFileNotes('');
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
+      if (saved) {
+        setFileNotes('');
+        if (prepared.optimized && prepared.originalSizeBytes > prepared.sizeBytes) {
+          const savedKb = Math.max(1, Math.round((prepared.originalSizeBytes - prepared.sizeBytes) / 1024));
+          showToast(`Foto optimizada sin metadatos (se ahorraron ${savedKb} KB).`, 'info');
+        }
+      }
+    } catch (err) {
+      if (err instanceof PatientFileValidationError) {
+        showToast(err.message, 'warning');
+      } else {
+        showToast('No se pudo preparar el archivo para subir.', 'warning');
+      }
+    } finally {
+      setUploadingFile(false);
+      input.value = '';
+    }
   };
-
   const handleShareAccountStatement = async () => {
     if (!selectedPatient) return;
     const lines = [
@@ -2742,19 +2756,19 @@ export const PatientSearchView: React.FC = () => {
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/*,.pdf"
+                          accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.dcm,application/dicom"
                           onChange={handleUploadFile}
                           className="hidden"
                         />
                         <button
                           type="button"
-                          disabled={Boolean(patientFilesCloudError)}
+                          disabled={Boolean(patientFilesCloudError) || uploadingFile}
                           onClick={() => fileInputRef.current?.click()}
-                          title="Seleccionar una imagen o documento PDF para subir a la ficha en la nube"
+                          title="Seleccionar una imagen, PDF o DICOM para subir a la ficha en la nube"
                           className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Upload className="w-3.5 h-3.5" />
-                          <span>SUBIR A LA NUBE</span>
+                          <span>{uploadingFile ? 'SUBIENDO...' : 'SUBIR A LA NUBE'}</span>
                         </button>
                       </div>
                     </div>
@@ -2832,14 +2846,19 @@ export const PatientSearchView: React.FC = () => {
                             >
                               {isImage ? (
                                 <img
-                                  src={file.dataUrl}
+                                  src={file.thumbUrl || file.dataUrl}
                                   alt={file.name}
+                                  loading="lazy"
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                                 />
                               ) : (
                                 <div className="flex flex-col items-center gap-1.5 text-slate-500">
                                   <FileText className="w-8 h-8 text-teal-600" />
-                                  <span className="text-[11px] font-medium">Documento PDF</span>
+                                  <span className="text-[11px] font-medium">
+                                    {file.mimeType === 'application/dicom'
+                                      ? 'Estudio DICOM'
+                                      : 'Documento PDF'}
+                                  </span>
                                 </div>
                               )}
                             </button>
@@ -3630,12 +3649,18 @@ export const PatientSearchView: React.FC = () => {
               alt={previewFile.name}
               className="max-w-full max-h-[75vh] object-contain"
             />
-          ) : (
+          ) : previewFile.mimeType === 'application/pdf' ? (
             <iframe
               src={previewFile.dataUrl}
               title={previewFile.name}
               className="w-full h-[65vh] sm:h-[72vh] bg-white rounded-lg"
             />
+          ) : (
+            <div className="text-center text-xs text-slate-300 space-y-3 p-8">
+              <FileText className="w-10 h-10 mx-auto text-teal-400" />
+              <p>Este estudio DICOM no se puede previsualizar en el navegador.</p>
+              <p className="text-slate-400">Descargalo para abrirlo en tu visor radiológico.</p>
+            </div>
           )}
         </Modal>
       )}

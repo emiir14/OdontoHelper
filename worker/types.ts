@@ -88,6 +88,12 @@ export interface WorkerEnv {
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   /** Clave para cifrar los refresh tokens de Google guardados en D1. */
   GOOGLE_TOKEN_KEY?: string;
+  /** Kill switch de subidas de archivos clA-nicos: "1" rechaza nuevas subidas. */
+  FILES_UPLOADS_DISABLED?: string;
+  /** Cuota total por workspace en bytes (por defecto 1 GiB). */
+  PATIENT_FILES_QUOTA_BYTES?: string;
+  /** MA-ximo de subidas por workspace cada 10 minutos (por defecto 60). */
+  PATIENT_FILES_UPLOAD_LIMIT_PER_10MIN?: string;
 }
 
 export interface AuthenticatedContext {

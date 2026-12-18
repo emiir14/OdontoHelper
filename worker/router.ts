@@ -7,6 +7,12 @@ import {
   normalizeFdiTooth,
 } from '../src/core/clinical/fdi.ts';
 import {
+  detectAllowedPatientFileMime,
+  MAX_PATIENT_FILE_BYTES,
+  MAX_PATIENT_FILE_THUMB_BYTES,
+  normalizePatientFileName,
+} from '../src/core/clinical/patientFiles.ts';
+import {
   calculateDelegationCommissionUsd,
   DEFAULT_REFERRAL_COMMISSION_CAP_USD,
   DEFAULT_REFERRAL_COMMISSION_PCT,
@@ -34,6 +40,7 @@ import {
   generateRecordId,
   hashPassword,
   sha256Hex,
+  sha256HexBytes,
   verifyPassword,
 } from './crypto.ts';
 import {
@@ -409,13 +416,58 @@ function isUniqueConstraintError(err: unknown): boolean {
 function decodeDataUrlToBytes(dataUrl: string): { bytes: Uint8Array; mimeType: string } | null {
   const match = /^data:([^;]+);base64,(.+)$/i.exec(dataUrl);
   if (!match) return null;
-  const mimeType = match[1];
-  const binary = atob(match[2]);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+  try {
+    const mimeType = match[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return { bytes, mimeType };
+  } catch {
+    return null;
   }
-  return { bytes, mimeType };
+}
+
+// Límite histórico de D1 sin R2 (una fila no puede superar ~2 MB con base64).
+const MAX_D1_FILE_DATA_URL_LENGTH = 1_850_000;
+const MAX_PATIENT_FILE_DATA_URL_LENGTH = 21 * 1024 * 1024;
+const DEFAULT_PATIENT_FILES_QUOTA_BYTES = 1024 * 1024 * 1024; // 1 GiB por consultorio
+const PATIENT_FILE_UPLOAD_WINDOW_MS = 10 * 60 * 1000;
+const DEFAULT_PATIENT_FILE_UPLOAD_LIMIT = 60;
+const PATIENT_FILE_CATEGORIES = new Set([
+  'radiografia',
+  'foto_clinica',
+  'documento',
+  'consentimiento',
+]);
+
+function parsePositiveIntEnv(raw: string | undefined, fallback: number): number {
+  const parsed = Number.parseInt(String(raw ?? ''), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function buildPatientFileHeaders(
+  mimeType: string,
+  name: string,
+  disposition: 'inline' | 'attachment'
+): Record<string, string> {
+  const filename = normalizePatientFileName(name);
+  const asciiFallback = filename
+    .normalize('NFKD')
+    .replace(/[^\x20-\x7e]/g, '_')
+    .replace(/["\\]/g, '_');
+  return {
+    'Content-Type': mimeType,
+    'Content-Disposition': `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cache-Control': 'private, max-age=300',
+  };
+}
+
+function isPreviewablePatientMime(mimeType: string): boolean {
+  return mimeType.startsWith('image/') || mimeType === 'application/pdf';
 }
 
 function buildRecordingQuotaBlockedPayload(quota: RecordingQuotaStatus) {
@@ -3822,78 +3874,235 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return json({ ok: true, files: res.results.map(mapPatientFileRow) });
     }
     if (method === 'POST') {
+      if (env.FILES_UPLOADS_DISABLED === '1') {
+        return errorJson(
+          'Las subidas de archivos clínicos están deshabilitadas temporalmente.',
+          503
+        );
+      }
       const body = await readJsonBody(request);
       if (!body) return errorJson('Datos inválidos.');
       const patientId = asOptStr(body.patientId);
-      const name = asOptStr(body.name);
+      const rawName = asOptStr(body.name);
       const dataUrl = asOptStr(body.dataUrl);
-      if (!patientId || !name || !dataUrl) {
+      if (!patientId || !rawName || !dataUrl) {
         return errorJson('Faltan datos obligatorios del archivo.');
       }
       const access = await hasPatientAccess(env.DB, wsId, patientId);
       if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+      const normalizedName = normalizePatientFileName(rawName);
+      const categoryRaw = asOptStr(body.category) || 'documento';
+      const category = PATIENT_FILE_CATEGORIES.has(categoryRaw) ? categoryRaw : 'documento';
       const now = Date.now();
       const id = asOptStr(body.id) || generateRecordId('pfile');
-      let r2Key: string | null = null;
-      let storedDataUrl: string | null = dataUrl;
 
       // D1 limita cada fila/string a 2.000.000 bytes. Sin R2 el archivo se guarda
       // como data URL base64 dentro de la fila: rechazamos con un error claro en
-      // vez de dejar que D1 falle con un 500 genérico.
-      const MAX_D1_FILE_DATA_URL_LENGTH = 1_850_000;
+      // vez de dejar que D1 falle con un 500 genérico. Con R2 el límite es de
+      // 15 MB por archivo.
       if (!env.FILES_BUCKET && dataUrl.length > MAX_D1_FILE_DATA_URL_LENGTH) {
         return errorJson(
           'El archivo supera el límite de almacenamiento de la base sin R2 (aproximadamente 1,3 MB). Configurá R2 o subí un archivo más chico.',
           413
         );
       }
+      if (dataUrl.length > MAX_PATIENT_FILE_DATA_URL_LENGTH) {
+        return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+      }
 
-      if (env.FILES_BUCKET) {
-        const decoded = decodeDataUrlToBytes(dataUrl);
-        if (decoded) {
-          r2Key = `${wsId}/${patientId}/${id}`;
-          await env.FILES_BUCKET.put(r2Key, decoded.bytes, {
-            httpMetadata: { contentType: decoded.mimeType },
-          });
-          storedDataUrl = null;
+      const decoded = decodeDataUrlToBytes(dataUrl);
+      if (!decoded) {
+        return errorJson('El archivo no tiene un formato válido (data URL base64).', 400);
+      }
+      if (decoded.bytes.length === 0) {
+        return errorJson('El archivo está vacío.', 400);
+      }
+      if (decoded.bytes.length > MAX_PATIENT_FILE_BYTES) {
+        return errorJson('El archivo supera el límite de 15 MB por archivo.', 413);
+      }
+      // Allowlist estricta por firma binaria: no confiamos en el MIME declarado.
+      const mimeType = detectAllowedPatientFileMime(decoded.bytes);
+      if (!mimeType) {
+        return errorJson(
+          'Formato no permitido. Solo se aceptan imágenes JPG, PNG o WebP, documentos PDF y estudios DICOM.',
+          415
+        );
+      }
+
+      // Límite de frecuencia por consultorio (ventana móvil de 10 minutos).
+      const uploadLimit = parsePositiveIntEnv(
+        env.PATIENT_FILES_UPLOAD_LIMIT_PER_10MIN,
+        DEFAULT_PATIENT_FILE_UPLOAD_LIMIT
+      );
+      const recentUploads = await env.DB
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM patient_files WHERE workspace_id = ? AND created_at > ?`
+        )
+        .bind(wsId, now - PATIENT_FILE_UPLOAD_WINDOW_MS)
+        .first<{ cnt: number }>();
+      if ((recentUploads?.cnt ?? 0) >= uploadLimit) {
+        return json(
+          {
+            ok: false,
+            error:
+              'Demasiadas subidas de archivos en poco tiempo. Esperá unos minutos e intentá de nuevo.',
+          },
+          429,
+          { 'Retry-After': '600' }
+        );
+      }
+
+      // Deduplicación por paciente: mismo contenido => misma fila, sin nuevo objeto en R2.
+      const sha256 = await sha256HexBytes(decoded.bytes);
+      const duplicateRow = await env.DB
+        .prepare(
+          `SELECT * FROM patient_files WHERE workspace_id = ? AND patient_id = ? AND sha256 = ? LIMIT 1`
+        )
+        .bind(wsId, patientId, sha256)
+        .first();
+      if (duplicateRow) {
+        return json({ ok: true, duplicate: true, file: mapPatientFileRow(duplicateRow) }, 200);
+      }
+
+      const quotaBytes = parsePositiveIntEnv(
+        env.PATIENT_FILES_QUOTA_BYTES,
+        DEFAULT_PATIENT_FILES_QUOTA_BYTES
+      );
+      const usage = await env.DB
+        .prepare(
+          `SELECT COALESCE(SUM(size_bytes), 0) AS used FROM patient_files WHERE workspace_id = ?`
+        )
+        .bind(wsId)
+        .first<{ used: number }>();
+      if ((usage?.used ?? 0) + decoded.bytes.length > quotaBytes) {
+        return errorJson(
+          'Se alcanzó la cuota de almacenamiento de archivos del consultorio. Eliminá archivos antiguos o solicitá ampliar la cuota.',
+          413
+        );
+      }
+
+      // Miniatura opcional generada en el cliente (solo fotos clínicas optimizadas).
+      let thumb: { bytes: Uint8Array; mimeType: string } | null = null;
+      const thumbDataUrl = asOptStr(body.thumbDataUrl);
+      if (
+        env.FILES_BUCKET &&
+        thumbDataUrl &&
+        thumbDataUrl.length <= Math.ceil((MAX_PATIENT_FILE_THUMB_BYTES * 4) / 3) + 256
+      ) {
+        const decodedThumb = decodeDataUrlToBytes(thumbDataUrl);
+        if (
+          decodedThumb &&
+          decodedThumb.bytes.length > 0 &&
+          decodedThumb.bytes.length <= MAX_PATIENT_FILE_THUMB_BYTES
+        ) {
+          const thumbMime = detectAllowedPatientFileMime(decodedThumb.bytes);
+          if (
+            thumbMime === 'image/webp' ||
+            thumbMime === 'image/jpeg' ||
+            thumbMime === 'image/png'
+          ) {
+            thumb = { bytes: decodedThumb.bytes, mimeType: thumbMime };
+          }
         }
       }
 
-      await env.DB
-        .prepare(
+      let r2Key: string | null = null;
+      let thumbKey: string | null = null;
+      let storedDataUrl: string | null = dataUrl;
+      if (env.FILES_BUCKET) {
+        r2Key = `${wsId}/${patientId}/${id}`;
+        await env.FILES_BUCKET.put(r2Key, decoded.bytes, {
+          httpMetadata: { contentType: mimeType },
+        });
+        storedDataUrl = null;
+        if (thumb) {
+          thumbKey = `${wsId}/${patientId}/${id}.thumb`;
+          await env.FILES_BUCKET.put(thumbKey, thumb.bytes, {
+            httpMetadata: { contentType: thumb.mimeType },
+          });
+        }
+      }
+
+      // Inserción atómica con verificación de cuota dentro de la misma sentencia.
+      let inserted = false;
+      try {
+        const insertResult = await env.DB.prepare(
           `INSERT INTO patient_files (
              id, workspace_id, patient_id, name, mime_type, size_bytes, category,
-             captured_at, data_url, r2_key, notes, uploaded_by, author_user_id,
-             author_workspace_id, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             captured_at, data_url, r2_key, sha256, thumb_key, thumb_mime_type,
+             notes, uploaded_by, author_user_id, author_workspace_id, created_at, updated_at
+           )
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE (SELECT COALESCE(SUM(size_bytes), 0) FROM patient_files WHERE workspace_id = ?) + ? <= ?`
         )
-        .bind(
-          id,
-          wsId,
-          patientId,
-          name,
-          asOptStr(body.mimeType) || 'application/octet-stream',
-          asOptNum(body.sizeBytes) ?? dataUrl.length,
-          asOptStr(body.category) || 'documento',
-          asOptStr(body.capturedAt) || new Date().toISOString().slice(0, 10),
-          storedDataUrl,
-          r2Key,
-          asOptStr(body.notes),
-          asOptStr(body.uploadedBy) || auth.fullName,
-          auth.userId,
-          wsId,
-          asOptNum(body.createdAt) || now,
-          now
-        )
-        .run();
+          .bind(
+            id,
+            wsId,
+            patientId,
+            normalizedName,
+            mimeType,
+            decoded.bytes.length,
+            category,
+            asOptStr(body.capturedAt) || new Date(now).toISOString().slice(0, 10),
+            storedDataUrl,
+            r2Key,
+            sha256,
+            thumbKey,
+            thumb?.mimeType ?? null,
+            asOptStr(body.notes),
+            asOptStr(body.uploadedBy) || auth.fullName,
+            auth.userId,
+            wsId,
+            asOptNum(body.createdAt) || now,
+            now,
+            wsId,
+            decoded.bytes.length,
+            quotaBytes
+          )
+          .run();
+        inserted = (insertResult.meta?.changes ?? 0) > 0;
+      } catch (err) {
+        if (env.FILES_BUCKET) {
+          if (r2Key) await env.FILES_BUCKET.delete(r2Key).catch(() => undefined);
+          if (thumbKey) await env.FILES_BUCKET.delete(thumbKey).catch(() => undefined);
+        }
+        if (isUniqueConstraintError(err)) {
+          const existing = await env.DB
+            .prepare(
+              `SELECT * FROM patient_files WHERE workspace_id = ? AND patient_id = ? AND sha256 = ? LIMIT 1`
+            )
+            .bind(wsId, patientId, sha256)
+            .first();
+          if (existing) {
+            return json(
+              { ok: true, duplicate: true, file: mapPatientFileRow(existing) },
+              200
+            );
+          }
+        }
+        console.error('No se pudo registrar patient_files en D1', err);
+        return errorJson('No se pudo guardar el archivo clínico.', 500);
+      }
+      if (!inserted) {
+        // La cuota cambió entre la lectura y la inserción: limpiar objetos huérfanos.
+        if (env.FILES_BUCKET) {
+          if (r2Key) await env.FILES_BUCKET.delete(r2Key).catch(() => undefined);
+          if (thumbKey) await env.FILES_BUCKET.delete(thumbKey).catch(() => undefined);
+        }
+        return errorJson(
+          'Se alcanzó la cuota de almacenamiento de archivos del consultorio. Eliminá archivos antiguos o solicitá ampliar la cuota.',
+          413
+        );
+      }
       const row = await env.DB.prepare(`SELECT * FROM patient_files WHERE id = ?`).bind(id).first();
       return json({ ok: true, file: row ? mapPatientFileRow(row) : null }, 201);
     }
   }
 
-  const fileContentMatch = /^\/api\/patient-files\/([^/]+)\/content$/.exec(path);
+  const fileContentMatch = /^\/api\/patient-files\/([^/]+)\/(content|thumb)$/.exec(path);
   if (fileContentMatch && method === 'GET') {
     const id = decodeURIComponent(fileContentMatch[1]);
+    const variant = fileContentMatch[2];
     const row = await env.DB
       .prepare(`SELECT * FROM patient_files WHERE id = ? LIMIT 1`)
       .bind(id)
@@ -3903,25 +4112,46 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (!access.allowed && String(row.workspace_id) !== wsId) {
       return errorJson('Sin permiso para ver este archivo.', 403);
     }
+    if (env.FILES_BUCKET && variant === 'thumb' && row.thumb_key) {
+      const thumbObj = await env.FILES_BUCKET.get(String(row.thumb_key));
+      if (thumbObj) {
+        const thumbBytes = await thumbObj.arrayBuffer();
+        return new Response(thumbBytes, {
+          status: 200,
+          headers: buildPatientFileHeaders(
+            String(row.thumb_mime_type || 'image/webp'),
+            `${String(row.name || 'archivo')}.thumb`,
+            'inline'
+          ),
+        });
+      }
+    }
+    const mimeType = String(row.mime_type || 'application/octet-stream');
+    const disposition = isPreviewablePatientMime(mimeType) ? 'inline' : 'attachment';
     if (env.FILES_BUCKET && row.r2_key) {
       const obj = await env.FILES_BUCKET.get(String(row.r2_key));
       if (obj) {
         const bytes = await obj.arrayBuffer();
         return new Response(bytes, {
           status: 200,
-          headers: {
-            'Content-Type': obj.httpMetadata?.contentType || String(row.mime_type || 'application/octet-stream'),
-            'Cache-Control': 'private, max-age=3600',
-          },
+          headers: buildPatientFileHeaders(
+            obj.httpMetadata?.contentType || mimeType,
+            String(row.name || 'archivo'),
+            disposition
+          ),
         });
       }
     }
     if (typeof row.data_url === 'string') {
-      const decoded = decodeDataUrlToBytes(row.data_url);
-      if (decoded) {
-        return new Response(decoded.bytes as unknown as BodyInit, {
+      const decodedData = decodeDataUrlToBytes(row.data_url);
+      if (decodedData) {
+        return new Response(decodedData.bytes as unknown as BodyInit, {
           status: 200,
-          headers: { 'Content-Type': decoded.mimeType },
+          headers: buildPatientFileHeaders(
+            mimeType || decodedData.mimeType,
+            String(row.name || 'archivo'),
+            disposition
+          ),
         });
       }
     }
@@ -3932,22 +4162,22 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   if (fileMatch && method === 'DELETE') {
     const id = decodeURIComponent(fileMatch[1]);
     const row = await env.DB
-      .prepare(`SELECT workspace_id, r2_key FROM patient_files WHERE id = ? LIMIT 1`)
+      .prepare(`SELECT workspace_id, r2_key, thumb_key FROM patient_files WHERE id = ? LIMIT 1`)
       .bind(id)
-      .first<{ workspace_id: string; r2_key: string | null }>();
+      .first<{ workspace_id: string; r2_key: string | null; thumb_key: string | null }>();
     if (!row || row.workspace_id !== wsId) {
       return errorJson('Archivo no encontrado o sin permiso.', 404);
-    }
-    if (env.FILES_BUCKET && row.r2_key) {
-      await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
     }
     await env.DB
       .prepare(`DELETE FROM patient_files WHERE id = ? AND workspace_id = ?`)
       .bind(id, wsId)
       .run();
+    if (env.FILES_BUCKET) {
+      if (row.r2_key) await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
+      if (row.thumb_key) await env.FILES_BUCKET.delete(row.thumb_key).catch(() => undefined);
+    }
     return json({ ok: true });
   }
-
   // Patient shares
   const sharePreviewMatch = /^\/api\/shares\/preview\/([^/]+)$/.exec(path);
   if (sharePreviewMatch && method === 'GET') {
