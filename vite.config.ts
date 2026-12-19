@@ -100,20 +100,42 @@ export default defineConfig(({ mode }) => {
           // ni clientsClaim automáticos para evitar recargas en medio de una consulta.
           skipWaiting: false,
           clientsClaim: false,
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],
+          // Las navegaciones van primero a la red (con respaldo offline en caché)
+          // para que un deploy nuevo nunca quede servido por un index.html viejo
+          // que apunte a chunks ya inexistentes. El service worker nuevo sigue
+          // esperando confirmación antes de activarse.
+          navigateFallback: null,
           // Precarga solo el shell público (entrada + CSS). Los chunks de vistas
           // clínicas se cachean bajo demanda al visitarlos, para no descargar
           // ~1,3 MB en la primera visita a la landing.
-          globPatterns: ['index.html', 'manifest.webmanifest', 'assets/index-*.js', 'assets/index-*.css'],
+          globPatterns: ['manifest.webmanifest', 'assets/index-*.js', 'assets/index-*.css'],
           runtimeCaching: [
+            {
+              urlPattern: ({ request, url }) =>
+                request.mode === 'navigate' &&
+                url.origin === location.origin &&
+                !url.pathname.startsWith('/api/') &&
+                !/\.[^/]+$/.test(url.pathname),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'odontohelper-pages-v1',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 8,
+                  maxAgeSeconds: 7 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /\/assets\/.*\.(?:js|css|woff2?|png|jpe?g|webp|svg)$/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'odontohelper-assets-v1',
+                cacheName: 'odontohelper-assets-v2',
                 expiration: {
-                  maxEntries: 80,
+                  maxEntries: 120,
                   maxAgeSeconds: 30 * 24 * 60 * 60,
                 },
                 cacheableResponse: {

@@ -66,6 +66,7 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { canMutateClinicalRecord } from '../core/clinic/referralExport';
+import { isPreviewablePatientFileMime } from '../core/clinical/patientFiles';
 import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { PatientSubViewSlug } from '../core/routing/appRoutes';
@@ -2919,7 +2920,9 @@ export const PatientSearchView: React.FC = () => {
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                       {patientAttachments.map((file) => {
-                        const isImage = file.mimeType.startsWith('image/');
+                        const isPreviewable = isPreviewablePatientFileMime(file.mimeType);
+                        const isImagePreview =
+                          isPreviewable && file.mimeType.startsWith('image/');
                         const canDeleteFile = canMutateClinicalRecord(
                           file,
                           workspace?.id,
@@ -2933,10 +2936,14 @@ export const PatientSearchView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setPreviewFile(file)}
-                              title={`Ampliar vista previa de ${file.name}`}
+                              title={
+                                isPreviewable
+                                  ? `Ampliar vista previa de ${file.name}`
+                                  : `Ver opciones de descarga de ${file.name}`
+                              }
                               className="h-36 bg-slate-200/70 dark:bg-slate-900 flex items-center justify-center overflow-hidden relative group"
                             >
-                              {isImage ? (
+                              {isImagePreview ? (
                                 <img
                                   src={file.thumbUrl || file.dataUrl}
                                   alt={file.name}
@@ -2949,7 +2956,11 @@ export const PatientSearchView: React.FC = () => {
                                   <span className="text-[11px] font-medium">
                                     {file.mimeType === 'application/dicom'
                                       ? 'Estudio DICOM'
-                                      : 'Documento PDF'}
+                                      : file.mimeType === 'image/tiff'
+                                        ? 'Archivo TIFF'
+                                        : file.mimeType === 'application/zip'
+                                          ? 'Archivo ZIP'
+                                          : 'Documento PDF'}
                                   </span>
                                 </div>
                               )}
@@ -3735,23 +3746,37 @@ export const PatientSearchView: React.FC = () => {
             </a>
           }
         >
-          {previewFile.mimeType.startsWith('image/') ? (
-            <img
-              src={previewFile.dataUrl}
-              alt={previewFile.name}
-              className="max-w-full max-h-[75vh] object-contain"
-            />
-          ) : previewFile.mimeType === 'application/pdf' ? (
-            <iframe
-              src={previewFile.dataUrl}
-              title={previewFile.name}
-              className="w-full h-[65vh] sm:h-[72vh] bg-white rounded-lg"
-            />
+          {isPreviewablePatientFileMime(previewFile.mimeType) ? (
+            previewFile.mimeType === 'application/pdf' ? (
+              <iframe
+                src={previewFile.dataUrl}
+                title={previewFile.name}
+                className="w-full h-[65vh] sm:h-[72vh] bg-white rounded-lg"
+              />
+            ) : (
+              <img
+                src={previewFile.dataUrl}
+                alt={previewFile.name}
+                className="max-w-full max-h-[75vh] object-contain"
+              />
+            )
           ) : (
             <div className="text-center text-xs text-slate-300 space-y-3 p-8">
               <FileText className="w-10 h-10 mx-auto text-teal-400" />
-              <p>Este estudio DICOM no se puede previsualizar en el navegador.</p>
-              <p className="text-slate-400">Descargalo para abrirlo en tu visor radiológico.</p>
+              <p>
+                {previewFile.mimeType === 'image/tiff'
+                  ? 'Este archivo TIFF se guarda intacto y no se puede previsualizar en el navegador.'
+                  : previewFile.mimeType === 'application/zip'
+                    ? 'Este archivo ZIP se guarda intacto y no se puede previsualizar en el navegador.'
+                    : 'Este estudio DICOM no se puede previsualizar en el navegador.'}
+              </p>
+              <p className="text-slate-400">
+                {previewFile.mimeType === 'image/tiff'
+                  ? 'Descargalo para abrirlo en tu visor de imágenes.'
+                  : previewFile.mimeType === 'application/zip'
+                    ? 'Descargalo para abrirlo con el programa adecuado.'
+                    : 'Descargalo para abrirlo en tu visor radiológico.'}
+              </p>
             </div>
           )}
         </Modal>

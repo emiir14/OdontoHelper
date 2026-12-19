@@ -3752,7 +3752,9 @@ export const useAppStore = create<AppState>((set, get) => {
         err instanceof Error
           ? err.message
           : 'No se pudo guardar el archivo clínico en la nube.';
-      set({ patientFilesCloudError: msg });
+      if (err instanceof CloudflareApiError && err.status === 401) {
+        set({ patientFilesCloudError: msg });
+      }
       get().showToast(msg, 'warning');
       return null;
     }
@@ -3794,7 +3796,9 @@ export const useAppStore = create<AppState>((set, get) => {
         err instanceof Error
           ? err.message
           : 'No se pudo eliminar el archivo clínico de la nube.';
-      set({ patientFilesCloudError: msg });
+      if (err instanceof CloudflareApiError && err.status === 401) {
+        set({ patientFilesCloudError: msg });
+      }
       get().showToast(msg, 'warning');
       return;
     }

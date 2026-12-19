@@ -432,7 +432,10 @@ async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
   }
 }
 
-const initializedDbs = new WeakMap<object, Promise<void>>();
+// Guardamos solo el resultado ya resuelto (no promesas): en Workers una promesa
+// creada en una request no se puede esperar desde otra request posterior del
+// mismo isolate ("promise was created by a request that has since ended").
+const initializedDbs = new WeakMap<object, string>();
 
 /**
  * Subir esta versión cuando cambien `INIT_SCHEMA_STATEMENTS` o `ensureSchemaUpgrades`.
@@ -442,165 +445,160 @@ const initializedDbs = new WeakMap<object, Promise<void>>();
 const SCHEMA_VERSION = '2026-12-17.1';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
-  const existing = initializedDbs.get(db as unknown as object);
-  if (existing) {
-    return existing;
+  const dbKey = db as unknown as object;
+  if (initializedDbs.get(dbKey) === SCHEMA_VERSION) {
+    return;
   }
 
-  const initPromise = (async () => {
-    await db
-      .prepare(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
-      .run();
-    const versionRow = await db
-      .prepare(`SELECT value FROM app_meta WHERE key = 'schema_version' LIMIT 1`)
-      .first<{ value: string }>();
+  await db
+    .prepare(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`)
+    .run();
+  const versionRow = await db
+    .prepare(`SELECT value FROM app_meta WHERE key = 'schema_version' LIMIT 1`)
+    .first<{ value: string }>();
 
-    if (versionRow?.value === SCHEMA_VERSION) {
-      return;
-    }
+  if (versionRow?.value === SCHEMA_VERSION) {
+    initializedDbs.set(dbKey, SCHEMA_VERSION);
+    return;
+  }
 
-    const tableStatements = INIT_SCHEMA_STATEMENTS.filter(
-      (sql) => !/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
-    );
-    const indexStatements = INIT_SCHEMA_STATEMENTS.filter((sql) =>
-      /^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
-    );
+  const tableStatements = INIT_SCHEMA_STATEMENTS.filter(
+    (sql) => !/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
+  );
+  const indexStatements = INIT_SCHEMA_STATEMENTS.filter((sql) =>
+    /^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(sql.trim())
+  );
+  await runBatchChunked(
+    db,
+    tableStatements.map((sql) => db.prepare(sql))
+  );
+  await ensureSchemaUpgrades(db);
+  if (indexStatements.length > 0) {
     await runBatchChunked(
       db,
-      tableStatements.map((sql) => db.prepare(sql))
+      indexStatements.map((sql) => db.prepare(sql))
     );
-    await ensureSchemaUpgrades(db);
-    if (indexStatements.length > 0) {
-      await runBatchChunked(
-        db,
-        indexStatements.map((sql) => db.prepare(sql))
-      );
-    }
+  }
 
-    const existingDemoUser = await db
-      .prepare(`SELECT id FROM users WHERE id = ?`)
-      .bind(DEMO_USER_ID)
-      .first<{ id: string }>();
+  const existingDemoUser = await db
+    .prepare(`SELECT id FROM users WHERE id = ?`)
+    .bind(DEMO_USER_ID)
+    .first<{ id: string }>();
 
-    if (!existingDemoUser) {
-      const demoPassHash = await hashPassword('test');
-      await db
-        .prepare(
-          `INSERT OR IGNORE INTO users (id, email, username, password_hash, full_name, default_workspace_id, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .bind(
-          DEMO_USER_ID,
-          DEMO_USER_EMAIL,
-          DEMO_USERNAME,
-          demoPassHash,
-          'Dr. Test',
-          DEMO_WORKSPACE_ID,
-          SEED_TIMESTAMP,
-          SEED_TIMESTAMP
-        )
-        .run();
-
-      await provisionWorkspaceDefaults(db, {
-        workspaceId: DEMO_WORKSPACE_ID,
-        workspaceName: DEMO_WORKSPACE_NAME,
-        ownerUserId: DEMO_USER_ID,
-        ownerFullName: 'Dr. Test',
-        ownerEmail: DEMO_USER_EMAIL,
-        ownerProfessionalId: DEMO_OWNER_PROFESSIONAL_ID,
-        isDemoWorkspace: true,
-        now: SEED_TIMESTAMP,
-      });
-
-      const seedEntities: D1PreparedStatement[] = [
-        ...SEED_PATIENTS.map((p) =>
-          db
-            .prepare(
-              `INSERT OR IGNORE INTO patients (
-                id, workspace_id, full_name, dni, birth_date, age, gender, phone, secondary_phone,
-                email, address, group_tag, photo_data_url, insurance_provider, insurance_number,
-                document_type, occupation, marital_status, emergency_contact_name, emergency_contact_phone,
-                allergies, medical_history, chief_complaint, notes, next_control_date, next_control_note,
-                anamnesis_json, physical_exam_json, source_session_id, created_at, updated_at, deleted_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-            )
-            .bind(
-              p.id,
-              p.workspaceId,
-              p.fullName,
-              p.dni ?? null,
-              p.birthDate ?? null,
-              p.age ?? null,
-              p.gender ?? null,
-              p.phone ?? null,
-              p.secondaryPhone ?? null,
-              p.email ?? null,
-              p.address ?? null,
-              p.groupTag ?? null,
-              p.photoDataUrl ?? null,
-              p.insuranceProvider ?? null,
-              p.insuranceNumber ?? null,
-              p.documentType ?? null,
-              p.occupation ?? null,
-              p.maritalStatus ?? null,
-              p.emergencyContactName ?? null,
-              p.emergencyContactPhone ?? null,
-              p.allergies ?? null,
-              p.medicalHistory ?? null,
-              p.chiefComplaint ?? null,
-              p.notes ?? null,
-              p.nextControlDate ?? null,
-              p.nextControlNote ?? null,
-              JSON.stringify(p.anamnesis || {}),
-              JSON.stringify(p.physicalExam || {}),
-              p.sourceSessionId ?? null,
-              p.createdAt,
-              p.updatedAt
-            )
-        ),
-        ...SEED_PROVIDERS.map((prov) =>
-          db
-            .prepare(
-              `INSERT OR IGNORE INTO providers (
-                id, workspace_id, name, category, contact_name, tax_id, phone, email, address,
-                specialty_or_products, payment_terms, notes, source_session_id, created_at, updated_at, deleted_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
-            )
-            .bind(
-              prov.id,
-              prov.workspaceId,
-              prov.name,
-              prov.category,
-              prov.contactName ?? null,
-              prov.taxId ?? null,
-              prov.phone ?? null,
-              prov.email ?? null,
-              prov.address ?? null,
-              prov.specialtyOrProducts ?? null,
-              prov.paymentTerms ?? null,
-              prov.notes ?? null,
-              prov.sourceSessionId ?? null,
-              prov.createdAt,
-              prov.updatedAt
-            )
-        ),
-      ];
-
-      await runBatchChunked(db, seedEntities);
-    }
-
+  if (!existingDemoUser) {
+    const demoPassHash = await hashPassword('test');
     await db
       .prepare(
-        `INSERT INTO app_meta (key, value) VALUES ('schema_version', ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+        `INSERT OR IGNORE INTO users (id, email, username, password_hash, full_name, default_workspace_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .bind(SCHEMA_VERSION)
+      .bind(
+        DEMO_USER_ID,
+        DEMO_USER_EMAIL,
+        DEMO_USERNAME,
+        demoPassHash,
+        'Dr. Test',
+        DEMO_WORKSPACE_ID,
+        SEED_TIMESTAMP,
+        SEED_TIMESTAMP
+      )
       .run();
-  })().catch((err) => {
-    initializedDbs.delete(db as unknown as object);
-    throw err;
-  });
 
-  initializedDbs.set(db as unknown as object, initPromise);
-  return initPromise;
+    await provisionWorkspaceDefaults(db, {
+      workspaceId: DEMO_WORKSPACE_ID,
+      workspaceName: DEMO_WORKSPACE_NAME,
+      ownerUserId: DEMO_USER_ID,
+      ownerFullName: 'Dr. Test',
+      ownerEmail: DEMO_USER_EMAIL,
+      ownerProfessionalId: DEMO_OWNER_PROFESSIONAL_ID,
+      isDemoWorkspace: true,
+      now: SEED_TIMESTAMP,
+    });
+
+    const seedEntities: D1PreparedStatement[] = [
+      ...SEED_PATIENTS.map((p) =>
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO patients (
+              id, workspace_id, full_name, dni, birth_date, age, gender, phone, secondary_phone,
+              email, address, group_tag, photo_data_url, insurance_provider, insurance_number,
+              document_type, occupation, marital_status, emergency_contact_name, emergency_contact_phone,
+              allergies, medical_history, chief_complaint, notes, next_control_date, next_control_note,
+              anamnesis_json, physical_exam_json, source_session_id, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(
+            p.id,
+            p.workspaceId,
+            p.fullName,
+            p.dni ?? null,
+            p.birthDate ?? null,
+            p.age ?? null,
+            p.gender ?? null,
+            p.phone ?? null,
+            p.secondaryPhone ?? null,
+            p.email ?? null,
+            p.address ?? null,
+            p.groupTag ?? null,
+            p.photoDataUrl ?? null,
+            p.insuranceProvider ?? null,
+            p.insuranceNumber ?? null,
+            p.documentType ?? null,
+            p.occupation ?? null,
+            p.maritalStatus ?? null,
+            p.emergencyContactName ?? null,
+            p.emergencyContactPhone ?? null,
+            p.allergies ?? null,
+            p.medicalHistory ?? null,
+            p.chiefComplaint ?? null,
+            p.notes ?? null,
+            p.nextControlDate ?? null,
+            p.nextControlNote ?? null,
+            JSON.stringify(p.anamnesis || {}),
+            JSON.stringify(p.physicalExam || {}),
+            p.sourceSessionId ?? null,
+            p.createdAt,
+            p.updatedAt
+          )
+      ),
+      ...SEED_PROVIDERS.map((prov) =>
+        db
+          .prepare(
+            `INSERT OR IGNORE INTO providers (
+              id, workspace_id, name, category, contact_name, tax_id, phone, email, address,
+              specialty_or_products, payment_terms, notes, source_session_id, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`
+          )
+          .bind(
+            prov.id,
+            prov.workspaceId,
+            prov.name,
+            prov.category,
+            prov.contactName ?? null,
+            prov.taxId ?? null,
+            prov.phone ?? null,
+            prov.email ?? null,
+            prov.address ?? null,
+            prov.specialtyOrProducts ?? null,
+            prov.paymentTerms ?? null,
+            prov.notes ?? null,
+            prov.sourceSessionId ?? null,
+            prov.createdAt,
+            prov.updatedAt
+          )
+      ),
+    ];
+
+    await runBatchChunked(db, seedEntities);
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO app_meta (key, value) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    )
+    .bind(SCHEMA_VERSION)
+    .run();
+
+  initializedDbs.set(dbKey, SCHEMA_VERSION);
 }
