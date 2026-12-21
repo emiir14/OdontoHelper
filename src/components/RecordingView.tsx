@@ -119,7 +119,9 @@ export const RecordingView: React.FC = () => {
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-teal-500 animate-pulse" />
           <span>
-            {secondsSinceLastSave <= 2
+            {!lastSavedAt
+              ? 'Esperando el primer bloque de audio...'
+              : secondsSinceLastSave <= 2
               ? 'Guardado automático hace instantes'
               : `Guardado en memoria hace ${secondsSinceLastSave}s`}
           </span>

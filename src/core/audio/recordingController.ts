@@ -54,6 +54,7 @@ export class RecordingController {
   private chunkWriteChain: Promise<void> = Promise.resolve();
   private flushCounter = 0;
   private pendingFlushResolvers = new Map<number, () => void>();
+  private stopPromise: Promise<Session> | null = null;
 
   constructor(
     private sessionRepo: ISessionRepository,
@@ -99,7 +100,10 @@ export class RecordingController {
     this.lastSoundDetectedAt = Date.now();
     this.silenceWarningActive = false;
     this.chunkWriteChain = Promise.resolve();
+    let createdSessionRow = false;
+    let updatedExistingSession = false;
 
+    try {
     // 1. Get user media with explicit medical-recording constraints
     const audioConstraints: MediaTrackConstraints = {
       echoCancellation: false,
@@ -223,8 +227,10 @@ export class RecordingController {
     // 4. Persist or update session status in DB
     if (options.skipSessionCreate) {
       await this.sessionRepo.update(session.id, { status: 'recording' });
+      updatedExistingSession = true;
     } else {
       await this.sessionRepo.create(session);
+      createdSessionRow = true;
     }
 
     // 5. Request Screen Wake Lock
@@ -252,6 +258,27 @@ export class RecordingController {
         }
       }
     }, 2000);
+    } catch (err) {
+      // Si falla cualquier paso posterior a obtener el micrófono (worklet, red,
+      // wake lock), liberamos hardware y timers para no dejar el micrófono
+      // encendido ni una sesión huérfana en estado "recording".
+      this.isRecording = false;
+      this.isPaused = false;
+      if (this.timerInterval) clearInterval(this.timerInterval);
+      if (this.silenceCheckInterval) clearInterval(this.silenceCheckInterval);
+      this.timerInterval = null;
+      this.silenceCheckInterval = null;
+      this.currentSession = null;
+      this.cleanupAudioHardware();
+      this.detachVisibilityListener();
+      await this.releaseWakeLock().catch(() => {});
+      if (createdSessionRow) {
+        await this.sessionRepo.delete(session.id).catch(() => {});
+      } else if (updatedExistingSession) {
+        await this.sessionRepo.update(session.id, { status: 'recorded' }).catch(() => {});
+      }
+      throw err;
+    }
   }
 
   private async flushWorkletAndDrain(): Promise<void> {
@@ -351,7 +378,7 @@ export class RecordingController {
     newSession: Session,
     options: { startPaused?: boolean } = {}
   ): Promise<Session> {
-    if (!this.currentSession) {
+    if (!this.currentSession || !this.isRecording) {
       throw new Error('No hay sesión de grabación activa');
     }
 
@@ -395,6 +422,16 @@ export class RecordingController {
   }
 
   public async stopRecording(): Promise<Session> {
+    if (this.stopPromise) return this.stopPromise;
+    this.stopPromise = this.performStopRecording();
+    try {
+      return await this.stopPromise;
+    } finally {
+      this.stopPromise = null;
+    }
+  }
+
+  private async performStopRecording(): Promise<Session> {
     if (!this.currentSession) {
       throw new Error('No hay sesión de grabación activa');
     }
@@ -413,18 +450,19 @@ export class RecordingController {
 
     this.cleanupAudioHardware();
     this.detachVisibilityListener();
-    await this.releaseWakeLock();
+    await this.releaseWakeLock().catch(() => {});
 
     const finalDuration = Math.max(1, Math.round(Math.max(this.durationSec, this.cumulativeAudioSec)));
-    await this.sessionRepo.update(session.id, {
-      status: 'recorded',
-      durationSec: finalDuration,
-    });
-
-    session.status = 'recorded';
-    session.durationSec = finalDuration;
-
-    this.currentSession = null;
+    try {
+      await this.sessionRepo.update(session.id, {
+        status: 'recorded',
+        durationSec: finalDuration,
+      });
+      session.status = 'recorded';
+      session.durationSec = finalDuration;
+    } finally {
+      this.currentSession = null;
+    }
     return session;
   }
 
@@ -443,7 +481,7 @@ export class RecordingController {
     this.currentSession = null;
     this.cleanupAudioHardware();
     this.detachVisibilityListener();
-    await this.releaseWakeLock();
+    await this.releaseWakeLock().catch(() => {});
 
     await this.chunkWriteChain.catch(() => {});
     await this.audioStore.deleteAudio(sessionId);

@@ -38,7 +38,7 @@ class NodeSqlitePreparedStatement implements D1PreparedStatement {
     return row as T;
   }
 
-  async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+  allSync<T = Record<string, unknown>>(): D1Result<T> {
     const stmt = this.db.prepare(this.sql);
     const results = (stmt.all(...this.boundValues) as T[]) || [];
     return {
@@ -48,7 +48,7 @@ class NodeSqlitePreparedStatement implements D1PreparedStatement {
     };
   }
 
-  async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+  runSync<T = Record<string, unknown>>(): D1Result<T> {
     const stmt = this.db.prepare(this.sql);
     const info = stmt.run(...this.boundValues);
     return {
@@ -62,6 +62,14 @@ class NodeSqlitePreparedStatement implements D1PreparedStatement {
         rows_written: Number(info.changes || 0),
       },
     };
+  }
+
+  async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    return this.allSync<T>();
+  }
+
+  async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+    return this.runSync<T>();
   }
 }
 
@@ -87,10 +95,11 @@ export function createNodeSqliteD1(dbPath?: string): D1Database {
       sqlite.exec('BEGIN IMMEDIATE');
       try {
         for (const stmt of statements) {
-          const sql = stmt instanceof NodeSqlitePreparedStatement ? stmt.sql : '';
-          const isSelect = /^\s*(SELECT|WITH|PRAGMA)\b/i.test(sql);
-          if (isSelect) {
-            results.push(await stmt.all<T>());
+          // Se ejecutan de forma síncrona dentro de la transacción para que
+          // dos requests concurrentes no puedan intercalar otro BEGIN.
+          if (stmt instanceof NodeSqlitePreparedStatement) {
+            const isSelect = /^\s*(SELECT|WITH|PRAGMA)\b/i.test(stmt.sql);
+            results.push(isSelect ? stmt.allSync<T>() : stmt.runSync<T>());
           } else {
             results.push(await stmt.run<T>());
           }

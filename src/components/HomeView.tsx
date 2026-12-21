@@ -35,6 +35,7 @@ export const HomeView: React.FC = () => {
     recordingQuota,
     moduleQuery,
     setModuleQuery,
+    showToast,
   } = useAppStore();
 
   const quotaBlocked = Boolean(recordingQuota?.blocked);
@@ -51,6 +52,7 @@ export const HomeView: React.FC = () => {
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [referenceInput, setReferenceInput] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
+  const [startingFromModal, setStartingFromModal] = useState(false);
 
   // Las capturas de fichas (Nuevo paciente / Nuevo proveedor) son un atajo
   // administrativo: no deben aparecer como consultas clínicas. Si quedaron
@@ -78,14 +80,26 @@ export const HomeView: React.FC = () => {
 
   const handleStartModalConfirm = async () => {
     if (settings?.requireConsent && !consentChecked) return;
-
-    setShowModal(false);
-    await startRecording(referenceInput, consentChecked, {
-      patientId: selectedPatientId || undefined,
-    });
-    setSelectedPatientId('');
-    setReferenceInput('');
-    setConsentChecked(false);
+    if (startingFromModal) return;
+    setStartingFromModal(true);
+    try {
+      await startRecording(referenceInput, consentChecked, {
+        patientId: selectedPatientId || undefined,
+      });
+      setShowModal(false);
+      setSelectedPatientId('');
+      setReferenceInput('');
+      setConsentChecked(false);
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'No se pudo iniciar la grabación.',
+        'warning'
+      );
+    } finally {
+      setStartingFromModal(false);
+    }
   };
 
   return (
@@ -289,11 +303,13 @@ export const HomeView: React.FC = () => {
               <Button
                 variant="primary"
                 onClick={handleStartModalConfirm}
-                disabled={Boolean(settings?.requireConsent && !consentChecked)}
+                disabled={
+                  Boolean(settings?.requireConsent && !consentChecked) || startingFromModal
+                }
                 icon={<Mic className="w-3.5 h-3.5" />}
                 title="Comenzar la grabación de la consulta odontológica"
               >
-                Iniciar grabación
+                {startingFromModal ? 'Iniciando...' : 'Iniciar grabación'}
               </Button>
             </>
           }
@@ -417,17 +433,12 @@ const SessionRow: React.FC<{
   };
 
   return (
-    <div
-      onClick={onClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          onClick();
-        }
-      }}
-      className="w-full text-left p-4 sm:p-5 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex items-center justify-between gap-3 sm:gap-4 group min-h-[64px] cursor-pointer"
-    >
+    <div className="w-full hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex items-center gap-1 group min-h-[64px]">
+      <button
+        type="button"
+        onClick={onClick}
+        className="flex-1 min-w-0 text-left p-4 sm:p-5 pr-1 flex items-center justify-between gap-3 sm:gap-4 cursor-pointer rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500"
+      >
       <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
         <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 shrink-0 group-hover:bg-teal-50 dark:group-hover:bg-teal-950/60 group-hover:text-teal-600 transition-colors">
           <FileAudio className="w-5 h-5" />
@@ -470,18 +481,19 @@ const SessionRow: React.FC<{
 
       <div className="flex items-center gap-3 shrink-0">
         <div className="text-right hidden sm:block">{renderStatus()}</div>
+        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 group-hover:translate-x-0.5 transition-all" />
+      </div>
+      </button>
+      <div className="pl-1 pr-3 sm:pr-4 shrink-0">
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
+          onClick={onDelete}
           className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
           title="Eliminar consulta"
+          aria-label="Eliminar consulta"
         >
           <Trash2 className="w-4 h-4" />
         </button>
-        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 group-hover:translate-x-0.5 transition-all" />
       </div>
     </div>
   );

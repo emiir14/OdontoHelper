@@ -514,6 +514,8 @@ describe('Cloudflare Worker + D1 Multi-Tenant Backend & 2-Patient / 1-Provider S
   it('requires authentication on /api/groq-transcribe and serves valid ICS calendar feeds', async () => {
     const unauthGroq = await callApi(env, '/api/groq-transcribe', { method: 'POST' });
     expect(unauthGroq.status).toBe(401);
+    const unauthGroqCheck = await callApi(env, '/api/groq-transcribe', { method: 'GET' });
+    expect(unauthGroqCheck.status).toBe(401);
 
     const demoRes = await callApi(env, '/api/auth/demo', { method: 'POST' });
     const demo = (await demoRes.json()) as { token: string; workspace: { id: string } };

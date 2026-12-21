@@ -181,6 +181,158 @@ describe('Seguridad y operación del Worker', () => {
 
     const expired = await callApi(env, '/api/auth/me', { token: loginData.token });
     expect(expired.status).toBe(401);
+
+    // Un nuevo login limpia de auth_sessions las filas vencidas.
+    const relogin = await callApi(env, '/api/auth/login', {
+      method: 'POST',
+      body: { identifier: 'sesion@clinica.uy', password: 'password123' },
+    });
+    expect(relogin.status).toBe(200);
+    const expiredRow = await db
+      .prepare(`SELECT id FROM auth_sessions WHERE token_hash = ? LIMIT 1`)
+      .bind(tokenHash)
+      .first();
+    expect(expiredRow).toBeNull();
+  });
+
+  it('limita intentos repetidos de inicio de sesión por IP', async () => {
+    let lastStatus = 0;
+    let lastPayload: { ok?: boolean; code?: string } = {};
+    for (let attempt = 0; attempt < 31; attempt++) {
+      const res = await callApi(env, '/api/auth/login', {
+        method: 'POST',
+        body: { identifier: 'nadie@clinica.uy', password: 'intento-malo' },
+      });
+      lastStatus = res.status;
+      lastPayload = (await res.json()) as { ok?: boolean; code?: string };
+      if (attempt < 30) {
+        expect(res.status).toBe(401);
+      } else {
+        expect(res.status).toBe(429);
+        expect(Number(res.headers.get('Retry-After') || 0)).toBeGreaterThan(0);
+      }
+    }
+    expect(lastStatus).toBe(429);
+    expect(lastPayload.code).toBe('AUTH_RATE_LIMITED');
+  });
+
+  it('no permite que un segmento de transcripción pise el de otra sesión o consultorio', async () => {
+    const owner = await createWorkspaceUser(env, {
+      email: 'seg-owner@clinica.uy',
+      fullName: 'Dra. Segmentos',
+      clinicName: 'Consultorio Segmentos',
+      password: 'password123',
+    });
+    const attacker = await createWorkspaceUser(env, {
+      email: 'seg-attacker@clinica.uy',
+      fullName: 'Dr. Intruso',
+      clinicName: 'Consultorio Intruso',
+      password: 'password123',
+    });
+
+    const ownerSession = await callApi(env, '/api/sessions', {
+      method: 'POST',
+      token: owner.token,
+      body: { id: 'ses_owner_seg', title: 'Consulta titular' },
+    });
+    expect(ownerSession.status).toBe(201);
+    const attackerSession = await callApi(env, '/api/sessions', {
+      method: 'POST',
+      token: attacker.token,
+      body: { id: 'ses_attacker_seg', title: 'Consulta intrusa' },
+    });
+    expect(attackerSession.status).toBe(201);
+
+    const ownerSave = await callApi(env, '/api/sessions/ses_owner_seg/transcripts', {
+      method: 'POST',
+      token: owner.token,
+      body: { segments: [{ id: 'seg_owner_shared_id', text: 'Texto clínico original' }] },
+    });
+    expect(ownerSave.status).toBe(200);
+
+    const attackerSave = await callApi(env, '/api/sessions/ses_attacker_seg/transcripts', {
+      method: 'POST',
+      token: attacker.token,
+      body: { segments: [{ id: 'seg_owner_shared_id', text: 'Texto malicioso' }] },
+    });
+    expect(attackerSave.status).toBe(200);
+    const attackerPayload = (await attackerSave.json()) as {
+      segments: Array<{ id: string; text: string }>;
+    };
+    expect(attackerPayload.segments).toHaveLength(1);
+    expect(attackerPayload.segments[0].id).not.toBe('seg_owner_shared_id');
+    expect(attackerPayload.segments[0].text).toBe('Texto malicioso');
+
+    const ownerRead = await callApi(env, '/api/sessions/ses_owner_seg/transcripts', {
+      token: owner.token,
+    });
+    const ownerPayload = (await ownerRead.json()) as {
+      segments: Array<{ id: string; text: string }>;
+    };
+    expect(ownerPayload.segments).toEqual([
+      expect.objectContaining({ id: 'seg_owner_shared_id', text: 'Texto clínico original' }),
+    ]);
+  });
+
+  it('acepta una invitación compartida una sola vez ante dos profesionales concurrentes', async () => {
+    const owner = await createWorkspaceUser(env, {
+      email: 'owner-share@clinica.uy',
+      fullName: 'Dra. Dueña',
+      clinicName: 'Consultorio Dueña',
+      password: 'password123',
+    });
+    const recipientA = await createWorkspaceUser(env, {
+      email: 'recipient-a@clinica.uy',
+      fullName: 'Dr. A',
+      clinicName: 'Consultorio A',
+      password: 'password123',
+    });
+    const recipientB = await createWorkspaceUser(env, {
+      email: 'recipient-b@clinica.uy',
+      fullName: 'Dr. B',
+      clinicName: 'Consultorio B',
+      password: 'password123',
+    });
+
+    const patientRes = await callApi(env, '/api/patients', {
+      method: 'POST',
+      token: owner.token,
+      body: { fullName: 'Paciente Compartido', dni: '4.444.444-4', phone: '099 444 444' },
+    });
+    expect(patientRes.status).toBe(201);
+    const patient = (await patientRes.json()) as { patient: { id: string } };
+
+    const shareRes = await callApi(env, '/api/shares', {
+      method: 'POST',
+      token: owner.token,
+      body: { patientId: patient.patient.id, referralNote: 'Interconsulta' },
+    });
+    expect(shareRes.status).toBe(201);
+    const share = (await shareRes.json()) as { share: { id: string; inviteToken: string } };
+
+    const [resA, resB] = await Promise.all([
+      callApi(env, '/api/shares/accept', {
+        method: 'POST',
+        token: recipientA.token,
+        body: { token: share.share.inviteToken, recipientName: 'Dr. A' },
+      }),
+      callApi(env, '/api/shares/accept', {
+        method: 'POST',
+        token: recipientB.token,
+        body: { token: share.share.inviteToken, recipientName: 'Dr. B' },
+      }),
+    ]);
+    const statuses = [resA.status, resB.status].sort((x, y) => x - y);
+    expect(statuses).toEqual([200, 409]);
+
+    const stored = await db
+      .prepare(`SELECT status, recipient_workspace_id FROM patient_shares WHERE id = ? LIMIT 1`)
+      .bind(share.share.id)
+      .first<{ status: string; recipient_workspace_id: string }>();
+    expect(stored?.status).toBe('accepted');
+    expect([recipientA.workspaceId, recipientB.workspaceId]).toContain(
+      stored?.recipient_workspace_id
+    );
   });
 
   it('bloquea mutaciones por cookie desde un origen ajeno (protección CSRF)', async () => {
@@ -224,6 +376,29 @@ describe('Seguridad y operación del Worker', () => {
       },
     });
     expect(sameOriginMutation.status).toBe(201);
+
+    const wrongSchemeMutation = await callApi(env, '/api/appointments', {
+      method: 'POST',
+      cookie: cookiePair,
+      origin: 'http://app.odontohelper.local',
+      body: {
+        patientName: 'Turno esquema',
+        date: '2027-03-02',
+        startTime: '09:00',
+      },
+    });
+    expect(wrongSchemeMutation.status).toBe(401);
+
+    const noOriginMutation = await callApi(env, '/api/appointments', {
+      method: 'POST',
+      cookie: cookiePair,
+      body: {
+        patientName: 'Turno sin origen',
+        date: '2027-03-03',
+        startTime: '09:00',
+      },
+    });
+    expect(noOriginMutation.status).toBe(401);
   });
 
   it('aísla turnos y pacientes entre dos consultorios', async () => {
@@ -351,6 +526,112 @@ describe('Seguridad y operación del Worker', () => {
       .first<{ data_url: string | null; r2_key: string | null }>();
     expect(stored?.data_url).toBe(okDataUrl);
     expect(stored?.r2_key).toBeNull();
+  });
+
+  it('no devuelve 500 ante cookies o rutas con escapes porcentuales inválidos', async () => {
+    const malformedCookie = await callApi(env, '/api/auth/me', {
+      cookie: 'oh_session=%E0%A4%A',
+    });
+    expect(malformedCookie.status).toBe(401);
+
+    const malformedPath = await callApi(env, '/api/patients/%E0%A4%A', {
+      token: 'x'.repeat(48),
+    });
+    expect(malformedPath.status).toBe(400);
+    const payload = (await malformedPath.json()) as { ok?: boolean; error?: string };
+    expect(payload.ok).toBe(false);
+    expect(payload.error).toContain('Ruta inválida');
+  });
+
+  it('valida movimientos financieros y bloquea pacientes ajenos al crear o editar', async () => {
+    const clinicA = await createWorkspaceUser(env, {
+      email: 'tx-a@clinica.uy',
+      fullName: 'Dra. Finanzas A',
+      clinicName: 'Clínica Finanzas A',
+      password: 'password123',
+    });
+    const clinicB = await createWorkspaceUser(env, {
+      email: 'tx-b@clinica.uy',
+      fullName: 'Dr. Finanzas B',
+      clinicName: 'Clínica Finanzas B',
+      password: 'password123',
+    });
+    const patARes = await callApi(env, '/api/patients', {
+      method: 'POST',
+      token: clinicA.token,
+      body: { fullName: 'Paciente A' },
+    });
+    expect(patARes.status).toBe(201);
+    const patA = (await patARes.json()) as { patient: { id: string } };
+    const patBRes = await callApi(env, '/api/patients', {
+      method: 'POST',
+      token: clinicB.token,
+      body: { fullName: 'Paciente B' },
+    });
+    expect(patBRes.status).toBe(201);
+    const patB = (await patBRes.json()) as { patient: { id: string } };
+
+    const badType = await callApi(env, '/api/transactions', {
+      method: 'POST',
+      token: clinicA.token,
+      body: { type: 'refund', concept: 'Reintegro', amount: 100 },
+    });
+    expect(badType.status).toBe(400);
+    const zeroAmount = await callApi(env, '/api/transactions', {
+      method: 'POST',
+      token: clinicA.token,
+      body: { type: 'payment', concept: 'Cero', amount: 0 },
+    });
+    expect(zeroAmount.status).toBe(400);
+    const negativeAmount = await callApi(env, '/api/transactions', {
+      method: 'POST',
+      token: clinicA.token,
+      body: { type: 'payment', concept: 'Negativo', amount: -50 },
+    });
+    expect(negativeAmount.status).toBe(400);
+    const foreignPatient = await callApi(env, '/api/transactions', {
+      method: 'POST',
+      token: clinicB.token,
+      body: {
+        type: 'charge',
+        concept: 'Cargo cruzado',
+        amount: 100,
+        patientId: patA.patient.id,
+      },
+    });
+    expect(foreignPatient.status).toBe(403);
+
+    const created = await callApi(env, '/api/transactions', {
+      method: 'POST',
+      token: clinicA.token,
+      body: {
+        type: 'charge',
+        concept: 'Limpieza',
+        amount: 500,
+        patientId: patA.patient.id,
+      },
+    });
+    expect(created.status).toBe(201);
+    const tx = (await created.json()) as { transaction: { id: string } };
+
+    const patchBadAmount = await callApi(env, `/api/transactions/${tx.transaction.id}`, {
+      method: 'PATCH',
+      token: clinicA.token,
+      body: { amount: 0 },
+    });
+    expect(patchBadAmount.status).toBe(400);
+    const patchBadType = await callApi(env, `/api/transactions/${tx.transaction.id}`, {
+      method: 'PATCH',
+      token: clinicA.token,
+      body: { type: 'refund' },
+    });
+    expect(patchBadType.status).toBe(400);
+    const patchForeignPatient = await callApi(env, `/api/transactions/${tx.transaction.id}`, {
+      method: 'PATCH',
+      token: clinicA.token,
+      body: { patientId: patB.patient.id },
+    });
+    expect(patchForeignPatient.status).toBe(403);
   });
 
   it('expone un health check operativo sin datos sensibles', async () => {

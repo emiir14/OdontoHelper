@@ -81,6 +81,13 @@ export const ProfileView: React.FC = () => {
         specialty: practitionerSpecialty.trim() || undefined,
         licenseNumber: practitionerLicense.trim() || undefined,
       });
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'No se pudo guardar el perfil profesional.',
+        'warning'
+      );
     } finally {
       setSavingPractitioner(false);
     }

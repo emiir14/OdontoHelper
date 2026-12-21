@@ -159,9 +159,43 @@ function parseCookies(header: string | null): Record<string, string> {
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) result[key] = decodeURIComponent(val);
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        // Cookie malformada (por ejemplo "%E0%A4%A"): no debe tumbar el request
+        // con 500; se conserva el valor crudo para que falle la validación (401).
+        result[key] = val;
+      }
+    }
   }
   return result;
+}
+
+const GOOGLE_OAUTH_STATE_COOKIE = 'odonto_google_oauth_state';
+
+/**
+ * Cookie de doble envío para atar el flujo OAuth al navegador que lo inició.
+ * Evita que un tercero genere un `state` en su cuenta y haga que la víctima
+ * complete el consentimiento de Google (CSRF de vinculación de cuenta).
+ */
+function buildGoogleOAuthStateCookie(
+  request: Request,
+  state: string,
+  maxAgeSec: number
+): string {
+  const url = new URL(request.url);
+  const isHttps =
+    url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+  const parts = [
+    `${GOOGLE_OAUTH_STATE_COOKIE}=${encodeURIComponent(state)}`,
+    'Path=/api/calendar/google',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
 }
 
 function buildSessionCookieHeader(request: Request, token: string, maxAgeSec: number): string {
@@ -185,15 +219,24 @@ function buildSessionCookieHeader(request: Request, token: string, maxAgeSec: nu
 function isOriginAllowedForCookieMutation(request: Request): boolean {
   const method = request.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return true;
-  const origin = request.headers.get('origin');
-  if (!origin) return true;
   try {
     const reqUrl = new URL(request.url);
-    const originUrl = new URL(origin);
-    return originUrl.host === reqUrl.host;
+    const origin = request.headers.get('origin');
+    if (origin) {
+      const originUrl = new URL(origin);
+      return originUrl.protocol === reqUrl.protocol && originUrl.host === reqUrl.host;
+    }
+    const referer = request.headers.get('referer');
+    if (referer) {
+      const refererUrl = new URL(referer);
+      return refererUrl.protocol === reqUrl.protocol && refererUrl.host === reqUrl.host;
+    }
   } catch {
     return false;
   }
+  // Sin Origin ni Referer no se puede verificar que la mutación con cookie
+  // provenga de la propia app: los navegadores envían al menos uno.
+  return false;
 }
 
 async function createAuthSession(
@@ -210,6 +253,12 @@ async function createAuthSession(
        VALUES (?, ?, ?, ?, ?, ?)`
     )
     .bind(generateRecordId('sessauth'), tokenHash, userId, workspaceId, now + SESSION_TTL_MS, now)
+    .run();
+  // Limpieza oportunista de sesiones vencidas para que la tabla no crezca
+  // indefinidamente con logins antiguos.
+  await db
+    .prepare(`DELETE FROM auth_sessions WHERE expires_at <= ?`)
+    .bind(now)
     .run();
   return token;
 }
@@ -333,8 +382,13 @@ async function hasPatientAccess(
 
   const shared = await db
     .prepare(
-      `SELECT id FROM patient_shares
-       WHERE patient_id = ? AND recipient_workspace_id = ? AND status = 'accepted'
+      `SELECT s.id FROM patient_shares s
+       JOIN patients p ON p.id = s.patient_id
+       WHERE s.patient_id = ?
+         AND s.recipient_workspace_id = ?
+         AND s.status = 'accepted'
+         AND s.owner_workspace_id = p.workspace_id
+         AND p.deleted_at IS NULL
        LIMIT 1`
     )
     .bind(patientId, workspaceId)
@@ -741,27 +795,69 @@ async function consumeWorkspaceRecordingSeconds(
     return { quota: current, acceptedSeconds: 0, limitExceeded: true };
   }
 
-  let acceptedSeconds = delta;
-  if (typeof current.remainingSecondsToday === 'number') {
-    acceptedSeconds = Math.min(acceptedSeconds, current.remainingSecondsToday);
-  }
-  if (typeof current.remainingSecondsThisMonth === 'number') {
-    acceptedSeconds = Math.min(acceptedSeconds, current.remainingSecondsThisMonth);
-  }
-  acceptedSeconds = Math.max(0, acceptedSeconds);
-
-  const nextUsedToday = current.usedSecondsToday + acceptedSeconds;
-
-  await db
-    .prepare(
-      `INSERT INTO recording_usage_daily (workspace_id, day_key, used_seconds, updated_at)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(workspace_id, day_key) DO UPDATE SET
-         used_seconds = excluded.used_seconds,
-         updated_at = excluded.updated_at`
-    )
-    .bind(workspaceId, current.dayKey, nextUsedToday, now)
-    .run();
+  // Incremento atómico con tope diario y mensual dentro de la misma sentencia.
+  // Evita perder actualizaciones (o pasarse del cupo) cuando dos pestañas o
+  // reintentos consumen segundos casi al mismo tiempo.
+  const dailyCap =
+    typeof current.dailyLimitSec === 'number'
+      ? current.dailyLimitSec
+      : 9_000_000_000_000;
+  const monthlyCap =
+    typeof current.monthlyLimitSec === 'number'
+      ? current.monthlyLimitSec
+      : 9_000_000_000_000;
+  const monthPattern = `${current.monthKey}-%`;
+  const quotaBatch = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO recording_usage_daily (workspace_id, day_key, used_seconds, updated_at)
+         VALUES (?, ?, 0, ?)`
+      )
+      .bind(workspaceId, current.dayKey, now),
+    db
+      .prepare(
+        `SELECT used_seconds FROM recording_usage_daily WHERE workspace_id = ? AND day_key = ? LIMIT 1`
+      )
+      .bind(workspaceId, current.dayKey),
+    db
+      .prepare(
+        `UPDATE recording_usage_daily
+         SET used_seconds = MAX(
+               used_seconds,
+               MIN(
+                 used_seconds + ?,
+                 ?,
+                 ? - (
+                   SELECT COALESCE(SUM(other.used_seconds), 0)
+                   FROM recording_usage_daily other
+                   WHERE other.workspace_id = recording_usage_daily.workspace_id
+                     AND other.day_key LIKE ?
+                 ) + used_seconds
+               )
+             ),
+             updated_at = ?
+         WHERE workspace_id = ? AND day_key = ?`
+      )
+      .bind(
+        delta,
+        dailyCap,
+        monthlyCap,
+        monthPattern,
+        now,
+        workspaceId,
+        current.dayKey
+      ),
+    db
+      .prepare(
+        `SELECT used_seconds FROM recording_usage_daily WHERE workspace_id = ? AND day_key = ? LIMIT 1`
+      )
+      .bind(workspaceId, current.dayKey),
+  ]);
+  const beforeRow = quotaBatch[1]?.results?.[0] as { used_seconds?: number } | undefined;
+  const afterRow = quotaBatch[3]?.results?.[0] as { used_seconds?: number } | undefined;
+  const secondsBefore = Math.max(0, Math.round(Number(beforeRow?.used_seconds || 0)));
+  const secondsAfter = Math.max(secondsBefore, Math.round(Number(afterRow?.used_seconds || 0)));
+  const acceptedSeconds = Math.max(0, Math.min(delta, secondsAfter - secondsBefore));
 
   const updated = await getWorkspaceRecordingQuota(db, workspaceId, now);
   return {
@@ -829,6 +925,10 @@ async function accrueDelegationCommissionIfEligible(
     s && Number(s.usd_exchange_rate) > 0 ? Number(s.usd_exchange_rate) : DEFAULT_USD_EXCHANGE_RATE;
   const workspaceCurrency = (s?.currency_display ? String(s.currency_display) : 'UYU') as CurrencyCode;
 
+  // Calculamos el máximo teórico de esta prestación (sin descontar lo ya
+  // acreditado). El tope real de USD 100 y el acumulado se aplican de forma
+  // atómica en SQL, dentro del mismo batch, para que dos cobros concurrentes
+  // no se pisen ni superen el límite.
   const calc = calculateDelegationCommissionUsd({
     amount: input.amount,
     currency: input.currency || workspaceCurrency,
@@ -836,7 +936,7 @@ async function accrueDelegationCommissionIfEligible(
     workspaceCurrency,
     commissionPct: DEFAULT_REFERRAL_COMMISSION_PCT,
     commissionCapUsd: DEFAULT_REFERRAL_COMMISSION_CAP_USD,
-    alreadyEarnedUsd: share.commissionEarnedUsd ?? 0,
+    alreadyEarnedUsd: 0,
   });
 
   if (calc.commissionUsd <= 0) {
@@ -849,70 +949,80 @@ async function accrueDelegationCommissionIfEligible(
   const ownerName = share.ownerName || String(ownerWsRow.results[0]?.name || 'Colega derivante');
   const recipientName = share.recipientName || String(recipientWsRow.results[0]?.name || 'Clínica tratante');
 
-  await db.batch([
-    db
-      .prepare(
-        `INSERT INTO referral_commissions (
-           id, share_id, patient_id, patient_name, owner_workspace_id, owner_name,
-           recipient_workspace_id, recipient_name, source_type, source_id, treatment_concept,
-           original_amount, original_currency, exchange_rate_used, usd_amount,
-           commission_pct, commission_usd, status, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'accrued', ?)`
-      )
-      .bind(
-        commId,
-        share.id,
-        input.patientId,
-        patientName,
-        share.ownerWorkspaceId,
-        ownerName,
-        input.recipientWorkspaceId,
-        recipientName,
-        input.sourceType,
-        input.sourceId,
-        input.treatmentConcept,
-        input.amount,
-        input.currency || 'UYU',
-        calc.exchangeRateUsed,
-        calc.usdAmount,
-        DEFAULT_REFERRAL_COMMISSION_PCT,
-        calc.commissionUsd,
-        now
-      ),
-    db
-      .prepare(`UPDATE patient_shares SET commission_earned_usd = ?, updated_at = ? WHERE id = ?`)
-      .bind(calc.nextEarnedUsd, now, share.id),
-  ]);
+  const insertCommissionStmt = db
+    .prepare(
+      `INSERT INTO referral_commissions (
+         id, share_id, patient_id, patient_name, owner_workspace_id, owner_name,
+         recipient_workspace_id, recipient_name, source_type, source_id, treatment_concept,
+         original_amount, original_currency, exchange_rate_used, usd_amount,
+         commission_pct, commission_usd, status, created_at
+       )
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+              MIN(?, MAX(0, ? - commission_earned_usd)), 'accrued', ?
+       FROM patient_shares
+       WHERE id = ? AND commission_earned_usd < ?`
+    )
+    .bind(
+      commId,
+      share.id,
+      input.patientId,
+      patientName,
+      share.ownerWorkspaceId,
+      ownerName,
+      input.recipientWorkspaceId,
+      recipientName,
+      input.sourceType,
+      input.sourceId,
+      input.treatmentConcept,
+      input.amount,
+      input.currency || 'UYU',
+      calc.exchangeRateUsed,
+      calc.usdAmount,
+      DEFAULT_REFERRAL_COMMISSION_PCT,
+      calc.commissionUsd,
+      DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+      now,
+      share.id,
+      DEFAULT_REFERRAL_COMMISSION_CAP_USD
+    );
+
+  const updateShareStmt = db
+    .prepare(
+      `UPDATE patient_shares
+       SET commission_earned_usd = MIN(?, commission_earned_usd + ?),
+           updated_at = ?
+       WHERE id = ?`
+    )
+    .bind(
+      DEFAULT_REFERRAL_COMMISSION_CAP_USD,
+      calc.commissionUsd,
+      now,
+      share.id
+    );
+
+  try {
+    await db.batch([insertCommissionStmt, updateShareStmt]);
+  } catch (err) {
+    if (!isUniqueConstraintError(err)) throw err;
+  }
 
   const [commRow, updatedShareRow] = await db.batch<Record<string, unknown>>([
-    db.prepare(`SELECT * FROM referral_commissions WHERE id = ?`).bind(commId),
+    db
+      .prepare(
+        `SELECT * FROM referral_commissions
+         WHERE share_id = ? AND source_type = ? AND source_id = ?
+         LIMIT 1`
+      )
+      .bind(share.id, input.sourceType, input.sourceId),
     db.prepare(`SELECT * FROM patient_shares WHERE id = ?`).bind(share.id),
   ]);
 
+  const storedCommission = commRow.results[0];
+  if (!storedCommission) {
+    return null;
+  }
   return {
-    commission: commRow.results[0]
-      ? mapReferralCommissionRow(commRow.results[0])
-      : {
-          id: commId,
-          shareId: share.id,
-          patientId: input.patientId,
-          patientName,
-          ownerWorkspaceId: share.ownerWorkspaceId,
-          ownerName,
-          recipientWorkspaceId: input.recipientWorkspaceId,
-          recipientName,
-          sourceType: input.sourceType,
-          sourceId: input.sourceId,
-          treatmentConcept: input.treatmentConcept,
-          originalAmount: input.amount,
-          originalCurrency: (input.currency || 'UYU') as CurrencyCode,
-          exchangeRateUsed: calc.exchangeRateUsed,
-          usdAmount: calc.usdAmount,
-          commissionPct: DEFAULT_REFERRAL_COMMISSION_PCT,
-          commissionUsd: calc.commissionUsd,
-          status: 'accrued',
-          createdAt: now,
-        },
+    commission: mapReferralCommissionRow(storedCommission),
     share: updatedShareRow.results[0] ? mapShareRow(updatedShareRow.results[0]) : share,
   };
 }
@@ -941,6 +1051,14 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
   const apiKey = env.GROQ_API_KEY?.trim();
   const requireAuth = env.GROQ_PROXY_REQUIRE_AUTH !== '0';
 
+  // La autenticación se exige también para GET (verificación de conexión):
+  // antes el GET quedaba público y un anónimo podía gatillar llamadas a Groq
+  // con la clave del servidor.
+  const auth = await resolveAuth(request, env.DB);
+  if (requireAuth && !auth) {
+    return errorJson('Debés iniciar sesión para usar la transcripción en la nube.', 401);
+  }
+
   if (request.method === 'GET') {
     if (!apiKey) {
       return errorJson('La transcripción en la nube aún no está configurada en el servidor.', 503);
@@ -966,11 +1084,6 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
 
   if (request.method !== 'POST') {
     return errorJson('Método no permitido.', 405);
-  }
-
-  const auth = await resolveAuth(request, env.DB);
-  if (requireAuth && !auth) {
-    return errorJson('Debés iniciar sesión para usar la transcripción en la nube.', 401);
   }
 
   if (auth) {
@@ -1192,32 +1305,46 @@ async function handleBootstrap(db: D1Database, auth: AuthenticatedContext): Prom
   );
 
   if (incomingPatientIds.length > 0) {
-    const patientPlaceholders = incomingPatientIds.map(() => '?').join(', ');
-    const clinicalPlaceholders = incomingPatientIds.map(() => '?').join(', ');
-    const [spRes, seRes, soRes, speRes] = await db.batch<Record<string, unknown>>([
-      db
-        .prepare(`SELECT * FROM patients WHERE id IN (${patientPlaceholders}) AND deleted_at IS NULL`)
-        .bind(...incomingPatientIds),
-      db
-        .prepare(
-          `SELECT * FROM clinical_evolutions WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY date DESC, created_at DESC`
-        )
-        .bind(...incomingPatientIds),
-      db
-        .prepare(
-          `SELECT * FROM odontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
-        )
-        .bind(...incomingPatientIds),
-      db
-        .prepare(
-          `SELECT * FROM periodontograms WHERE patient_id IN (${clinicalPlaceholders}) AND deleted_at IS NULL ORDER BY updated_at DESC`
-        )
-        .bind(...incomingPatientIds),
-    ]);
-    sharedPatients = spRes.results.map(mapPatientRow);
-    sharedEvolutions = seRes.results.map(mapEvolutionRow);
-    sharedOdontograms = soRes.results.map(mapOdontogramRow);
-    sharedPeriodontograms = speRes.results.map(mapPeriodontogramRow);
+    for (let i = 0; i < incomingPatientIds.length; i += 50) {
+      const chunk = incomingPatientIds.slice(i, i + 50);
+      const placeholders = chunk.map(() => '?').join(', ');
+      const [spRes, seRes, soRes, speRes] = await db.batch<Record<string, unknown>>([
+        db
+          .prepare(`SELECT * FROM patients WHERE id IN (${placeholders}) AND deleted_at IS NULL`)
+          .bind(...chunk),
+        db
+          .prepare(
+            `SELECT * FROM clinical_evolutions
+             WHERE patient_id IN (${placeholders})
+               AND deleted_at IS NULL
+               AND EXISTS (SELECT 1 FROM patients p WHERE p.id = clinical_evolutions.patient_id AND p.deleted_at IS NULL)
+             ORDER BY date DESC, created_at DESC`
+          )
+          .bind(...chunk),
+        db
+          .prepare(
+            `SELECT * FROM odontograms
+             WHERE patient_id IN (${placeholders})
+               AND deleted_at IS NULL
+               AND EXISTS (SELECT 1 FROM patients p WHERE p.id = odontograms.patient_id AND p.deleted_at IS NULL)
+             ORDER BY updated_at DESC`
+          )
+          .bind(...chunk),
+        db
+          .prepare(
+            `SELECT * FROM periodontograms
+             WHERE patient_id IN (${placeholders})
+               AND deleted_at IS NULL
+               AND EXISTS (SELECT 1 FROM patients p WHERE p.id = periodontograms.patient_id AND p.deleted_at IS NULL)
+             ORDER BY updated_at DESC`
+          )
+          .bind(...chunk),
+      ]);
+      sharedPatients.push(...spRes.results.map(mapPatientRow));
+      sharedEvolutions.push(...seRes.results.map(mapEvolutionRow));
+      sharedOdontograms.push(...soRes.results.map(mapOdontogramRow));
+      sharedPeriodontograms.push(...speRes.results.map(mapPeriodontogramRow));
+    }
   }
 
   const dedupeById = <T extends { id: string }>(arr: T[]): T[] => {
@@ -1300,33 +1427,40 @@ async function handleSoftDeleteById(
  */
 async function purgePatientFilesForPatients(
   env: WorkerEnv,
-  workspaceId: string,
+  _workspaceId: string,
   patientIds: string[]
 ): Promise<number> {
   const uniqueIds = Array.from(new Set(patientIds.filter(Boolean)));
   if (uniqueIds.length === 0) return 0;
-  const placeholders = uniqueIds.map(() => '?').join(', ');
-  const rows = await env.DB
-    .prepare(
-      `SELECT id, r2_key, thumb_key FROM patient_files
-       WHERE workspace_id = ? AND patient_id IN (${placeholders})`
-    )
-    .bind(workspaceId, ...uniqueIds)
-    .all<{ id: string; r2_key: string | null; thumb_key: string | null }>();
-  if (rows.results.length === 0) return 0;
-  await env.DB
-    .prepare(
-      `DELETE FROM patient_files WHERE workspace_id = ? AND patient_id IN (${placeholders})`
-    )
-    .bind(workspaceId, ...uniqueIds)
-    .run();
+  // Se purgan los archivos de todas las sedes vinculadas al paciente (incluye
+  // los subidos por colegas derivados) y se trocea el IN para respetar el
+  // límite de parámetros de D1.
+  const rows: Array<{ id: string; r2_key: string | null; thumb_key: string | null }> = [];
+  for (let i = 0; i < uniqueIds.length; i += 80) {
+    const chunk = uniqueIds.slice(i, i + 80);
+    const placeholders = chunk.map(() => '?').join(', ');
+    const found = await env.DB
+      .prepare(
+        `SELECT id, r2_key, thumb_key FROM patient_files
+         WHERE patient_id IN (${placeholders})`
+      )
+      .bind(...chunk)
+      .all<{ id: string; r2_key: string | null; thumb_key: string | null }>();
+    if (found.results.length > 0) {
+      await env.DB
+        .prepare(`DELETE FROM patient_files WHERE patient_id IN (${placeholders})`)
+        .bind(...chunk)
+        .run();
+      rows.push(...found.results);
+    }
+  }
   if (env.FILES_BUCKET) {
-    for (const row of rows.results) {
+    for (const row of rows) {
       if (row.r2_key) await env.FILES_BUCKET.delete(row.r2_key).catch(() => undefined);
       if (row.thumb_key) await env.FILES_BUCKET.delete(row.thumb_key).catch(() => undefined);
     }
   }
-  return rows.results.length;
+  return rows.length;
 }
 
 /**
@@ -1471,6 +1605,36 @@ async function consumeExportRateLimit(
   };
 }
 
+function getClientIpForRateLimit(request: Request): string {
+  const cfIp = request.headers.get('cf-connecting-ip');
+  if (cfIp && cfIp.trim()) return cfIp.trim();
+  const forwarded = request.headers.get('x-forwarded-for');
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim();
+    if (first) return first;
+  }
+  return 'unknown';
+}
+
+/**
+ * Límite de intentos por IP para endpoints públicos de autenticación
+ * (fuerza bruta de contraseñas y creación masiva de cuentas demo/registro).
+ * Reutiliza export_rate_limits con una clave de workspace sintética.
+ */
+async function enforceAuthRateLimit(
+  db: D1Database,
+  request: Request,
+  action: string,
+  maxRequests: number,
+  windowMs: number,
+  message: string
+): Promise<Response | null> {
+  const key = `auth-ip:${getClientIpForRateLimit(request)}`;
+  const state = await consumeExportRateLimit(db, key, action, maxRequests, windowMs);
+  if (state.allowed) return null;
+  return exportRateLimitResponse(state, 'AUTH_RATE_LIMITED', message);
+}
+
 /**
  * Versión barata de las transcripciones del consultorio. Se calcula con un
  * agregado (sin leer el texto de los segmentos) para responder ETag/304.
@@ -1537,6 +1701,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method.toUpperCase();
+
+  // Rutas con escapes porcentuales inválidos (p. ej. /api/patients/%E0%A4%A):
+  // los handlers decodifican segmentos con decodeURIComponent. Se responde 400
+  // en vez de dejar escapar un URIError como 500.
+  try {
+    decodeURIComponent(path);
+  } catch {
+    return errorJson('Ruta inválida.', 400);
+  }
 
   if (method === 'OPTIONS') {
     return new Response(null, { status: 204 });
@@ -1613,12 +1786,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   // Google Calendar OAuth callback (público: valida el state de un solo uso en D1)
   if (path === GOOGLE_CALENDAR_CALLBACK_PATH && method === 'GET') {
     const origin = url.origin;
-    const htmlResponse = (ok: boolean, message: string) =>
+    const htmlResponse = (
+      ok: boolean,
+      message: string,
+      extraHeaders: Record<string, string> = {}
+    ) =>
       new Response(buildGoogleCalendarCallbackHtml({ ok, message, siteOrigin: origin }), {
         status: 200,
         headers: {
           'Content-Type': 'text/html; charset=utf-8',
           'Cache-Control': 'no-store',
+          ...extraHeaders,
         },
       });
 
@@ -1639,7 +1817,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return htmlResponse(false, 'La respuesta de Google está incompleta. Volvé a intentar.');
     }
 
+    const stateCookie = parseCookies(request.headers.get('cookie'))[GOOGLE_OAUTH_STATE_COOKIE] || '';
     const stateHash = await sha256Hex(state);
+    if (!stateCookie || (await sha256Hex(stateCookie)) !== stateHash) {
+      return htmlResponse(
+        false,
+        'La solicitud de conexión no corresponde a este navegador. Iniciá la conexión nuevamente desde OdontoHelper.'
+      );
+    }
+    const clearStateCookieHeader = {
+      'Set-Cookie': buildGoogleOAuthStateCookie(request, '', 0),
+    };
     const now = Date.now();
     const stateRow = await env.DB
       .prepare(
@@ -1658,7 +1846,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (!stateRow || stateRow.used_at || Number(stateRow.expires_at) < now) {
       return htmlResponse(
         false,
-        'La solicitud de conexión venció o ya fue utilizada. Volvé a intentar desde OdontoHelper.'
+        'La solicitud de conexión venció o ya fue utilizada. Volvé a intentar desde OdontoHelper.',
+        clearStateCookieHeader
       );
     }
 
@@ -1669,7 +1858,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (Number(claim.meta?.changes || 0) !== 1) {
       return htmlResponse(
         false,
-        'La solicitud de conexión ya fue utilizada. Volvé a intentar desde OdontoHelper.'
+        'La solicitud de conexión ya fue utilizada. Volvé a intentar desde OdontoHelper.',
+        clearStateCookieHeader
       );
     }
 
@@ -1689,7 +1879,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       codeVerifier: stateRow.code_verifier,
     });
     if (!exchanged.ok) {
-      return htmlResponse(false, exchanged.error);
+      return htmlResponse(false, exchanged.error, clearStateCookieHeader);
     }
 
     const googleEmail =
@@ -1725,7 +1915,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
 
     return htmlResponse(
       true,
-      `Google Calendar conectado${googleEmail ? ` (${googleEmail})` : ''}. Ya podés cerrar esta ventana.`
+      `Google Calendar conectado${googleEmail ? ` (${googleEmail})` : ''}. Ya podés cerrar esta ventana.`,
+      clearStateCookieHeader
     );
   }
 
@@ -1866,6 +2057,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   if (path === '/api/auth/register' && method === 'POST') {
+    const limited = await enforceAuthRateLimit(
+      env.DB,
+      request,
+      'register',
+      20,
+      60 * 60 * 1000,
+      'Demasiados intentos de registro desde esta conexión. Esperá unos minutos antes de reintentar.'
+    );
+    if (limited) return limited;
     const body = await readJsonBody(request);
     if (!body) return errorJson('Datos inválidos.');
     const inviteToken = asOptStr(body.inviteToken) || '';
@@ -1947,45 +2147,79 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return errorJson('Ya existe una cuenta registrada con ese correo electrónico.', 409);
     }
 
-    if (invitation) {
-      const claimed = await env.DB
-        .prepare(`UPDATE account_invitations SET used_at = ? WHERE id = ? AND used_at IS NULL`)
-        .bind(Date.now(), invitation.id)
-        .run();
-      if (Number(claimed.meta.changes || 0) === 0) {
-        return errorJson('Esta invitación ya fue utilizada.', 409);
-      }
-    }
-
-    const promoRow = await env.DB
-      .prepare(
-        `SELECT COUNT(*) AS cnt, COALESCE(MAX(founding_slot), 0) AS max_slot
-         FROM users
-         WHERE founding_slot IS NOT NULL AND id != ?`
-      )
-      .bind(DEMO_USER_ID)
-      .first<{ cnt: number; max_slot: number }>();
-
-    const usedSlots = Number(promoRow?.cnt || 0);
-    const maxSlot = Number(promoRow?.max_slot || 0);
-    const foundingSlot =
-      usedSlots < FOUNDING_PROMO_MAX_SLOTS
-        ? Math.min(FOUNDING_PROMO_MAX_SLOTS, Math.max(usedSlots + 1, maxSlot + 1))
-        : null;
-
     const now = Date.now();
     const userId = generateRecordId('usr');
     const workspaceId = generateRecordId('ws');
     const ownerProfId = generateRecordId('prof');
     const passwordHash = await hashPassword(password);
 
-    await env.DB
-      .prepare(
-        `INSERT INTO users (id, email, username, password_hash, full_name, default_workspace_id, founding_slot, created_at, updated_at)
-         VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)`
-      )
-      .bind(userId, email, passwordHash, fullName, workspaceId, foundingSlot, now, now)
-      .run();
+    let invitationClaimedAt: number | null = null;
+    if (invitation) {
+      invitationClaimedAt = now;
+      const claimed = await env.DB
+        .prepare(`UPDATE account_invitations SET used_at = ? WHERE id = ? AND used_at IS NULL`)
+        .bind(invitationClaimedAt, invitation.id)
+        .run();
+      if (Number(claimed.meta.changes || 0) === 0) {
+        return errorJson('Esta invitación ya fue utilizada.', 409);
+      }
+    }
+
+    // El cupo Fundadores se asigna dentro del mismo INSERT (atómico en D1):
+    // dos altas concurrentes no pueden obtener el mismo número ni superar 5.
+    try {
+      await env.DB
+        .prepare(
+          `INSERT INTO users (id, email, username, password_hash, full_name, default_workspace_id, founding_slot, created_at, updated_at)
+           SELECT ?, ?, NULL, ?, ?, ?,
+                  CASE
+                    WHEN (SELECT COUNT(*) FROM users WHERE founding_slot IS NOT NULL AND id != ?) < ?
+                     AND COALESCE((SELECT MAX(founding_slot) FROM users WHERE id != ?), 0) < ?
+                    THEN COALESCE((SELECT MAX(founding_slot) FROM users WHERE id != ?), 0) + 1
+                    ELSE NULL
+                  END,
+                  ?, ?`
+        )
+        .bind(
+          userId,
+          email,
+          passwordHash,
+          fullName,
+          workspaceId,
+          DEMO_USER_ID,
+          FOUNDING_PROMO_MAX_SLOTS,
+          DEMO_USER_ID,
+          FOUNDING_PROMO_MAX_SLOTS,
+          DEMO_USER_ID,
+          now,
+          now
+        )
+        .run();
+    } catch (err) {
+      if (invitation && invitationClaimedAt !== null) {
+        await env.DB
+          .prepare(
+            `UPDATE account_invitations SET used_at = NULL WHERE id = ? AND used_at = ?`
+          )
+          .bind(invitation.id, invitationClaimedAt)
+          .run()
+          .catch(() => undefined);
+      }
+      if (isUniqueConstraintError(err)) {
+        return errorJson('Ya existe una cuenta registrada con ese correo electrónico.', 409);
+      }
+      throw err;
+    }
+
+    const promoRow = await env.DB
+      .prepare(`SELECT founding_slot FROM users WHERE id = ? LIMIT 1`)
+      .bind(userId)
+      .first<{ founding_slot: number | null }>();
+    const foundingSlotRaw = promoRow?.founding_slot;
+    const foundingSlot =
+      foundingSlotRaw !== null && foundingSlotRaw !== undefined && Number(foundingSlotRaw) > 0
+        ? Number(foundingSlotRaw)
+        : null;
 
     await provisionWorkspaceDefaults(env.DB, {
       workspaceId,
@@ -2012,6 +2246,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   }
 
   if (path === '/api/auth/login' && method === 'POST') {
+    const limited = await enforceAuthRateLimit(
+      env.DB,
+      request,
+      'login',
+      30,
+      10 * 60 * 1000,
+      'Demasiados intentos de inicio de sesión desde esta conexión. Esperá unos minutos antes de reintentar.'
+    );
+    if (limited) return limited;
     const body = await readJsonBody(request);
     if (!body) return errorJson('Datos inválidos.');
     const identifier = (asOptStr(body.identifier) || asOptStr(body.email) || '').toLowerCase();
@@ -2046,6 +2289,15 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (env.ALLOW_DEMO_LOGIN === '0') {
       return errorJson('El ingreso demo está deshabilitado en este entorno.', 404);
     }
+    const limited = await enforceAuthRateLimit(
+      env.DB,
+      request,
+      'demo',
+      30,
+      10 * 60 * 1000,
+      'Demasiados ingresos demo desde esta conexión. Esperá unos minutos antes de reintentar.'
+    );
+    if (limited) return limited;
     const demoUser = await env.DB
       .prepare(`SELECT id, default_workspace_id FROM users WHERE id = ? LIMIT 1`)
       .bind(DEMO_USER_ID)
@@ -2438,15 +2690,25 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       .prepare(`DELETE FROM google_oauth_states WHERE expires_at < ?`)
       .bind(now - DAY_MS)
       .run();
-    return json({
-      ok: true,
-      url: buildGoogleCalendarAuthUrl({
-        clientId: googleConfig.clientId,
-        redirectUri,
-        state,
-        codeChallenge: pkce.challenge,
-      }),
-    });
+    return json(
+      {
+        ok: true,
+        url: buildGoogleCalendarAuthUrl({
+          clientId: googleConfig.clientId,
+          redirectUri,
+          state,
+          codeChallenge: pkce.challenge,
+        }),
+      },
+      200,
+      {
+        'Set-Cookie': buildGoogleOAuthStateCookie(
+          request,
+          state,
+          Math.floor(GOOGLE_OAUTH_STATE_TTL_MS / 1000)
+        ),
+      }
+    );
   }
 
   if (path === '/api/calendar/google/access-token' && method === 'GET') {
@@ -2596,20 +2858,42 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
   // Patients
   if (path === '/api/patients/bulk-delete' && method === 'POST') {
     const body = await readJsonBody(request);
-    const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : [];
+    const ids = Array.from(
+      new Set(
+        Array.isArray(body?.ids)
+          ? body.ids.filter((x): x is string => typeof x === 'string' && x.length > 0)
+          : []
+      )
+    );
     if (ids.length === 0) return json({ ok: true, deleted: 0 });
     const now = Date.now();
-    const placeholders = ids.map(() => '?').join(', ');
-    await env.DB
-      .prepare(
-        `UPDATE patients SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders})`
-      )
-      .bind(now, now, wsId, ...ids)
-      .run();
-    // Los archivos adjuntos de los pacientes eliminados se borran también de
-    // D1 y R2 para no dejar datos huérfanos consumiendo cuota.
-    await purgePatientFilesForPatients(env, wsId, ids);
-    return json({ ok: true, deleted: ids.length });
+    let deletedCount = 0;
+    for (let i = 0; i < ids.length; i += 80) {
+      const chunk = ids.slice(i, i + 80);
+      const placeholders = chunk.map(() => '?').join(', ');
+      // Se resuelven primero los pacientes que pertenecen a este consultorio:
+      // un id de otro tenant no debe permitir purgar sus archivos.
+      const ownedRows = await env.DB
+        .prepare(
+          `SELECT id FROM patients WHERE workspace_id = ? AND id IN (${placeholders})`
+        )
+        .bind(wsId, ...chunk)
+        .all<{ id: string }>();
+      const ownedIds = ownedRows.results.map((row) => row.id);
+      if (ownedIds.length === 0) continue;
+      const ownedPlaceholders = ownedIds.map(() => '?').join(', ');
+      await env.DB
+        .prepare(
+          `UPDATE patients SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${ownedPlaceholders})`
+        )
+        .bind(now, now, wsId, ...ownedIds)
+        .run();
+      // Los archivos adjuntos de los pacientes eliminados se borran también
+      // de D1 y R2 (en todas las sedes vinculadas) para no dejar datos huérfanos.
+      await purgePatientFilesForPatients(env, wsId, ownedIds);
+      deletedCount += ownedIds.length;
+    }
+    return json({ ok: true, deleted: deletedCount });
   }
 
   if (path === '/api/patients') {
@@ -2746,24 +3030,41 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return json({ ok: true, patient: updated ? mapPatientRow(updated) : null });
     }
     if (method === 'DELETE') {
+      // Solo se purgan archivos si el paciente pertenece a este consultorio;
+      // de lo contrario un id ajeno permitiría borrar archivos de otro tenant.
+      const owned = await env.DB
+        .prepare(`SELECT id FROM patients WHERE id = ? AND workspace_id = ? LIMIT 1`)
+        .bind(id, wsId)
+        .first<{ id: string }>();
+      if (!owned) return errorJson('Paciente no encontrado en tu clínica.', 404);
+      const deleted = await handleSoftDeleteById(env.DB, 'patients', wsId, id);
       await purgePatientFilesForPatients(env, wsId, [id]);
-      return handleSoftDeleteById(env.DB, 'patients', wsId, id);
+      return deleted;
     }
   }
 
   // Providers
   if (path === '/api/providers/bulk-delete' && method === 'POST') {
     const body = await readJsonBody(request);
-    const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === 'string') : [];
+    const ids = Array.from(
+      new Set(
+        Array.isArray(body?.ids)
+          ? body.ids.filter((x): x is string => typeof x === 'string' && x.length > 0)
+          : []
+      )
+    );
     if (ids.length === 0) return json({ ok: true, deleted: 0 });
     const now = Date.now();
-    const placeholders = ids.map(() => '?').join(', ');
-    await env.DB
-      .prepare(
-        `UPDATE providers SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders})`
-      )
-      .bind(now, now, wsId, ...ids)
-      .run();
+    for (let i = 0; i < ids.length; i += 80) {
+      const chunk = ids.slice(i, i + 80);
+      const placeholders = chunk.map(() => '?').join(', ');
+      await env.DB
+        .prepare(
+          `UPDATE providers SET deleted_at = ?, updated_at = ? WHERE workspace_id = ? AND id IN (${placeholders})`
+        )
+        .bind(now, now, wsId, ...chunk)
+        .run();
+    }
     return json({ ok: true, deleted: ids.length });
   }
 
@@ -3141,17 +3442,60 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         );
       }
       const now = Date.now();
+      // Los ids de segmento los propone el cliente. Si un id ya pertenece a
+      // otra sesión u otro consultorio, no se reemplaza esa fila: se genera un
+      // id nuevo para el segmento entrante.
+      const uniqueRequestedIds = Array.from(
+        new Set(
+          rawList
+            .map((item) => (item && typeof item === 'object' ? asOptStr((item as JsonObject).id) : null))
+            .filter((value): value is string => Boolean(value && value.length <= 200))
+        )
+      );
+      const conflictingIds = new Set<string>();
+      for (let i = 0; i < uniqueRequestedIds.length; i += 80) {
+        const chunk = uniqueRequestedIds.slice(i, i + 80);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const conflicts = await env.DB
+          .prepare(
+            `SELECT id FROM transcript_segments
+             WHERE id IN (${placeholders})
+               AND NOT (workspace_id = ? AND session_id = ?)`
+          )
+          .bind(...chunk, wsId, sessionId)
+          .all<{ id: string }>();
+        for (const row of conflicts.results) conflictingIds.add(row.id);
+      }
       for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
         const seg = item as JsonObject;
+        const requestedId = asOptStr(seg.id);
+        const segmentId =
+          requestedId && requestedId.length <= 200 && !conflictingIds.has(requestedId)
+            ? requestedId
+            : generateRecordId('seg');
         statements.push(
           env.DB
             .prepare(
-              `INSERT OR REPLACE INTO transcript_segments (
+              `INSERT INTO transcript_segments (
                  id, workspace_id, session_id, start_sec, end_sec, text, original_text, speaker, edited, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET
+                 workspace_id = excluded.workspace_id,
+                 session_id = excluded.session_id,
+                 start_sec = excluded.start_sec,
+                 end_sec = excluded.end_sec,
+                 text = excluded.text,
+                 original_text = excluded.original_text,
+                 speaker = excluded.speaker,
+                 edited = excluded.edited,
+                 created_at = excluded.created_at,
+                 updated_at = excluded.updated_at
+               WHERE transcript_segments.workspace_id = excluded.workspace_id
+                 AND transcript_segments.session_id = excluded.session_id`
             )
             .bind(
-              asOptStr(seg.id) || generateRecordId('seg'),
+              segmentId,
               wsId,
               sessionId,
               asOptNum(seg.start) ?? 0,
@@ -3862,11 +4206,21 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     const concept = asOptStr(body.concept);
     const amount = asOptNum(body.amount);
     if (!concept || amount === null) return errorJson('Concepto y monto son obligatorios.');
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return errorJson('El monto debe ser mayor a 0.');
+    }
     const now = Date.now();
     const id = asOptStr(body.id) || generateRecordId('tx');
     const txType = asOptStr(body.type) || 'payment';
+    if (txType !== 'charge' && txType !== 'payment' && txType !== 'expense') {
+      return errorJson('Tipo de movimiento inválido.');
+    }
     const txCurrency = asOptStr(body.currency) || 'UYU';
     const patientId = asOptStr(body.patientId);
+    if (patientId) {
+      const access = await hasPatientAccess(env.DB, wsId, patientId);
+      if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+    }
 
     await env.DB
       .prepare(
@@ -3937,6 +4291,25 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapTransactionRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      const nextType = asOptStr(merged.type);
+      const nextAmount = asOptNum(merged.amount);
+      const nextConcept = asOptStr(merged.concept);
+      if (nextType !== 'charge' && nextType !== 'payment' && nextType !== 'expense') {
+        return errorJson('Tipo de movimiento inválido.');
+      }
+      if (!nextConcept) return errorJson('Concepto y monto son obligatorios.');
+      if (nextAmount === null || !Number.isFinite(nextAmount) || nextAmount <= 0) {
+        return errorJson('El monto debe ser mayor a 0.');
+      }
+      const nextPatientId = asOptStr(merged.patientId);
+      if (nextPatientId) {
+        const access = await hasPatientAccess(env.DB, wsId, nextPatientId);
+        if (!access.allowed) return errorJson('Sin acceso al paciente.', 403);
+      }
+      merged.type = nextType;
+      merged.amount = nextAmount;
+      merged.concept = nextConcept;
+      merged.patientId = nextPatientId ?? undefined;
       await env.DB
         .prepare(
           `UPDATE financial_transactions SET
@@ -4254,6 +4627,17 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         return json({ ok: true, duplicate: true, file: mapPatientFileRow(duplicateRow) }, 200);
       }
 
+      // El id lo propone el cliente: no permitimos reutilizar uno existente
+      // porque las claves de R2 se derivan de él y un PUT pisaría el objeto
+      // de otro archivo (de este u otro consultorio).
+      const idCollision = await env.DB
+        .prepare(`SELECT id FROM patient_files WHERE id = ? LIMIT 1`)
+        .bind(id)
+        .first<{ id: string }>();
+      if (idCollision) {
+        return errorJson('Ya existe un archivo con ese identificador.', 409);
+      }
+
       const quotaBytes = parsePositiveIntEnv(
         env.PATIENT_FILES_QUOTA_BYTES,
         DEFAULT_PATIENT_FILES_QUOTA_BYTES
@@ -4289,19 +4673,16 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         }
       }
 
+      // Primero reservamos la fila en D1 (id + cuota atómicos) y recién
+      // después escribimos en R2. Así un id repetido nunca pisa un objeto
+      // existente y, si el PUT falla, limpiamos la fila recién insertada.
       let r2Key: string | null = null;
       let thumbKey: string | null = null;
       let storedDataUrl: string | null = null;
       if (env.FILES_BUCKET) {
         r2Key = `${wsId}/${patientId}/${id}`;
-        await env.FILES_BUCKET.put(r2Key, decoded.bytes, {
-          httpMetadata: { contentType: mimeType },
-        });
         if (thumb) {
           thumbKey = `${wsId}/${patientId}/${id}.thumb`;
-          await env.FILES_BUCKET.put(thumbKey, thumb.bytes, {
-            httpMetadata: { contentType: thumb.mimeType },
-          });
         }
       } else {
         if (originalDataUrl) {
@@ -4355,10 +4736,6 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
           .run();
         inserted = (insertResult.meta?.changes ?? 0) > 0;
       } catch (err) {
-        if (env.FILES_BUCKET) {
-          if (r2Key) await env.FILES_BUCKET.delete(r2Key).catch(() => undefined);
-          if (thumbKey) await env.FILES_BUCKET.delete(thumbKey).catch(() => undefined);
-        }
         if (isUniqueConstraintError(err)) {
           const existing = await env.DB
             .prepare(
@@ -4372,20 +4749,45 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
               200
             );
           }
+          const existingId = await env.DB
+            .prepare(`SELECT id FROM patient_files WHERE id = ? LIMIT 1`)
+            .bind(id)
+            .first<{ id: string }>();
+          if (existingId) {
+            return errorJson('Ya existe un archivo con ese identificador.', 409);
+          }
         }
         console.error('No se pudo registrar patient_files en D1', err);
         return errorJson('No se pudo guardar el archivo clínico.', 500);
       }
       if (!inserted) {
-        // La cuota cambió entre la lectura y la inserción: limpiar objetos huérfanos.
-        if (env.FILES_BUCKET) {
-          if (r2Key) await env.FILES_BUCKET.delete(r2Key).catch(() => undefined);
-          if (thumbKey) await env.FILES_BUCKET.delete(thumbKey).catch(() => undefined);
-        }
         return errorJson(
           'Se alcanzó la cuota de almacenamiento de archivos del consultorio. Eliminá archivos antiguos o solicitá ampliar la cuota.',
           413
         );
+      }
+
+      if (env.FILES_BUCKET) {
+        try {
+          await env.FILES_BUCKET.put(r2Key!, decoded.bytes, {
+            httpMetadata: { contentType: mimeType },
+          });
+          if (thumb && thumbKey) {
+            await env.FILES_BUCKET.put(thumbKey, thumb.bytes, {
+              httpMetadata: { contentType: thumb.mimeType },
+            });
+          }
+        } catch (err) {
+          console.error('No se pudo guardar el archivo clínico en R2', err);
+          await env.DB
+            .prepare(`DELETE FROM patient_files WHERE id = ? AND workspace_id = ?`)
+            .bind(id, wsId)
+            .run()
+            .catch(() => undefined);
+          if (r2Key) await env.FILES_BUCKET.delete(r2Key).catch(() => undefined);
+          if (thumbKey) await env.FILES_BUCKET.delete(thumbKey).catch(() => undefined);
+          return errorJson('No se pudo guardar el archivo clínico.', 500);
+        }
       }
       // Auditoría del lado del servidor (no depende de que el cliente siga abierto).
       await env.DB
@@ -4655,13 +5057,13 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return errorJson('No podés aceptar tu propia invitación desde el mismo consultorio.');
     }
     if (share.status === 'revoked') {
-      return errorJson('Esta invitación fue revocada por el colega.');
+      return errorJson('Esta invitación fue revocada por el colega.', 409);
     }
     if (share.status === 'accepted' && share.recipientWorkspaceId !== wsId) {
-      return errorJson('Esta invitación ya fue aceptada por otro profesional.');
+      return errorJson('Esta invitación ya fue aceptada por otro profesional.', 409);
     }
     const now = Date.now();
-    await env.DB
+    const updateResult = await env.DB
       .prepare(
         `UPDATE patient_shares SET
            status = 'accepted',
@@ -4672,7 +5074,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
            recipient_license = ?,
            accepted_at = ?,
            updated_at = ?
-         WHERE id = ?`
+         WHERE id = ?
+           AND (status = 'pending' OR (status = 'accepted' AND recipient_workspace_id = ?))`
       )
       .bind(
         wsId,
@@ -4682,9 +5085,28 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         asOptStr(body?.recipientLicense),
         share.acceptedAt || now,
         now,
-        share.id
+        share.id,
+        wsId
       )
       .run();
+    if (Number(updateResult.meta?.changes || 0) === 0) {
+      // Otra persona aceptó o el dueño revocó la invitación en paralelo.
+      const latest = await env.DB
+        .prepare(`SELECT * FROM patient_shares WHERE id = ? LIMIT 1`)
+        .bind(share.id)
+        .first<Record<string, unknown>>();
+      const latestShare = latest ? mapShareRow(latest) : null;
+      if (latestShare?.status === 'revoked') {
+        return errorJson('Esta invitación fue revocada por el colega.', 409);
+      }
+      if (
+        latestShare?.status === 'accepted' &&
+        latestShare.recipientWorkspaceId !== wsId
+      ) {
+        return errorJson('Esta invitación ya fue aceptada por otro profesional.', 409);
+      }
+      return errorJson('No se pudo aceptar la invitación. Intentá nuevamente.', 409);
+    }
     const updated = await env.DB.prepare(`SELECT * FROM patient_shares WHERE id = ?`).bind(share.id).first();
     return json({ ok: true, share: updated ? mapShareRow(updated) : share });
   }

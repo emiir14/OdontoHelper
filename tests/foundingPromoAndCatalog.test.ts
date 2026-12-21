@@ -185,6 +185,59 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(sixthBlocked.code).toBe('DAILY_RECORDING_QUOTA_EXCEEDED');
   });
 
+  it('asigna cupos Fundadores de forma atómica ante registros concurrentes', async () => {
+    for (let i = 1; i <= 4; i++) {
+      await registerUser(env, i);
+    }
+    const payloads = [5, 6].map((idx) => ({
+      fullName: `Dr. Fundador ${idx}`,
+      clinicName: `Consultorio ${idx}`,
+      email: `fundador${idx}@clinica.uy`,
+      password: 'password123',
+    }));
+    const responses = await Promise.all(
+      payloads.map((body) => callApi(env, '/api/auth/register', { method: 'POST', body }))
+    );
+    expect(responses.map((res) => res.status)).toEqual([201, 201]);
+    const results = (await Promise.all(responses.map((res) => res.json()))) as Array<{
+      foundingSlot: number | null;
+    }>;
+    const assignedSlots = results
+      .map((result) => result.foundingSlot)
+      .filter((slot): slot is number => typeof slot === 'number');
+    expect(assignedSlots).toEqual([5]);
+    expect(results.filter((result) => result.foundingSlot === null)).toHaveLength(1);
+
+    const rows = await db
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COUNT(DISTINCT founding_slot) AS distinct_cnt
+         FROM users WHERE founding_slot IS NOT NULL AND id != ?`
+      )
+      .bind('usr_drtest')
+      .first<{ cnt: number; distinct_cnt: number }>();
+    expect(Number(rows?.cnt || 0)).toBe(5);
+    expect(Number(rows?.distinct_cnt || 0)).toBe(5);
+  });
+
+  it('rechaza con 409 un segundo registro simultáneo con el mismo email', async () => {
+    const body = {
+      fullName: 'Dra. Duplicada',
+      clinicName: 'Consultorio Duplicado',
+      email: 'duplicado@clinica.uy',
+      password: 'password123',
+    };
+    const [first, second] = await Promise.all([
+      callApi(env, '/api/auth/register', { method: 'POST', body }),
+      callApi(env, '/api/auth/register', { method: 'POST', body }),
+    ]);
+    expect([first.status, second.status].sort((a, b) => a - b)).toEqual([201, 409]);
+    const count = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE lower(email) = ?`)
+      .bind('duplicado@clinica.uy')
+      .first<{ cnt: number }>();
+    expect(Number(count?.cnt || 0)).toBe(1);
+  });
+
   it('tracks daily recording seconds and blocks Founding-5 users with 429 once 3600 sec/day is reached', async () => {
     const user1 = await registerUser(env, 1);
 
@@ -235,6 +288,42 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(blockedData.code).toBe('DAILY_RECORDING_QUOTA_EXCEEDED');
     expect(blockedData.recordingQuota.blocked).toBe(true);
     expect(blockedData.recordingQuota.remainingSecondsToday).toBe(0);
+  });
+
+  it('contabiliza consumos concurrentes de cuota sin superar el tope diario', async () => {
+    const user = await registerUser(env, 1);
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        callApi(env, '/api/recording-quota/consume', {
+          method: 'POST',
+          token: user.token,
+          body: { seconds: 400 },
+        })
+      )
+    );
+    let accepted = 0;
+    for (const res of responses) {
+      const data = (await res.json()) as { acceptedSeconds?: number; code?: string };
+      if (res.status === 200) {
+        accepted += Number(data.acceptedSeconds || 0);
+      } else {
+        expect(res.status).toBe(429);
+        expect(data.code).toBe('DAILY_RECORDING_QUOTA_EXCEEDED');
+      }
+    }
+    expect(accepted).toBe(3600);
+    const quota = (await (
+      await callApi(env, '/api/recording-quota', { token: user.token })
+    ).json()) as {
+      recordingQuota: {
+        usedSecondsToday: number;
+        remainingSecondsToday: number;
+        blocked: boolean;
+      };
+    };
+    expect(quota.recordingQuota.usedSecondsToday).toBe(3600);
+    expect(quota.recordingQuota.remainingSecondsToday).toBe(0);
+    expect(quota.recordingQuota.blocked).toBe(true);
   });
 
   it('enforces 50 h/month limit on Plan Base (base) and expands to 75 h/month on Plan Pro (pro)', async () => {
@@ -572,5 +661,66 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(recipientComms.commissions).toHaveLength(2);
     const totalUsd = ownerComms.commissions.reduce((acc, c) => acc + c.commissionUsd, 0);
     expect(totalUsd).toBe(100);
+  });
+
+  it('no supera el tope de USD 100 cuando dos cobros derivados se registran en paralelo', async () => {
+    const owner = await registerUser(env, 101);
+    const recipient = await registerUser(env, 102);
+    const patRes = await callApi(env, '/api/patients', {
+      method: 'POST',
+      token: owner.token,
+      body: { fullName: 'Paciente Concurrente', dni: '42345678', phone: '099222333' },
+    });
+    expect(patRes.status).toBe(201);
+    const { patient } = (await patRes.json()) as { patient: { id: string } };
+    const shareRes = await callApi(env, '/api/shares', {
+      method: 'POST',
+      token: owner.token,
+      body: { patientId: patient.id, referralNote: 'Derivación concurrente' },
+    });
+    expect(shareRes.status).toBe(201);
+    const { share } = (await shareRes.json()) as { share: { inviteToken: string } };
+    const acceptRes = await callApi(env, '/api/shares/accept', {
+      method: 'POST',
+      token: recipient.token,
+      body: { token: share.inviteToken },
+    });
+    expect(acceptRes.status).toBe(200);
+
+    const charges = await Promise.all(
+      ['Implante A', 'Implante B'].map((concept) =>
+        callApi(env, '/api/transactions', {
+          method: 'POST',
+          token: recipient.token,
+          body: {
+            type: 'charge',
+            concept,
+            amount: 600,
+            currency: 'USD',
+            patientId: patient.id,
+            patientName: 'Paciente Concurrente',
+          },
+        })
+      )
+    );
+    expect(charges.map((res) => res.status)).toEqual([201, 201]);
+    const payloads = (await Promise.all(charges.map((res) => res.json()))) as Array<{
+      accruedCommission: { commissionUsd: number } | null;
+      updatedShare: { commissionEarnedUsd: number } | null;
+    }>;
+    const accrued = payloads
+      .map((payload) => payload.accruedCommission?.commissionUsd || 0)
+      .sort((a, b) => a - b);
+    expect(accrued).toEqual([40, 60]);
+
+    const comms = (await (await callApi(env, '/api/commissions', { token: owner.token })).json()) as {
+      commissions: Array<{ commissionUsd: number }>;
+    };
+    expect(comms.commissions).toHaveLength(2);
+    expect(comms.commissions.reduce((acc, c) => acc + c.commissionUsd, 0)).toBe(100);
+    const shares = (await (await callApi(env, '/api/shares', { token: owner.token })).json()) as {
+      shares: Array<{ commissionEarnedUsd: number }>;
+    };
+    expect(shares.shares[0]?.commissionEarnedUsd).toBe(100);
   });
 });

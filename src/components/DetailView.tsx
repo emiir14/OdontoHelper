@@ -144,6 +144,15 @@ export const DetailView: React.FC = () => {
   const [copiedType, setCopiedType] = useState<string | null>(null);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const exportMenuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const copiedResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const printTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedResetTimerRef.current) clearTimeout(copiedResetTimerRef.current);
+      if (printTimerRef.current) clearTimeout(printTimerRef.current);
+    };
+  }, []);
 
   // Inline Session Title / Reference editor
   const [isEditingMeta, setIsEditingMeta] = useState(false);
@@ -386,21 +395,40 @@ export const DetailView: React.FC = () => {
     return s.text.toLowerCase().includes(transcriptSearch.toLowerCase());
   });
 
+  const markCopiedType = (type: string) => {
+    setCopiedType(type);
+    if (copiedResetTimerRef.current) clearTimeout(copiedResetTimerRef.current);
+    copiedResetTimerRef.current = setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const writeClipboard = async (
+    text: string,
+    successMessage: string,
+    onCopied?: () => void
+  ): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      onCopied?.();
+      showToast(successMessage, 'success');
+    } catch {
+      showToast(
+        'No se pudo copiar al portapapeles. Verificá los permisos del navegador.',
+        'warning'
+      );
+    }
+  };
+
   const handleCopyCleanAll = () => {
     const cleanTxt = ExportFormatter.toCleanPlainText(activeTranscript);
-    navigator.clipboard.writeText(cleanTxt);
-    setCopiedType('clean');
-    showToast('Toda la transcripción copiada al portapapeles', 'success');
-    setTimeout(() => setCopiedType(null), 2500);
+    void writeClipboard(cleanTxt, 'Toda la transcripción copiada al portapapeles', () =>
+      markCopiedType('clean')
+    );
   };
 
   const handleCopyTextWithTimestamps = () => {
     const txt = ExportFormatter.toTxt(activeSession, activeTranscript);
-    navigator.clipboard.writeText(txt);
-    setCopiedType('txt');
     setShowExportMenu(false);
-    showToast('Transcripción con tiempos copiada', 'success');
-    setTimeout(() => setCopiedType(null), 2500);
+    void writeClipboard(txt, 'Transcripción con tiempos copiada', () => markCopiedType('txt'));
   };
 
   const handleDownload = (format: 'txt' | 'md' | 'srt' | 'json') => {
@@ -432,7 +460,9 @@ export const DetailView: React.FC = () => {
 
   const handlePrintPdf = () => {
     setShowExportMenu(false);
-    setTimeout(() => {
+    if (printTimerRef.current) clearTimeout(printTimerRef.current);
+    printTimerRef.current = setTimeout(() => {
+      printTimerRef.current = null;
       window.print();
     }, 100);
   };
@@ -794,8 +824,7 @@ export const DetailView: React.FC = () => {
 
   const handleCopyClinicalNote = () => {
     const txt = formatClinicalNoteText(activeSession, noteDraft);
-    navigator.clipboard.writeText(txt);
-    showToast('Ficha clínica copiada al portapapeles', 'success');
+    void writeClipboard(txt, 'Ficha clínica copiada al portapapeles');
   };
 
   const hasLocalAudio = Boolean(

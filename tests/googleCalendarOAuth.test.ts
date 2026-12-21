@@ -33,10 +33,11 @@ function buildEnv(db: D1Database, overrides: Partial<WorkerEnv> = {}): WorkerEnv
 async function callApi(
   env: WorkerEnv,
   urlPath: string,
-  options: { method?: string; token?: string; body?: unknown } = {}
+  options: { method?: string; token?: string; body?: unknown; cookie?: string } = {}
 ): Promise<Response> {
   const headers = new Headers();
   if (options.token) headers.set('Authorization', `Bearer ${options.token}`);
+  if (options.cookie) headers.set('Cookie', options.cookie);
   let body: string | undefined;
   if (options.body !== undefined) {
     headers.set('Content-Type', 'application/json');
@@ -48,6 +49,10 @@ async function callApi(
     body,
   });
   return handleWorkerRequest(req, env);
+}
+
+function firstCookiePair(setCookie: string | null): string {
+  return (setCookie || '').split(';')[0] || '';
 }
 
 async function loginDemo(env: WorkerEnv): Promise<string> {
@@ -204,10 +209,13 @@ describe('Google Calendar OAuth server-side flow', () => {
     );
     const state = authUrl.searchParams.get('state') || '';
     expect(state.length).toBeGreaterThan(20);
+    const stateCookie = firstCookiePair(startRes.headers.get('set-cookie'));
+    expect(stateCookie).toContain('odonto_google_oauth_state=');
 
     const callbackRes = await callApi(
       env,
-      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=auth-code-123`
+      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=auth-code-123`,
+      { cookie: stateCookie }
     );
     expect(callbackRes.status).toBe(200);
     expect(callbackRes.headers.get('Content-Type')).toContain('text/html');
@@ -235,7 +243,8 @@ describe('Google Calendar OAuth server-side flow', () => {
     // El state es de un solo uso: reutilizarlo no vuelve a canjear código.
     const replayRes = await callApi(
       env,
-      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=replay-code`
+      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=replay-code`,
+      { cookie: stateCookie }
     );
     const replayHtml = await replayRes.text();
     expect(replayHtml).toContain('utilizada');
@@ -283,13 +292,18 @@ describe('Google Calendar OAuth server-side flow', () => {
 
   it('rejects expired or unknown states without contacting Google', async () => {
     const token = await loginDemo(env);
-    const startPayload = (await (
-      await callApi(env, '/api/calendar/google/start', { method: 'POST', token })
-    ).json()) as { url: string };
+    const startRes = await callApi(env, '/api/calendar/google/start', {
+      method: 'POST',
+      token,
+    });
+    const startPayload = (await startRes.json()) as { url: string };
     const state = new URL(startPayload.url).searchParams.get('state') || '';
+    const stateCookie = firstCookiePair(startRes.headers.get('set-cookie'));
 
     const unknownHtml = await (
-      await callApi(env, '/api/calendar/google/callback?state=unknown-state&code=x')
+      await callApi(env, '/api/calendar/google/callback?state=unknown-state&code=x', {
+        cookie: 'odonto_google_oauth_state=unknown-state',
+      })
     ).text();
     expect(unknownHtml).toContain('venció');
 
@@ -297,11 +311,34 @@ describe('Google Calendar OAuth server-side flow', () => {
     const expiredHtml = await (
       await callApi(
         env,
-        `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=x`
+        `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=x`,
+        { cookie: stateCookie }
       )
     ).text();
     expect(expiredHtml).toContain('venció');
     expect(fetchState.tokenCalls).toHaveLength(0);
+  });
+
+  it('rejects an OAuth callback started in another browser (login CSRF)', async () => {
+    const token = await loginDemo(env);
+    const startRes = await callApi(env, '/api/calendar/google/start', {
+      method: 'POST',
+      token,
+    });
+    const startPayload = (await startRes.json()) as { url: string };
+    const state = new URL(startPayload.url).searchParams.get('state') || '';
+
+    const forgedRes = await callApi(
+      env,
+      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=attacker-code`
+    );
+    const forgedHtml = await forgedRes.text();
+    expect(forgedHtml).toContain('no corresponde a este navegador');
+    expect(fetchState.tokenCalls).toHaveLength(0);
+    const stored = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM google_calendar_connections`)
+      .first<{ cnt: number }>();
+    expect(Number(stored?.cnt || 0)).toBe(0);
   });
 
   it('surfaces Google access_denied as a friendly cancellation page', async () => {
@@ -313,13 +350,17 @@ describe('Google Calendar OAuth server-side flow', () => {
 
   it('drops the stored connection when Google reports invalid_grant', async () => {
     const token = await loginDemo(env);
-    const startPayload = (await (
-      await callApi(env, '/api/calendar/google/start', { method: 'POST', token })
-    ).json()) as { url: string };
+    const startRes = await callApi(env, '/api/calendar/google/start', {
+      method: 'POST',
+      token,
+    });
+    const startPayload = (await startRes.json()) as { url: string };
     const state = new URL(startPayload.url).searchParams.get('state') || '';
+    const stateCookie = firstCookiePair(startRes.headers.get('set-cookie'));
     await callApi(
       env,
-      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=ok-code`
+      `/api/calendar/google/callback?state=${encodeURIComponent(state)}&code=ok-code`,
+      { cookie: stateCookie }
     );
 
     fetchState.refreshError = 'invalid_grant';

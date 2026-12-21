@@ -323,6 +323,15 @@ export const PatientSearchView: React.FC = () => {
   const [uploadingFileName, setUploadingFileName] = useState('');
   const [uploadProgress, setUploadProgress] = useState(0);
   const uploadAbortRef = useRef<AbortController | null>(null);
+
+  // Si se cambia de paciente o se desmonta la vista mientras hay una subida,
+  // se aborta para no seguir subiendo archivos a la ficha anterior.
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, [selectedPatientId]);
+
   const fileFilter: 'all' | PatientFileCategory =
     moduleQuery.category === 'radiografia' ||
     moduleQuery.category === 'foto_clinica' ||
@@ -887,7 +896,7 @@ export const PatientSearchView: React.FC = () => {
   }, [selectedPatient, patientFiles]);
 
   const handleStartPatientDictation = (patient: Patient) => {
-    startRecording(patient.fullName, !settings?.requireConsent || true, {
+    startRecording(patient.fullName, !settings?.requireConsent, {
       patientId: patient.id,
       intakeTarget: 'consultation',
     });
@@ -1037,8 +1046,16 @@ export const PatientSearchView: React.FC = () => {
       } else if (validationWarnings === 0) {
         showToast('No se pudo completar la subida.', 'warning');
       }
-    } catch {
-      showToast('No se pudo preparar el archivo para subir.', 'warning');
+    } catch (err) {
+      if (controller.signal.aborted) {
+        showToast('Subida cancelada.', 'info');
+      } else {
+        const message =
+          err instanceof Error && err.message.trim()
+            ? err.message
+            : 'No se pudo subir el archivo clínico.';
+        showToast(message, 'warning');
+      }
     } finally {
       setUploadingFile(false);
       setUploadingFileName('');

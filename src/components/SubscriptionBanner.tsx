@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { evaluateSubscriptionStatus } from '../core/clinic/subscriptionPlans';
 import { useAppStore } from '../store/useAppStore';
 
-export const SubscriptionBanner: React.FC = () => {
+export const SubscriptionBanner: React.FC<{ hidden?: boolean }> = ({ hidden = false }) => {
   const {
     workspaceSubscription,
     recordingQuota,
@@ -22,7 +22,7 @@ export const SubscriptionBanner: React.FC = () => {
   );
   const [dismissedOkTrial, setDismissedOkTrial] = useState(false);
 
-  if (!workspaceSubscription) return null;
+  if (!workspaceSubscription || hidden) return null;
 
   const evaluation = evaluateSubscriptionStatus(workspaceSubscription);
   const hasPendingTransfer = transferRequests.some((r) => r.status === 'pending');

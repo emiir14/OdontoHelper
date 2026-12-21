@@ -149,6 +149,9 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
       setMode('signup');
       if (typeof window !== 'undefined') {
         window.history.replaceState(null, '', `/registro?invite=${encodeURIComponent(token)}`);
+        // replaceState no dispara popstate; avisamos a App para que actualice
+        // su clave de URL/SEO igual que con una navegación normal.
+        window.dispatchEvent(new PopStateEvent('popstate'));
       }
     } catch (err: unknown) {
       setInviteInfo(null);

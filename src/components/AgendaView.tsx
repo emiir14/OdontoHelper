@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -66,6 +66,7 @@ export const AgendaView: React.FC = () => {
     captureAppointmentFromTranscript,
     startRecording,
     recordingQuota,
+    settings,
     openConfirm,
     showToast,
     moduleQuery,
@@ -95,6 +96,10 @@ export const AgendaView: React.FC = () => {
   );
   const [showNewModal, setShowNewModal] = useState(false);
   const [showCaptureModal, setShowCaptureModal] = useState(false);
+  const [creatingAppointment, setCreatingAppointment] = useState(false);
+  const [capturingAppointment, setCapturingAppointment] = useState(false);
+  const creatingAppointmentRef = useRef(false);
+  const capturingAppointmentRef = useRef(false);
   const [showSyncModal, setShowSyncModal] = useState(false);
   const [captureText, setCaptureText] = useState('');
   const [capturePatientId, setCapturePatientId] = useState('');
@@ -236,31 +241,46 @@ export const AgendaView: React.FC = () => {
 
   const handleCreateAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (creatingAppointmentRef.current) return;
     const chosenPatient = patients.find((p) => p.id === patientId);
     const resolvedName = chosenPatient?.fullName || patientNameInput.trim();
     if (!resolvedName || !procedure.trim()) {
-      showToast('Completa el nombre del paciente y el motivo del turno.', 'warning');
+      showToast('Completá el nombre del paciente y el motivo del turno.', 'warning');
       return;
     }
 
     const chosenProvider = providers.find((pr) => pr.id === providerId);
     const activeProf =
       professionals.find((pr) => pr.id === activeProfessionalId) || professionals[0];
-    await createAppointment({
-      patientId: chosenPatient?.id,
-      patientName: resolvedName,
-      providerId: chosenProvider?.id,
-      providerName: chosenProvider?.name,
-      professionalId: activeProf?.id,
-      professionalName: activeProf?.fullName,
-      date: selectedDate,
-      startTime,
-      durationMin,
-      procedure: procedure.trim(),
-      status: 'confirmed',
-      notes: notes.trim() || undefined,
-    });
-    setShowNewModal(false);
+    creatingAppointmentRef.current = true;
+    setCreatingAppointment(true);
+    try {
+      const created = await createAppointment({
+        patientId: chosenPatient?.id,
+        patientName: resolvedName,
+        providerId: chosenProvider?.id,
+        providerName: chosenProvider?.name,
+        professionalId: activeProf?.id,
+        professionalName: activeProf?.fullName,
+        date: selectedDate,
+        startTime,
+        durationMin,
+        procedure: procedure.trim(),
+        status: 'confirmed',
+        notes: notes.trim() || undefined,
+      });
+      if (created) setShowNewModal(false);
+    } catch (err) {
+      showToast(
+        err instanceof Error && err.message.trim()
+          ? err.message
+          : 'No se pudo agendar el turno. Intentá de nuevo.',
+        'warning'
+      );
+    } finally {
+      creatingAppointmentRef.current = false;
+      setCreatingAppointment(false);
+    }
   };
 
   const handleDownloadIcs = (appt: Appointment) => {
@@ -383,7 +403,7 @@ export const AgendaView: React.FC = () => {
             type="button"
             disabled={recordingBlocked}
             onClick={() =>
-              startRecording(appt.patientName, true, {
+              startRecording(appt.patientName, !settings?.requireConsent, {
                 patientId: appt.patientId,
                 intakeTarget: 'consultation',
               })
@@ -588,7 +608,9 @@ export const AgendaView: React.FC = () => {
         <button
           type="button"
           disabled={recordingBlocked}
-          onClick={() => startRecording('', true, { intakeTarget: 'consultation' })}
+          onClick={() =>
+            startRecording('', !settings?.requireConsent, { intakeTarget: 'consultation' })
+          }
           title={
             recordingBlocked
               ? quotaCopy.detail
@@ -674,8 +696,18 @@ export const AgendaView: React.FC = () => {
               return (
                 <div
                   key={wd.dateKey}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Seleccionar día ${wd.label} ${wd.dateKey}`}
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedDate(wd.dateKey)}
-                  className={`p-3 rounded-xl border cursor-pointer transition-colors space-y-2 min-h-[160px] ${
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDate(wd.dateKey);
+                    }
+                  }}
+                  className={`p-3 rounded-xl border cursor-pointer transition-colors space-y-2 min-h-[160px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-teal-500 ${
                     isSelected
                       ? 'border-teal-600 bg-teal-50/40 dark:bg-teal-950/30'
                       : 'border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30'
@@ -966,10 +998,11 @@ export const AgendaView: React.FC = () => {
                 type="submit"
                 form="agenda-new-form"
                 variant="primary"
+                disabled={creatingAppointment}
                 icon={<CheckCircle2 className="w-4 h-4" />}
                 title="Confirmar y guardar el turno en la agenda"
               >
-                Confirmar turno
+                {creatingAppointment ? 'Guardando turno...' : 'Confirmar turno'}
               </Button>
             </>
           }
@@ -1099,10 +1132,11 @@ export const AgendaView: React.FC = () => {
                 type="submit"
                 form="agenda-capture-form"
                 variant="primary"
+                disabled={capturingAppointment}
                 icon={<Sparkles className="w-4 h-4" />}
                 title="Analizar la frase ingresada y agendar el turno detectado"
               >
-                Detectar y agendar
+                {capturingAppointment ? 'Agendando...' : 'Detectar y agendar'}
               </Button>
             </>
           }
@@ -1111,19 +1145,34 @@ export const AgendaView: React.FC = () => {
             id="agenda-capture-form"
             onSubmit={async (e) => {
               e.preventDefault();
-              const chosen = patients.find((p) => p.id === capturePatientId);
-              const created = await captureAppointmentFromTranscript(captureText, {
-                patientId: chosen?.id,
-                patientName: chosen?.fullName,
-              });
-              if (created) {
-                setSelectedDate(created.date);
-                const d = new Date(`${created.date}T12:00:00`);
-                if (!Number.isNaN(d.getTime())) {
-                  setCursorYear(d.getFullYear());
-                  setCursorMonth(d.getMonth());
+              if (capturingAppointmentRef.current) return;
+              capturingAppointmentRef.current = true;
+              setCapturingAppointment(true);
+              try {
+                const chosen = patients.find((p) => p.id === capturePatientId);
+                const created = await captureAppointmentFromTranscript(captureText, {
+                  patientId: chosen?.id,
+                  patientName: chosen?.fullName,
+                });
+                if (created) {
+                  setSelectedDate(created.date);
+                  const d = new Date(`${created.date}T12:00:00`);
+                  if (!Number.isNaN(d.getTime())) {
+                    setCursorYear(d.getFullYear());
+                    setCursorMonth(d.getMonth());
+                  }
+                  setShowCaptureModal(false);
                 }
-                setShowCaptureModal(false);
+              } catch (err) {
+                showToast(
+                  err instanceof Error && err.message.trim()
+                    ? err.message
+                    : 'No se pudo captar el turno del texto.',
+                  'warning'
+                );
+              } finally {
+                capturingAppointmentRef.current = false;
+                setCapturingAppointment(false);
               }
             }}
             className="space-y-4"

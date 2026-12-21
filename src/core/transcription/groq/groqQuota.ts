@@ -80,6 +80,8 @@ interface PersistedQuota {
 
 const listeners = new Set<(snapshot: GroqQuotaSnapshot) => void>();
 let cachedState: PersistedQuota | null = null;
+let lastModel: GroqModelId = 'whisper-large-v3-turbo';
+let storageSyncAttached = false;
 
 function safeStorage(): Storage | null {
   try {
@@ -88,6 +90,23 @@ function safeStorage(): Storage | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Otra pestaña del mismo navegador puede enviar audio a Groq y actualizar el
+ * contador en localStorage. El evento `storage` invalida la caché local y
+ * vuelve a notificar a los suscriptores con el estado más reciente.
+ */
+function attachStorageSync() {
+  if (storageSyncAttached) return;
+  if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+  storageSyncAttached = true;
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    cachedState = null;
+    const snapshot = getGroqQuotaSnapshot(lastModel);
+    notify(snapshot);
+  });
 }
 
 function isGroqModel(value: unknown): value is GroqModelId {
@@ -152,16 +171,20 @@ function normalizeHourly(raw: unknown): Partial<Record<GroqModelId, GroqHourlySy
 }
 
 function readState(): PersistedQuota {
-  if (cachedState) return cachedState;
+  attachStorageSync();
   const storage = safeStorage();
   if (!storage) {
-    cachedState = {
-      events: [],
-      limits: { ...DEFAULT_GROQ_QUOTA_LIMITS },
-      hourly: {},
-    };
+    if (!cachedState) {
+      cachedState = {
+        events: [],
+        limits: { ...DEFAULT_GROQ_QUOTA_LIMITS },
+        hourly: {},
+      };
+    }
     return cachedState;
   }
+  // Se relee siempre el almacenamiento para no pisar cambios de otra pestaña
+  // con una copia en memoria desactualizada.
   try {
     const raw = storage.getItem(STORAGE_KEY);
     if (!raw) {
@@ -356,6 +379,7 @@ export function getGroqQuotaSnapshot(
   model: GroqModelId,
   now: number = Date.now()
 ): GroqQuotaSnapshot {
+  lastModel = model;
   const state = readState();
   return buildQuotaSnapshot(state.events, state.limits, now, model, state.hourly[model]);
 }
@@ -366,6 +390,7 @@ export function recordGroqUsage(
   model: GroqModelId,
   now: number = Date.now()
 ): GroqQuotaSnapshot {
+  lastModel = model;
   if (!Number.isFinite(seconds) || seconds <= 0) {
     return getGroqQuotaSnapshot(model, now);
   }
@@ -394,6 +419,7 @@ export function syncGroqHourlyQuota(
   model: GroqModelId,
   now: number = Date.now()
 ): GroqQuotaSnapshot {
+  lastModel = model;
   const state = readState();
   const hourly: Partial<Record<GroqModelId, GroqHourlySync>> = {
     ...state.hourly,
@@ -421,6 +447,7 @@ export function applyGroqUsageCorrection(
   model: GroqModelId,
   now: number = Date.now()
 ): GroqQuotaSnapshot {
+  lastModel = model;
   const state = readState();
   const { todaySeconds } = computeQuotaUsage(state.events, now, model);
   const delta = Math.round(usedSeconds) - todaySeconds;
@@ -444,6 +471,7 @@ export function updateGroqQuotaLimits(
   model: GroqModelId,
   now: number = Date.now()
 ): GroqQuotaSnapshot {
+  lastModel = model;
   const state = readState();
   const limits = normalizeLimits({ ...state.limits, ...partial });
   persistState({ ...state, limits });
@@ -464,6 +492,7 @@ export function resetGroqQuota(now: number = Date.now()): void {
 }
 
 export function subscribeGroqQuota(listener: (snapshot: GroqQuotaSnapshot) => void): () => void {
+  attachStorageSync();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

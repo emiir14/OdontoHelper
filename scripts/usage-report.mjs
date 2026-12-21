@@ -15,7 +15,9 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const PLAN_MONTHLY_HOURS = { base: 50, extra: 75, mega: 200 };
+// Debe coincidir con BASE_PLAN_MONTHLY_RECORDING_HOURS (50) y
+// PRO_PLAN_MONTHLY_RECORDING_HOURS (75) de src/core/clinic/subscriptionPlans.ts.
+const PLAN_MONTHLY_HOURS = { base: 50, pro: 75, extra: 75 };
 
 function parseArgs(argv) {
   const args = {

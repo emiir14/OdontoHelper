@@ -3,6 +3,7 @@ import { Menu, Sun, Moon, RotateCw } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
 import { CloudConsentModal } from './groq/CloudConsentModal';
 import { OnboardingModal } from './OnboardingModal';
+import { RecordConsentModal } from './RecordConsentModal';
 import { ShareInviteModal } from './ShareInviteModal';
 import { OdontoHelperLogo, Sidebar } from './Sidebar';
 import { SubscriptionBanner } from './SubscriptionBanner';
@@ -461,8 +462,8 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
           </header>
         )}
 
-        {/* Cross-Tier Expiration Notice & Trial Banner */}
-        {currentView !== 'recording' && <SubscriptionBanner />}
+        {/* Cross-Tier Expiration Notice & Trial Banner (se mantiene montado para conservar el descarte) */}
+        <SubscriptionBanner hidden={currentView === 'recording'} />
 
         {/* Main View Router */}
         <main
@@ -496,6 +497,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
 
       {/* Global Modals & Toast */}
       <CloudConsentModal />
+      <RecordConsentModal />
       <ShareInviteModal />
       <TransferPaymentModal />
       <OnboardingModal />

@@ -257,8 +257,17 @@ async function computeBackupFingerprint(
   return `fnv-${(hash >>> 0).toString(16)}`;
 }
 
-let lastReportedRecordingSec = 0;
+let lastAccountedSec = 0;
+let pendingQuotaSec = 0;
+let quotaFlushInFlight: Promise<boolean> | null = null;
+let quotaFlushRetryAfter = 0;
+let quotaRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let quotaAutoStopInProgress = false;
+let recordingStartInProgress = false;
+let recordingStopInProgress = false;
+let nextPatientInProgress = false;
+let patientFilesLoadSeq = 0;
+let sessionDetailLoadSeq = 0;
 
 const SUBSCRIPTION_READ_ONLY_MESSAGE =
   'Tu suscripción venció: la cuenta quedó en modo solo lectura. Podés consultar y exportar tus datos, y renovar por transferencia desde Configuración.';
@@ -274,24 +283,85 @@ function getRecordingBlockedMessage(
   return getRecordingQuotaStatusCopy(quota).detail;
 }
 
+/** Suma los segundos transcurridos de la sesión actual a la cola de consumo. */
+function accountRecordingSeconds(sec: number): void {
+  const rounded = Math.max(0, Math.round(sec));
+  if (rounded > lastAccountedSec) {
+    pendingQuotaSec += rounded - lastAccountedSec;
+    lastAccountedSec = rounded;
+  }
+}
+
+function resetQuotaSessionBaseline(initialSec = 0): void {
+  lastAccountedSec = Math.max(0, Math.round(initialSec));
+}
+
+async function flushRecordingQuotaQueue(
+  get: () => AppState,
+  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
+  force: boolean
+): Promise<boolean> {
+  if (quotaFlushInFlight) {
+    await quotaFlushInFlight;
+  }
+  if (pendingQuotaSec <= 0) return true;
+  // Un solo intento por llamada: si falla, los segundos quedan en cola y se
+  // reintentan más tarde. Evita bucles infinitos que bloqueen la UI al parar.
+  if (!force && Date.now() < quotaFlushRetryAfter) return false;
+  if (quotaFlushInFlight) return false;
+
+  const delta = pendingQuotaSec;
+  const attempt = (async () => {
+    try {
+      const res = await consumeRecordingQuotaApi(delta);
+      // Solo se descuenta lo confirmado por el servidor. Si falla la red,
+      // los segundos pendientes se reintentan y no se pierde cupo.
+      pendingQuotaSec = Math.max(0, pendingQuotaSec - delta);
+      quotaFlushRetryAfter = 0;
+      if (res?.recordingQuota) {
+        set({ recordingQuota: res.recordingQuota });
+      }
+      return true;
+    } catch {
+      quotaFlushRetryAfter = Date.now() + 10_000;
+      return false;
+    } finally {
+      quotaFlushInFlight = null;
+    }
+  })();
+  quotaFlushInFlight = attempt;
+  const ok = await attempt;
+  return ok && pendingQuotaSec <= 0;
+}
+
+function scheduleQuotaRetry(
+  get: () => AppState,
+  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
+): void {
+  if (quotaRetryTimer || pendingQuotaSec <= 0) return;
+  quotaRetryTimer = setTimeout(() => {
+    quotaRetryTimer = null;
+    if (pendingQuotaSec <= 0) return;
+    void flushRecordingQuotaQueue(get, set, true).then((ok) => {
+      if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
+    });
+  }, 10_000);
+}
+
 async function flushPendingRecordingQuota(
   currentSec: number,
   get: () => AppState,
-  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
+  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
+  options: { force?: boolean } = {}
 ): Promise<void> {
   const quota = get().recordingQuota;
-  if (!hasActiveRecordingCap(quota)) return;
-  const delta = Math.max(0, Math.round(currentSec) - lastReportedRecordingSec);
-  if (delta <= 0) return;
-  lastReportedRecordingSec = Math.round(currentSec);
-  try {
-    const res = await consumeRecordingQuotaApi(delta);
-    if (res?.recordingQuota) {
-      set({ recordingQuota: res.recordingQuota });
-    }
-  } catch {
-    // Ignore transient network errors; next sync reconciles.
+  if (!hasActiveRecordingCap(quota)) {
+    resetQuotaSessionBaseline(currentSec);
+    return;
   }
+  accountRecordingSeconds(currentSec);
+  const ok = await flushRecordingQuotaQueue(get, set, options.force !== false);
+  if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
 }
 
 function attachRecordingCallbacks(
@@ -300,7 +370,7 @@ function attachRecordingCallbacks(
   get: () => AppState,
   initialReportedSec = 0
 ): void {
-  lastReportedRecordingSec = Math.max(0, Math.round(initialReportedSec));
+  resetQuotaSessionBaseline(initialReportedSec);
   quotaAutoStopInProgress = false;
 
   controller.setCallbacks({
@@ -309,7 +379,8 @@ function attachRecordingCallbacks(
       const quota = get().recordingQuota;
       if (!hasActiveRecordingCap(quota) || !quota) return;
 
-      const unreported = Math.max(0, sec - lastReportedRecordingSec);
+      accountRecordingSeconds(sec);
+      const unreported = pendingQuotaSec;
       const projectedDailyUsed = quota.usedSecondsToday + unreported;
       const baseMonthUsed = quota.usedSecondsThisMonth ?? quota.usedSecondsToday;
       const projectedMonthlyUsed = baseMonthUsed + unreported;
@@ -325,14 +396,6 @@ function attachRecordingCallbacks(
 
       if ((hitsDaily || hitsMonthly) && !quotaAutoStopInProgress) {
         quotaAutoStopInProgress = true;
-        if (unreported > 0) {
-          lastReportedRecordingSec = sec;
-          void consumeRecordingQuotaApi(unreported)
-            .then((res) => {
-              if (res?.recordingQuota) set({ recordingQuota: res.recordingQuota });
-            })
-            .catch(() => {});
-        }
         const blockedReason = hitsDaily ? 'daily' : 'monthly';
         const nextQuota: RecordingQuotaStatus = {
           ...quota,
@@ -357,19 +420,16 @@ function attachRecordingCallbacks(
         return;
       }
 
-      if (unreported >= 10) {
-        lastReportedRecordingSec = sec;
-        void consumeRecordingQuotaApi(unreported)
-          .then((res) => {
-            if (!res?.recordingQuota) return;
-            set({ recordingQuota: res.recordingQuota });
-            if ((res.limitExceeded || res.recordingQuota.blocked) && !quotaAutoStopInProgress) {
-              quotaAutoStopInProgress = true;
-              get().showToast(getRecordingQuotaStatusCopy(res.recordingQuota).detail, 'warning');
-              void get().stopRecording();
-            }
-          })
-          .catch(() => {});
+      if (unreported >= 10 && !quotaAutoStopInProgress) {
+        void flushRecordingQuotaQueue(get, set, false).then((ok) => {
+          if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
+          const latest = get().recordingQuota;
+          if (latest?.blocked && !quotaAutoStopInProgress) {
+            quotaAutoStopInProgress = true;
+            get().showToast(getRecordingQuotaStatusCopy(latest).detail, 'warning');
+            void get().stopRecording();
+          }
+        });
       }
     },
     onVuUpdate: (vu) => set({ vu }),
@@ -378,6 +438,9 @@ function attachRecordingCallbacks(
     onTrackEnded: (reason) => {
       set({ trackDisconnectedWarning: reason });
       get().showToast(reason, 'warning');
+      // Sin micrófono no se debe seguir sumando tiempo ni cupo: se detiene y
+      // guarda lo grabado hasta el corte.
+      void get().stopRecording();
     },
     onWakeLockChange: (active) => set({ wakeLockActive: active }),
     onError: (err) => {
@@ -539,6 +602,10 @@ interface AppState {
   showOnboarding: boolean;
   toastMessage: { text: string; type: 'info' | 'success' | 'warning' } | null;
   pendingCloudConsent: PendingCloudConsent | null;
+  pendingRecordConsent: {
+    reference: string;
+    options: StartRecordingOptions;
+  } | null;
 
   // Memory Audio Availability
   storageUsage: { usedBytes: number; quotaBytes: number };
@@ -581,6 +648,8 @@ interface AppState {
   ) => Promise<void>;
   resolveCloudConsent: (accepted: boolean) => Promise<void>;
   cancelCloudConsent: () => void;
+  resolveRecordConsent: (accepted: boolean) => Promise<void>;
+  cancelRecordConsent: () => void;
   startIntakeRecording: (target: 'patient' | 'provider') => Promise<void>;
   applyTranscriptToIntake: (
     target: 'patient' | 'provider',
@@ -890,6 +959,7 @@ export const useAppStore = create<AppState>((set, get) => {
   exportingFullBackup: false,
   toastMessage: null,
   pendingCloudConsent: null,
+  pendingRecordConsent: null,
   storageUsage: { usedBytes: 0, quotaBytes: 0 },
   localAudioAvailability: {},
   dirtyDraftKeys: {},
@@ -1377,20 +1447,21 @@ export const useAppStore = create<AppState>((set, get) => {
   loadPatientFiles: async (patientId: string) => {
     const ws = get().workspace;
     if (!ws || !patientId) return;
+    const requestId = ++patientFilesLoadSeq;
     set({ patientFilesLoading: true, patientFilesCloudError: null });
     try {
       const files = await patientFileStore.getByPatientId(ws.id, patientId);
       void get().loadPatientFilesUsage();
-      if (get().selectedPatientId === patientId) {
-        set({
-          patientFiles: files,
-          patientFilesCloudError: null,
-          patientFilesLoading: false,
-        });
-      } else {
-        set({ patientFilesLoading: false });
-      }
+      if (requestId !== patientFilesLoadSeq || get().selectedPatientId !== patientId) return;
+      set({
+        patientFiles: files,
+        patientFilesCloudError: null,
+        patientFilesLoading: false,
+      });
     } catch (err: unknown) {
+      // Una respuesta/error tardío de un paciente anterior no debe pisar la
+      // ficha del paciente seleccionado actualmente.
+      if (requestId !== patientFilesLoadSeq || get().selectedPatientId !== patientId) return;
       const msg =
         err instanceof Error
           ? err.message
@@ -1417,12 +1488,16 @@ export const useAppStore = create<AppState>((set, get) => {
   },
 
   loadSessionDetail: async (sessionId: string) => {
+    const requestId = ++sessionDetailLoadSeq;
     const [session, segments, hasLocal] = await Promise.all([
       sessionRepo.getById(sessionId),
       transcriptRepo.getBySessionId(sessionId),
       audioStore.hasAudio(sessionId),
     ]);
     if (!session) return;
+    // Si el usuario ya cambió a otra consulta (o salió del detalle), la
+    // respuesta tardía no debe sobrescribir la sesión/transcripción visible.
+    if (requestId !== sessionDetailLoadSeq || get().currentSessionId !== sessionId) return;
     set((state) => ({
       activeSession: session,
       activeTranscript: segments,
@@ -1446,6 +1521,19 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     }
 
+    // El consentimiento informado no se puede saltear desde Agenda, ficha de
+    // paciente u otro acceso directo: si la configuración lo exige y no viene
+    // confirmado, se pide en el modal global antes de tocar el micrófono.
+    if (get().settings?.requireConsent && consentGiven !== true) {
+      set({
+        pendingRecordConsent: {
+          reference,
+          options,
+        },
+      });
+      return;
+    }
+
     if (requiresCloudConsent()) {
       set({
         pendingCloudConsent: {
@@ -1464,6 +1552,7 @@ export const useAppStore = create<AppState>((set, get) => {
   startRecordingNow: async (reference = '', consentGiven = true, options = {}) => {
     const ws = get().workspace;
     if (!ws) return;
+    if (recordingStartInProgress || get().isRecording || get().recordingController) return;
 
     if (get().isRecordingQuotaBlocked()) {
       get().showToast(
@@ -1473,6 +1562,7 @@ export const useAppStore = create<AppState>((set, get) => {
       return;
     }
 
+    recordingStartInProgress = true;
     set({ autoResumeSuppressed: false });
     const intakeTarget = options.intakeTarget || 'consultation';
     const now = new Date();
@@ -1557,6 +1647,8 @@ export const useAppStore = create<AppState>((set, get) => {
         msg || 'No se pudo acceder al micrófono. Por favor verificá los permisos en tu navegador.',
         'warning'
       );
+    } finally {
+      recordingStartInProgress = false;
     }
   },
 
@@ -1582,8 +1674,20 @@ export const useAppStore = create<AppState>((set, get) => {
     set({ pendingCloudConsent: null });
   },
 
+  resolveRecordConsent: async (accepted: boolean) => {
+    const pending = get().pendingRecordConsent;
+    set({ pendingRecordConsent: null });
+    if (!accepted || !pending) return;
+    // Vuelve a pasar por startRecording para respetar también el aviso de nube.
+    await get().startRecording(pending.reference, true, pending.options);
+  },
+
+  cancelRecordConsent: () => {
+    set({ pendingRecordConsent: null });
+  },
+
   startIntakeRecording: async (target: 'patient' | 'provider') => {
-    await get().startRecording('', true, {
+    await get().startRecording('', !get().settings?.requireConsent, {
       intakeTarget: target,
     });
   },
@@ -1680,6 +1784,7 @@ export const useAppStore = create<AppState>((set, get) => {
   appendRecordingToSessionNow: async (sessionId: string) => {
     const ws = get().workspace;
     if (!ws) return;
+    if (recordingStartInProgress || get().isRecording || get().recordingController) return;
 
     if (get().isRecordingQuotaBlocked()) {
       get().showToast(
@@ -1689,6 +1794,8 @@ export const useAppStore = create<AppState>((set, get) => {
       return;
     }
 
+    recordingStartInProgress = true;
+    try {
     const existingSession = await sessionRepo.getById(sessionId);
     if (!existingSession || existingSession.audioDeleted) {
       get().showToast('No es posible anexar audio a esta consulta.', 'warning');
@@ -1736,6 +1843,9 @@ export const useAppStore = create<AppState>((set, get) => {
       const msg = err instanceof Error ? err.message : '';
       get().showToast(msg || 'No se pudo acceder al micrófono para anexar audio.', 'warning');
     }
+    } finally {
+      recordingStartInProgress = false;
+    }
   },
 
   pauseRecording: () => {
@@ -1757,7 +1867,16 @@ export const useAppStore = create<AppState>((set, get) => {
   nextPatient: async () => {
     const controller = get().recordingController;
     const ws = get().workspace;
-    if (!controller || !ws || get().pendingNextPatientModal) return;
+    if (
+      !controller ||
+      !ws ||
+      !get().isRecording ||
+      get().pendingNextPatientModal ||
+      nextPatientInProgress ||
+      recordingStopInProgress
+    ) {
+      return;
+    }
 
     const nextIndex = get().dayPatientIndex + 1;
     const now = new Date();
@@ -1779,10 +1898,18 @@ export const useAppStore = create<AppState>((set, get) => {
       updatedAt: createdAt,
     };
 
+    nextPatientInProgress = true;
     try {
-      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
-      lastReportedRecordingSec = 0;
-      await controller.switchNextPatient(newSession, { startPaused: true });
+      const secBeforeSwitch = get().recordingDurationSec;
+      const previousSession = await controller.switchNextPatient(newSession, {
+        startPaused: true,
+      });
+      await flushPendingRecordingQuota(
+        Math.max(secBeforeSwitch, previousSession.durationSec),
+        get,
+        set
+      );
+      resetQuotaSessionBaseline(0);
 
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
@@ -1813,6 +1940,8 @@ export const useAppStore = create<AppState>((set, get) => {
       const msg = err instanceof Error ? err.message : 'Error al cambiar de paciente';
       console.error('Error switching to next patient:', err);
       get().showToast(msg, 'warning');
+    } finally {
+      nextPatientInProgress = false;
     }
   },
 
@@ -1846,20 +1975,26 @@ export const useAppStore = create<AppState>((set, get) => {
 
   stopRecording: async () => {
     const controller = get().recordingController;
+    if (!controller || recordingStopInProgress) return;
+    recordingStopInProgress = true;
+    const fallbackId = get().currentSessionId || get().activeSession?.id || null;
+    const clearRecordingState = {
+      isRecording: false,
+      isPaused: false,
+      appendingToSessionId: null,
+      trackDisconnectedWarning: null,
+      recordingController: null,
+      pendingNextPatientModal: null,
+    } as const;
 
-    if (controller) {
-      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
-      lastReportedRecordingSec = 0;
-      quotaAutoStopInProgress = false;
+    try {
+      // Primero se detiene el hardware y los timers para congelar la duración;
+      // luego se informa a la cuota el total exacto grabado.
       const finishedSession = await controller.stopRecording();
-      set({
-        isRecording: false,
-        isPaused: false,
-        appendingToSessionId: null,
-        trackDisconnectedWarning: null,
-        recordingController: null,
-        pendingNextPatientModal: null,
-      });
+      const finalDurationSec = Math.max(get().recordingDurationSec, finishedSession.durationSec);
+      await flushPendingRecordingQuota(finalDurationSec, get, set, { force: true });
+      set(clearRecordingState);
+      quotaAutoStopInProgress = false;
 
       await get().loadSessions();
       get().setView('detail', finishedSession.id);
@@ -1868,6 +2003,22 @@ export const useAppStore = create<AppState>((set, get) => {
       if (groqCfg.enabled && groqCfg.consentAccepted) {
         void get().autoResumePendingTranscription(finishedSession.id);
       }
+    } catch (err: unknown) {
+      // El hardware ya pudo liberarse aunque falle el PATCH remoto: nunca dejar
+      // la UI atascada en "Grabando".
+      set(clearRecordingState);
+      quotaAutoStopInProgress = false;
+      const msg = err instanceof Error && err.message.trim() ? err.message : '';
+      get().showToast(
+        msg
+          ? `No se pudo finalizar la grabación: ${msg}`
+          : 'No se pudo finalizar la grabación. Se conservó el audio local.',
+        'warning'
+      );
+      await get().loadSessions().catch(() => {});
+      if (fallbackId) get().setView('detail', fallbackId);
+    } finally {
+      recordingStopInProgress = false;
     }
   },
 
@@ -1875,37 +2026,39 @@ export const useAppStore = create<AppState>((set, get) => {
     const controller = get().recordingController;
     const appendingId = get().appendingToSessionId;
     const intakeTarget = get().activeIntakeRecordingTarget;
-    if (controller) {
-      await flushPendingRecordingQuota(get().recordingDurationSec, get, set);
-      lastReportedRecordingSec = 0;
-      quotaAutoStopInProgress = false;
+    if (!controller || recordingStopInProgress) return;
+    recordingStopInProgress = true;
+    const clearRecordingState = {
+      isRecording: false,
+      isPaused: false,
+      activeIntakeRecordingTarget: null,
+      appendingToSessionId: null,
+      trackDisconnectedWarning: null,
+      recordingController: null,
+      pendingNextPatientModal: null,
+    } as const;
+
+    try {
       if (appendingId) {
-        await controller.stopRecording();
-        set({
-          isRecording: false,
-          isPaused: false,
-          activeIntakeRecordingTarget: null,
-          appendingToSessionId: null,
-          trackDisconnectedWarning: null,
-          recordingController: null,
-          pendingNextPatientModal: null,
-        });
+        const finished = await controller.stopRecording();
+        await flushPendingRecordingQuota(
+          Math.max(get().recordingDurationSec, finished.durationSec),
+          get,
+          set,
+          { force: true }
+        );
+        set(clearRecordingState);
+        quotaAutoStopInProgress = false;
         get().setView('detail', appendingId);
         get().showToast('Anexo detenido', 'info');
         return;
       }
 
+      const durationBeforeDiscard = get().recordingDurationSec;
       await controller.discardRecording();
-      set({
-        isRecording: false,
-        isPaused: false,
-        activeIntakeRecordingTarget: null,
-        appendingToSessionId: null,
-        trackDisconnectedWarning: null,
-        recordingController: null,
-        activeSession: null,
-        pendingNextPatientModal: null,
-      });
+      await flushPendingRecordingQuota(durationBeforeDiscard, get, set, { force: true });
+      set({ ...clearRecordingState, activeSession: null });
+      quotaAutoStopInProgress = false;
       get().setView(
         intakeTarget === 'patient'
           ? 'patient-new'
@@ -1914,6 +2067,18 @@ export const useAppStore = create<AppState>((set, get) => {
           : 'home'
       );
       get().showToast('Grabación descartada', 'info');
+    } catch (err: unknown) {
+      set({ ...clearRecordingState, ...(appendingId ? {} : { activeSession: null }) });
+      quotaAutoStopInProgress = false;
+      const msg = err instanceof Error && err.message.trim() ? err.message : '';
+      get().showToast(
+        msg ? `No se pudo descartar la grabación: ${msg}` : 'No se pudo descartar la grabación.',
+        'warning'
+      );
+      await get().loadSessions().catch(() => {});
+      if (appendingId) get().setView('detail', appendingId);
+    } finally {
+      recordingStopInProgress = false;
     }
   },
 
@@ -2525,9 +2690,10 @@ export const useAppStore = create<AppState>((set, get) => {
         transcriptSegments,
         exportedAt,
       });
+      const hasUnavailableAttachments = hydratedAttachments.some((item) => item.contentUnavailable);
 
       downloadBlob(filename, blob);
-      if (bytes.byteLength <= BACKUP_ZIP_CACHE_MAX_BYTES) {
+      if (bytes.byteLength <= BACKUP_ZIP_CACHE_MAX_BYTES && !hasUnavailableAttachments) {
         backupZipCache = {
           workspaceId: ws.id,
           fingerprint,
@@ -2540,7 +2706,8 @@ export const useAppStore = create<AppState>((set, get) => {
           bytes: bytes.byteLength,
         };
       } else {
-        // Respaldos muy grandes: no se retienen en memoria para no duplicar el ZIP.
+        // Respaldos muy grandes o incompletos (algún adjunto no disponible):
+        // no se retienen en caché para poder reintentar la descarga faltante.
         backupZipCache = null;
       }
 
@@ -3760,11 +3927,17 @@ export const useAppStore = create<AppState>((set, get) => {
     }
     const storedFile = saved ?? file;
     const deduplicated = Boolean(saved && saved.id !== file.id);
+    // Solo se inserta en la lista visible si el paciente de la ficha sigue
+    // siendo el mismo al que pertenece el archivo.
     set((s) => ({
-      patientFiles: [
-        storedFile,
-        ...s.patientFiles.filter((existing) => existing.id !== storedFile.id),
-      ],
+      ...(s.selectedPatientId === storedFile.patientId
+        ? {
+            patientFiles: [
+              storedFile,
+              ...s.patientFiles.filter((existing) => existing.id !== storedFile.id),
+            ],
+          }
+        : {}),
       patientFilesCloudError: null,
     }));
     void get().loadPatientFilesUsage();

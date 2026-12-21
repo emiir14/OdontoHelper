@@ -136,6 +136,19 @@ export default function App() {
     setUrlKey(`${window.location.pathname}${window.location.search}`);
   }, []);
 
+  // Con sesión activa, /login o /registro no deben dejar la app clínica mon-
+  // tada bajo la URL de ingreso (p. ej. al volver con el botón Atrás): se
+  // normaliza la URL al destino interno o al inicio del consultorio.
+  useEffect(() => {
+    if (!hasActiveSession || !parsed.isLoginRoute) return;
+    const destination =
+      sanitizeInternalNextPath(parsed.nextPath) || DEFAULT_AUTHENTICATED_ROUTE;
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', destination);
+    }
+    setUrlKey(destination);
+  }, [hasActiveSession, parsed.isLoginRoute, parsed.nextPath]);
+
   const handleNavigateMarketing = useCallback(
     (route: PublicMarketingRoute) => {
       navigateToUrl(getMarketingPathForRoute(route));
@@ -212,6 +225,11 @@ export default function App() {
 
   // If authenticated on any non-public route -> lazy-load and mount the full clinical application
   if (hasActiveSession) {
+    // Mientras el efecto normaliza /login o /registro a una ruta clínica, no
+    // montar AuthenticatedApp con la URL de ingreso.
+    if (parsed.isLoginRoute) {
+      return <ShellLoadingFallback />;
+    }
     return (
       <Suspense fallback={<ShellLoadingFallback />}>
         <AuthenticatedApp onSignedOut={handleSignedOut} />

@@ -653,6 +653,141 @@ describe('Patient files stored in R2 (FILES_BUCKET)', () => {
     expect(remaining?.cnt).toBe(0);
   });
 
+  it('rechaza reutilizar un id de archivo sin pisar el objeto previo en R2', async () => {
+    const firstBytes = pngBytes(800, 11);
+    const secondBytes = pngBytes(900, 17);
+    const fileId = 'pfile_id_guard';
+    const first = await upload(env, {
+      id: fileId,
+      name: 'primera.png',
+      dataUrl: toDataUrl('image/png', firstBytes),
+    });
+    expect(first.status).toBe(201);
+    const key = `${session.workspaceId}/pat_seed_01/${fileId}`;
+    const originalSnapshot = bucket.objects.get(key)!.bytes.slice();
+
+    const second = await upload(env, {
+      id: fileId,
+      name: 'segunda.png',
+      dataUrl: toDataUrl('image/png', secondBytes),
+    });
+    expect(second.status).toBe(409);
+    expect(bucket.objects.has(key)).toBe(true);
+    expect(
+      Buffer.from(bucket.objects.get(key)!.bytes).equals(Buffer.from(originalSnapshot))
+    ).toBe(true);
+    const row = await db
+      .prepare(`SELECT name, size_bytes FROM patient_files WHERE id = ? LIMIT 1`)
+      .bind(fileId)
+      .first<{ name: string; size_bytes: number }>();
+    expect(row?.name).toBe('primera.png');
+    expect(row?.size_bytes).toBe(firstBytes.length);
+  });
+
+  it('purga archivos del paciente en todas las sedes y no permite borrar pacientes ajenos', async () => {
+    const regRes = await callApi(env, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Dra. Colega',
+        clinicName: 'Clínica Colega',
+        email: 'colega-borrado@odontohelper.test',
+        password: 'password123',
+      },
+    });
+    expect(regRes.status).toBe(201);
+    const colleague = (await regRes.json()) as { token: string; workspace: { id: string } };
+
+    const intruderRes = await callApi(env, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        fullName: 'Dr. Ajeno',
+        clinicName: 'Clínica Ajena',
+        email: 'ajeno-borrado@odontohelper.test',
+        password: 'password123',
+      },
+    });
+    expect(intruderRes.status).toBe(201);
+    const intruder = (await intruderRes.json()) as { token: string };
+
+    const ownerUpload = await upload(env, {
+      id: 'pfile_owner_delete',
+      name: 'titular.png',
+      dataUrl: toDataUrl('image/png', pngBytes(500, 5)),
+    });
+    expect(ownerUpload.status).toBe(201);
+
+    const shareRes = await callApi(env, '/api/shares', {
+      method: 'POST',
+      token: session.token,
+      body: { patientId: 'pat_seed_01', referralNote: 'Interconsulta' },
+    });
+    expect(shareRes.status).toBe(201);
+    const share = (await shareRes.json()) as { share: { inviteToken: string } };
+    const acceptRes = await callApi(env, '/api/shares/accept', {
+      method: 'POST',
+      token: colleague.token,
+      body: { token: share.share.inviteToken },
+    });
+    expect(acceptRes.status).toBe(200);
+
+    const colleagueUpload = await callApi(env, '/api/patient-files', {
+      method: 'POST',
+      token: colleague.token,
+      body: {
+        id: 'pfile_colleague_delete',
+        patientId: 'pat_seed_01',
+        name: 'colega.png',
+        mimeType: 'image/png',
+        dataUrl: toDataUrl('image/png', pngBytes(600, 9)),
+      },
+    });
+    expect(colleagueUpload.status).toBe(201);
+    expect(bucket.objects.size).toBe(2);
+
+    // Un consultorio sin acceso no puede purgar los archivos de un paciente ajeno.
+    const foreignDelete = await callApi(env, '/api/patients/pat_seed_01', {
+      method: 'DELETE',
+      token: intruder.token,
+    });
+    expect(foreignDelete.status).toBe(404);
+    const foreignBulkDelete = await callApi(env, '/api/patients/bulk-delete', {
+      method: 'POST',
+      token: intruder.token,
+      body: { ids: ['pat_seed_01'] },
+    });
+    expect(foreignBulkDelete.status).toBe(200);
+    expect(((await foreignBulkDelete.json()) as { deleted: number }).deleted).toBe(0);
+    expect(bucket.objects.size).toBe(2);
+    const stillThere = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM patient_files WHERE patient_id = ?`)
+      .bind('pat_seed_01')
+      .first<{ cnt: number }>();
+    expect(Number(stillThere?.cnt || 0)).toBe(2);
+
+    const delPatient = await callApi(env, '/api/patients/pat_seed_01', {
+      method: 'DELETE',
+      token: session.token,
+    });
+    expect(delPatient.status).toBe(200);
+    expect(bucket.objects.size).toBe(0);
+    const remaining = await db
+      .prepare(`SELECT COUNT(*) AS cnt FROM patient_files WHERE patient_id = ?`)
+      .bind('pat_seed_01')
+      .first<{ cnt: number }>();
+    expect(Number(remaining?.cnt || 0)).toBe(0);
+
+    const colleagueList = await callApi(env, '/api/patient-files?patientId=pat_seed_01', {
+      token: colleague.token,
+    });
+    expect(colleagueList.status).toBe(403);
+    const colleagueContent = await callApi(
+      env,
+      '/api/patient-files/pfile_owner_delete/content',
+      { token: colleague.token }
+    );
+    expect(colleagueContent.status).toBe(404);
+  });
+
   it('detecta TIFF, ZIP, PDF con prefijo y rechaza HEIC con mensaje claro', async () => {
     const tiff = new Uint8Array(64);
     tiff.set([0x49, 0x49, 0x2a, 0x00], 0);

@@ -105,11 +105,17 @@ export class TranscriptionPipeline {
     onProgress?: (progress: PipelineProgress) => void,
     onSegmentTranscribed?: (segment: TranscriptSegment) => void
   ): Promise<TranscriptSegment[]> {
-    this.isCancelled = false;
+    // No se resetea isCancelled: si el usuario canceló mientras se esperaba el
+    // wake lock (o antes de invocar run), la cancelación debe respetarse.
     this.lastRunInfo = null;
     await wakeLockManager.acquire(`pipeline_${sessionId}`);
 
     try {
+      if (this.isCancelled) {
+        await this.sessionRepo.update(sessionId, { status: 'recorded' }).catch(() => {});
+        throw new CloudTranscriptionCancelledError();
+      }
+
       const session = await this.sessionRepo.getById(sessionId);
       if (!session) {
         throw new Error(`Sesión ${sessionId} no encontrada`);
@@ -163,6 +169,11 @@ export class TranscriptionPipeline {
         onProgress,
         onSegmentTranscribed
       );
+    } catch (err) {
+      if (err instanceof CloudTranscriptionCancelledError || this.isCancelled) {
+        await this.sessionRepo.update(sessionId, { status: 'recorded' }).catch(() => {});
+      }
+      throw err;
     } finally {
       await wakeLockManager.release(`pipeline_${sessionId}`);
     }
@@ -181,6 +192,10 @@ export class TranscriptionPipeline {
     this.abortController = abortController;
 
     try {
+      if (this.isCancelled) {
+        throw new CloudTranscriptionCancelledError();
+      }
+
       onProgress?.({
         sessionId,
         percent: 10,
@@ -196,6 +211,10 @@ export class TranscriptionPipeline {
         await this.glossaryRepo.getAll(workspaceId)
       );
       const prompt = buildSegmentPrompt(transcriptionMode);
+
+      if (this.isCancelled) {
+        throw new CloudTranscriptionCancelledError();
+      }
 
       const cloud = await transcribeInCloud({
         samples: fullAudio,
@@ -246,12 +265,25 @@ export class TranscriptionPipeline {
 
         created.push(segment);
         previousText = processedText;
-        onSegmentTranscribed?.(segment);
       }
 
-      await this.transcriptRepo.deleteBySessionId(sessionId);
+      if (this.isCancelled) {
+        throw new CloudTranscriptionCancelledError();
+      }
+
+      // saveSegments hace un reemplazo atómico (PUT replace): recién cuando la
+      // nueva transcripción queda persistida se notifica a la UI y se reemplaza
+      // la anterior. Si el guardado falla, la transcripción previa se conserva.
       if (created.length > 0) {
         await this.transcriptRepo.saveSegments(created);
+        for (const segment of created) {
+          onSegmentTranscribed?.(segment);
+        }
+      } else {
+        const existing = await this.transcriptRepo.getBySessionId(sessionId);
+        if (existing.length === 0) {
+          throw new Error('No se detectó voz inteligible en el audio.');
+        }
       }
       await this.sessionRepo.update(sessionId, { status: 'completed' });
 
@@ -275,7 +307,7 @@ export class TranscriptionPipeline {
       return created.sort((a, b) => a.start - b.start);
     } catch (err) {
       if (err instanceof CloudTranscriptionCancelledError || this.isCancelled) {
-        await this.sessionRepo.update(sessionId, { status: 'recorded' });
+        await this.sessionRepo.update(sessionId, { status: 'recorded' }).catch(() => {});
         throw new Error('Transcripción cancelada por el usuario');
       }
       if (err instanceof CloudAudioTooShortError) {

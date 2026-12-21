@@ -208,9 +208,12 @@ export async function validateGroqServerConnection(
   signal?: AbortSignal
 ): Promise<ValidateGroqKeyResult> {
   try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    const authToken = getCloudflareAuthToken();
+    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const response = await fetch(GROQ_PROXY_ENDPOINT, {
       method: 'GET',
-      headers: { Accept: 'application/json' },
+      headers,
       credentials: 'include',
       signal,
     });
