@@ -4,7 +4,7 @@ import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClien
 import { resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { formatBytes } from '../core/utils/formatBytes';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import {
   cardClass,
@@ -29,7 +29,20 @@ export const ProfileView: React.FC = () => {
     loadPatientFilesUsage,
     recordingQuota,
     syncRecordingQuota,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    authEmail: s.authEmail,
+    signOutCloudflare: s.signOutCloudflare,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    profile: s.profile,
+    updatePersonalPractitioner: s.updatePersonalPractitioner,
+    setView: s.setView,
+    showToast: s.showToast,
+    patientFilesUsage: s.patientFilesUsage,
+    loadPatientFilesUsage: s.loadPatientFilesUsage,
+    recordingQuota: s.recordingQuota,
+    syncRecordingQuota: s.syncRecordingQuota,
+  }));
 
   useEffect(() => {
     void loadPatientFilesUsage();

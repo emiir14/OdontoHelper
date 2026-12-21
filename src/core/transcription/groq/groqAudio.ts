@@ -234,3 +234,72 @@ export function peakAmplitude(samples: Float32Array): number {
   }
   return peak;
 }
+
+export interface WavAudioInfo {
+  durationSeconds: number;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+  dataBytes: number;
+}
+
+/**
+ * Lee la duración real de un WAV PCM desde su cabecera (RIFF/WAVE).
+ * El Worker la usa para descontar la cuota de grabación según el audio que
+ * realmente se envía a Groq, sin confiar en valores declarados por el cliente.
+ * Devuelve null si el archivo no es un WAV PCM válido o está truncado.
+ */
+export function parseWavAudioInfo(input: ArrayBuffer | Uint8Array): WavAudioInfo | null {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  if (bytes.length < 44) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const chunkId = (offset: number) =>
+    String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+
+  if (chunkId(0) !== 'RIFF' || chunkId(8) !== 'WAVE') return null;
+
+  let audioFormat = 0;
+  let channels = 0;
+  let sampleRate = 0;
+  let bitsPerSample = 0;
+  let fmtFound = false;
+  let dataBytes = 0;
+  let offset = 12;
+
+  while (offset + 8 <= bytes.length) {
+    const id = chunkId(offset);
+    const declaredSize = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+    const available = Math.max(0, bytes.length - body);
+
+    if (id === 'fmt ') {
+      if (declaredSize < 16 || available < 16) return null;
+      audioFormat = view.getUint16(body, true);
+      channels = view.getUint16(body + 2, true);
+      sampleRate = view.getUint32(body + 4, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+      if (audioFormat !== 1) return null;
+      if (!channels || !sampleRate || !bitsPerSample || bitsPerSample % 8 !== 0) return null;
+      if (channels > 8 || sampleRate > 384000 || bitsPerSample > 32) return null;
+      fmtFound = true;
+    } else if (id === 'data') {
+      if (!fmtFound) return null;
+      // Algunos grabadores dejan el tamaño en 0xFFFFFFFF: usamos los bytes reales.
+      dataBytes =
+        declaredSize === 0xffffffff || declaredSize > available ? available : declaredSize;
+      break;
+    }
+
+    const step = declaredSize + (declaredSize % 2);
+    if (step <= 0 || declaredSize === 0xffffffff) break;
+    offset = body + step;
+  }
+
+  if (!fmtFound || dataBytes <= 0) return null;
+  const bytesPerSecond = sampleRate * channels * (bitsPerSample / 8);
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return null;
+  const durationSeconds = dataBytes / bytesPerSecond;
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return null;
+
+  return { durationSeconds, sampleRate, channels, bitsPerSample, dataBytes };
+}

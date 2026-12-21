@@ -1,11 +1,14 @@
 import React from 'react';
 import { AlertTriangle, Trash2 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
 export const ConfirmModal: React.FC = () => {
-  const { confirmDialog, closeConfirm } = useAppStore();
+  const { confirmDialog, closeConfirm } = useAppStoreShallow((s) => ({
+    confirmDialog: s.confirmDialog,
+    closeConfirm: s.closeConfirm,
+  }));
 
   if (!confirmDialog) return null;
 

@@ -15,7 +15,7 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { LabOrder, LabOrderStatus } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
@@ -58,7 +58,11 @@ export const LabOrderDetailModal: React.FC<LabOrderDetailModalProps> = ({
   onEdit,
   onOpenPatient,
 }) => {
-  const { providers, settings, updateLabOrderStatus } = useAppStore();
+  const { providers, settings, updateLabOrderStatus } = useAppStoreShallow((s) => ({
+    providers: s.providers,
+    settings: s.settings,
+    updateLabOrderStatus: s.updateLabOrderStatus,
+  }));
   const activeCurrency = order.currency || settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
 

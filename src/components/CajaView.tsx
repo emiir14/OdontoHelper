@@ -25,7 +25,7 @@ import {
   ReferralCommission,
   TransactionType,
 } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import {
@@ -70,7 +70,14 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     settings,
     createFinancialTransaction,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    settings: s.settings,
+    createFinancialTransaction: s.createFinancialTransaction,
+    showToast: s.showToast,
+  }));
 
   const activeCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
@@ -293,7 +300,20 @@ export const CajaView: React.FC = () => {
     openConfirm,
     moduleQuery,
     setModuleQuery,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    financialTransactions: s.financialTransactions,
+    patients: s.patients,
+    patientIndexes: s.patientIndexes,
+    referralCommissions: s.referralCommissions,
+    workspace: s.workspace,
+    settings: s.settings,
+    deleteFinancialTransaction: s.deleteFinancialTransaction,
+    selectPatient: s.selectPatient,
+    setView: s.setView,
+    openConfirm: s.openConfirm,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
 
   const activeCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

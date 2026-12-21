@@ -121,6 +121,22 @@ function buildRateLimitError(
   status: number,
   retryAfterSec?: number
 ): GroqApiError {
+  if (/tope mensual|límite mensual|MONTHLY_RECORDING_QUOTA_EXCEEDED/i.test(message)) {
+    return new GroqApiError(
+      message || 'Alcanzaste el tope mensual de grabación de tu plan actual.',
+      'rate_limit',
+      status,
+      { scope: 'unknown', retryAfterSec }
+    );
+  }
+  if (/no hay cupo suficiente|INSUFFICIENT_RECORDING_QUOTA/i.test(message)) {
+    return new GroqApiError(
+      message || 'No hay cupo suficiente de grabación para transcribir este bloque.',
+      'rate_limit',
+      status,
+      { scope: 'unknown', retryAfterSec }
+    );
+  }
   if (/tope diario|límite diario|DAILY_RECORDING_QUOTA_EXCEEDED|mes gratis promocional/i.test(message)) {
     return new GroqApiError(
       message ||
@@ -260,14 +276,13 @@ export interface TranscribeGroqParams {
   blob: Blob;
   prompt?: string;
   language?: string;
-  consumeSeconds?: number;
   signal?: AbortSignal;
 }
 
 export async function transcribeGroqAudio(
   params: TranscribeGroqParams
 ): Promise<GroqTranscriptionResponse> {
-  const { model, blob, prompt, language = 'es', consumeSeconds, signal } = params;
+  const { model, blob, prompt, language = 'es', signal } = params;
 
   const form = new FormData();
   form.append('file', blob, 'consulta.wav');
@@ -276,9 +291,6 @@ export async function transcribeGroqAudio(
   form.append('response_format', 'verbose_json');
   form.append('temperature', '0');
   if (prompt) form.append('prompt', prompt);
-  if (typeof consumeSeconds === 'number' && consumeSeconds > 0) {
-    form.append('consumeSeconds', String(Math.round(consumeSeconds)));
-  }
 
   const headers: Record<string, string> = {};
   const authToken = getCloudflareAuthToken();

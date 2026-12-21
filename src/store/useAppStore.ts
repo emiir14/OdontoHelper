@@ -1,7 +1,7 @@
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import {
   CloudflareApiError,
-  consumeRecordingQuotaApi,
   fetchAllWorkspaceTranscripts,
   fetchCloudflareBootstrap,
   fetchCloudflarePatientFileBytes,
@@ -259,9 +259,6 @@ async function computeBackupFingerprint(
 
 let lastAccountedSec = 0;
 let pendingQuotaSec = 0;
-let quotaFlushInFlight: Promise<boolean> | null = null;
-let quotaFlushRetryAfter = 0;
-let quotaRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let quotaAutoStopInProgress = false;
 let recordingStartInProgress = false;
 let recordingStopInProgress = false;
@@ -283,7 +280,7 @@ function getRecordingBlockedMessage(
   return getRecordingQuotaStatusCopy(quota).detail;
 }
 
-/** Suma los segundos transcurridos de la sesión actual a la cola de consumo. */
+/** Suma los segundos transcurridos de la sesión actual a la proyección local. */
 function accountRecordingSeconds(sec: number): void {
   const rounded = Math.max(0, Math.round(sec));
   if (rounded > lastAccountedSec) {
@@ -294,74 +291,60 @@ function accountRecordingSeconds(sec: number): void {
 
 function resetQuotaSessionBaseline(initialSec = 0): void {
   lastAccountedSec = Math.max(0, Math.round(initialSec));
+  pendingQuotaSec = 0;
 }
 
-async function flushRecordingQuotaQueue(
-  get: () => AppState,
-  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
-  force: boolean
-): Promise<boolean> {
-  if (quotaFlushInFlight) {
-    await quotaFlushInFlight;
-  }
-  if (pendingQuotaSec <= 0) return true;
-  // Un solo intento por llamada: si falla, los segundos quedan en cola y se
-  // reintentan más tarde. Evita bucles infinitos que bloqueen la UI al parar.
-  if (!force && Date.now() < quotaFlushRetryAfter) return false;
-  if (quotaFlushInFlight) return false;
-
-  const delta = pendingQuotaSec;
-  const attempt = (async () => {
-    try {
-      const res = await consumeRecordingQuotaApi(delta);
-      // Solo se descuenta lo confirmado por el servidor. Si falla la red,
-      // los segundos pendientes se reintentan y no se pierde cupo.
-      pendingQuotaSec = Math.max(0, pendingQuotaSec - delta);
-      quotaFlushRetryAfter = 0;
-      if (res?.recordingQuota) {
-        set({ recordingQuota: res.recordingQuota });
-      }
-      return true;
-    } catch {
-      quotaFlushRetryAfter = Date.now() + 10_000;
-      return false;
-    } finally {
-      quotaFlushInFlight = null;
-    }
-  })();
-  quotaFlushInFlight = attempt;
-  const ok = await attempt;
-  return ok && pendingQuotaSec <= 0;
+/**
+ * Proyecta el cupo visible sumando los segundos grabados todavía no
+ * contabilizados en el servidor. El Worker descuenta la cuota real al enviar
+ * cada bloque a Groq; acá solo se usa para avisar y autodetener la grabación a
+ * tiempo sin duplicar el descuento.
+ */
+function projectRecordingQuota(
+  quota: RecordingQuotaStatus,
+  extraSeconds: number
+): RecordingQuotaStatus {
+  const extra = Math.max(0, Math.round(extraSeconds));
+  const dailyLimit =
+    typeof quota.dailyLimitSec === 'number' && quota.dailyLimitSec > 0
+      ? quota.dailyLimitSec
+      : null;
+  const monthlyLimit =
+    typeof quota.monthlyLimitSec === 'number' && quota.monthlyLimitSec > 0
+      ? quota.monthlyLimitSec
+      : null;
+  const usedToday = quota.usedSecondsToday + extra;
+  const usedMonth = (quota.usedSecondsThisMonth ?? quota.usedSecondsToday) + extra;
+  const dailyBlocked = dailyLimit !== null && usedToday >= dailyLimit;
+  const monthlyBlocked = monthlyLimit !== null && usedMonth >= monthlyLimit;
+  return {
+    ...quota,
+    usedSecondsToday: dailyLimit !== null ? Math.min(dailyLimit, usedToday) : usedToday,
+    remainingSecondsToday: dailyLimit !== null ? Math.max(0, dailyLimit - usedToday) : null,
+    usedSecondsThisMonth: monthlyLimit !== null ? Math.min(monthlyLimit, usedMonth) : usedMonth,
+    remainingSecondsThisMonth:
+      monthlyLimit !== null ? Math.max(0, monthlyLimit - usedMonth) : null,
+    blockedReason: dailyBlocked ? 'daily' : monthlyBlocked ? 'monthly' : null,
+    blocked: dailyBlocked || monthlyBlocked,
+  };
 }
 
-function scheduleQuotaRetry(
+/** Fija la proyección local al cerrar una grabación (el Worker cobra al transcribir). */
+function commitPendingQuotaProjection(
+  currentSec: number,
   get: () => AppState,
   set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void
 ): void {
-  if (quotaRetryTimer || pendingQuotaSec <= 0) return;
-  quotaRetryTimer = setTimeout(() => {
-    quotaRetryTimer = null;
-    if (pendingQuotaSec <= 0) return;
-    void flushRecordingQuotaQueue(get, set, true).then((ok) => {
-      if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
-    });
-  }, 10_000);
-}
-
-async function flushPendingRecordingQuota(
-  currentSec: number,
-  get: () => AppState,
-  set: (partial: Partial<AppState> | ((state: AppState) => Partial<AppState>)) => void,
-  options: { force?: boolean } = {}
-): Promise<void> {
   const quota = get().recordingQuota;
-  if (!hasActiveRecordingCap(quota)) {
-    resetQuotaSessionBaseline(currentSec);
+  if (!quota || !hasActiveRecordingCap(quota)) {
+    resetQuotaSessionBaseline(0);
     return;
   }
   accountRecordingSeconds(currentSec);
-  const ok = await flushRecordingQuotaQueue(get, set, options.force !== false);
-  if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
+  if (pendingQuotaSec > 0) {
+    set({ recordingQuota: projectRecordingQuota(quota, pendingQuotaSec) });
+  }
+  resetQuotaSessionBaseline(0);
 }
 
 function attachRecordingCallbacks(
@@ -380,56 +363,21 @@ function attachRecordingCallbacks(
       if (!hasActiveRecordingCap(quota) || !quota) return;
 
       accountRecordingSeconds(sec);
-      const unreported = pendingQuotaSec;
-      const projectedDailyUsed = quota.usedSecondsToday + unreported;
-      const baseMonthUsed = quota.usedSecondsThisMonth ?? quota.usedSecondsToday;
-      const projectedMonthlyUsed = baseMonthUsed + unreported;
+      const projected = projectRecordingQuota(quota, pendingQuotaSec);
 
-      const hitsDaily = Boolean(
-        quota.dailyLimitSec && quota.dailyLimitSec > 0 && projectedDailyUsed >= quota.dailyLimitSec
-      );
-      const hitsMonthly = Boolean(
-        quota.monthlyLimitSec &&
-          quota.monthlyLimitSec > 0 &&
-          projectedMonthlyUsed >= quota.monthlyLimitSec
-      );
-
-      if ((hitsDaily || hitsMonthly) && !quotaAutoStopInProgress) {
+      if (projected.blocked && !quotaAutoStopInProgress) {
         quotaAutoStopInProgress = true;
-        const blockedReason = hitsDaily ? 'daily' : 'monthly';
         const nextQuota: RecordingQuotaStatus = {
-          ...quota,
-          usedSecondsToday: quota.dailyLimitSec
-            ? Math.min(quota.dailyLimitSec, projectedDailyUsed)
-            : projectedDailyUsed,
-          remainingSecondsToday: quota.dailyLimitSec
-            ? Math.max(0, quota.dailyLimitSec - projectedDailyUsed)
-            : null,
-          usedSecondsThisMonth: quota.monthlyLimitSec
-            ? Math.min(quota.monthlyLimitSec, projectedMonthlyUsed)
-            : projectedMonthlyUsed,
-          remainingSecondsThisMonth: quota.monthlyLimitSec
-            ? Math.max(0, quota.monthlyLimitSec - projectedMonthlyUsed)
-            : null,
-          blockedReason,
+          ...projected,
+          blockedReason: projected.blockedReason || 'daily',
           blocked: true,
         };
         set({ recordingQuota: nextQuota });
         get().showToast(getRecordingQuotaStatusCopy(nextQuota).detail, 'warning');
+        // El tiempo ya quedó reflejado en nextQuota: se limpia la cola local
+        // para no volver a sumarlo al finalizar.
+        resetQuotaSessionBaseline(sec);
         void get().stopRecording();
-        return;
-      }
-
-      if (unreported >= 10 && !quotaAutoStopInProgress) {
-        void flushRecordingQuotaQueue(get, set, false).then((ok) => {
-          if (!ok && pendingQuotaSec > 0) scheduleQuotaRetry(get, set);
-          const latest = get().recordingQuota;
-          if (latest?.blocked && !quotaAutoStopInProgress) {
-            quotaAutoStopInProgress = true;
-            get().showToast(getRecordingQuotaStatusCopy(latest).detail, 'warning');
-            void get().stopRecording();
-          }
-        });
       }
     },
     onVuUpdate: (vu) => set({ vu }),
@@ -1904,12 +1852,11 @@ export const useAppStore = create<AppState>((set, get) => {
       const previousSession = await controller.switchNextPatient(newSession, {
         startPaused: true,
       });
-      await flushPendingRecordingQuota(
+      commitPendingQuotaProjection(
         Math.max(secBeforeSwitch, previousSession.durationSec),
         get,
         set
       );
-      resetQuotaSessionBaseline(0);
 
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         try {
@@ -1992,7 +1939,7 @@ export const useAppStore = create<AppState>((set, get) => {
       // luego se informa a la cuota el total exacto grabado.
       const finishedSession = await controller.stopRecording();
       const finalDurationSec = Math.max(get().recordingDurationSec, finishedSession.durationSec);
-      await flushPendingRecordingQuota(finalDurationSec, get, set, { force: true });
+      commitPendingQuotaProjection(finalDurationSec, get, set);
       set(clearRecordingState);
       quotaAutoStopInProgress = false;
 
@@ -2002,6 +1949,10 @@ export const useAppStore = create<AppState>((set, get) => {
       const groqCfg = readGroqConfig({ force: true });
       if (groqCfg.enabled && groqCfg.consentAccepted) {
         void get().autoResumePendingTranscription(finishedSession.id);
+      } else {
+        // Sin transcripción en la nube no hay débito en el Worker: se refresca
+        // la cuota real para no dejar la proyección local como definitiva.
+        void get().syncRecordingQuota();
       }
     } catch (err: unknown) {
       // El hardware ya pudo liberarse aunque falle el PATCH remoto: nunca dejar
@@ -2041,11 +1992,10 @@ export const useAppStore = create<AppState>((set, get) => {
     try {
       if (appendingId) {
         const finished = await controller.stopRecording();
-        await flushPendingRecordingQuota(
+        commitPendingQuotaProjection(
           Math.max(get().recordingDurationSec, finished.durationSec),
           get,
-          set,
-          { force: true }
+          set
         );
         set(clearRecordingState);
         quotaAutoStopInProgress = false;
@@ -2054,11 +2004,13 @@ export const useAppStore = create<AppState>((set, get) => {
         return;
       }
 
-      const durationBeforeDiscard = get().recordingDurationSec;
       await controller.discardRecording();
-      await flushPendingRecordingQuota(durationBeforeDiscard, get, set, { force: true });
+      // El audio descartado no se transcribe ni se factura en Groq: solo se
+      // limpia la proyección local y se refresca la cuota real del servidor.
+      resetQuotaSessionBaseline(0);
       set({ ...clearRecordingState, activeSession: null });
       quotaAutoStopInProgress = false;
+      void get().syncRecordingQuota();
       get().setView(
         intakeTarget === 'patient'
           ? 'patient-new'
@@ -2239,6 +2191,9 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     } finally {
       await wakeLockManager.release(wakeLockReason);
+      // El Worker descuenta la cuota al enviar cada bloque a Groq: al cerrar
+      // (éxito, error o cancelación) se refresca el cupo real del servidor.
+      await get().syncRecordingQuota();
     }
 
     void get().autoResumePendingTranscription();
@@ -2262,6 +2217,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (sessionId) {
         sessionRepo.update(sessionId, { status: 'recorded' }).catch(() => {});
       }
+      void get().syncRecordingQuota();
       get().showToast('Transcripción detenida', 'info');
     }
   },
@@ -4678,6 +4634,14 @@ export const useAppStore = create<AppState>((set, get) => {
   },
   };
 });
+
+/**
+ * Suscripción con selector superficial: el componente solo se vuelve a
+ * renderizar cuando cambia alguno de los campos elegidos.
+ */
+export function useAppStoreShallow<T>(selector: (state: AppState) => T): T {
+  return useAppStore(useShallow(selector));
+}
 
 function applyThemeClass(theme: 'light' | 'dark' | 'system') {
   if (typeof document === 'undefined') return;

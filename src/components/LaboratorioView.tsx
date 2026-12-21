@@ -6,7 +6,7 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { LabOrder, LabOrderStatus } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { LabOrderDetailModal } from './LabOrderDetailModal';
 import { LabOrderModal } from './LabOrderModal';
 import { Button } from './ui/Button';
@@ -45,7 +45,17 @@ export const LaboratorioView: React.FC = () => {
     setModuleQuery,
     selectPatient,
     setView,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    labOrders: s.labOrders,
+    settings: s.settings,
+    updateLabOrderStatus: s.updateLabOrderStatus,
+    deleteLabOrder: s.deleteLabOrder,
+    openConfirm: s.openConfirm,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+    selectPatient: s.selectPatient,
+    setView: s.setView,
+  }));
 
   const activeCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

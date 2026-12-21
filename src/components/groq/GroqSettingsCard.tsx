@@ -13,13 +13,15 @@ import {
   isGroqReady,
 } from '../../core/transcription/groq/groqConfig';
 import { validateGroqServerConnection } from '../../core/transcription/groq/groqClient';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStoreShallow } from '../../store/useAppStore';
 import { Button } from '../ui/Button';
 import { labelCompactClass } from '../ui/uiClasses';
 import { useGroqConfig, useGroqServerStatus } from './useGroq';
 
 export const GroqSettingsCard: React.FC = () => {
-  const { showToast } = useAppStore();
+  const { showToast } = useAppStoreShallow((s) => ({
+    showToast: s.showToast,
+  }));
   const [config, updateConfig] = useGroqConfig();
   const server = useGroqServerStatus();
 

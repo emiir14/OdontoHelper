@@ -87,7 +87,7 @@ import {
   PatientFileCategory,
   PatientPhysicalExam,
 } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { TransactionModal } from './CajaView';
 import { LabOrderDetailModal } from './LabOrderDetailModal';
 import { LabOrderModal } from './LabOrderModal';
@@ -240,7 +240,56 @@ export const PatientSearchView: React.FC = () => {
     guardNavigation,
     moduleQuery,
     setModuleQuery,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    currentView: s.currentView,
+    workspace: s.workspace,
+    authUserId: s.authUserId,
+    patients: s.patients,
+    sessions: s.sessions,
+    appointments: s.appointments,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    clinicalEvolutions: s.clinicalEvolutions,
+    labOrders: s.labOrders,
+    patientFiles: s.patientFiles,
+    patientFilesLoading: s.patientFilesLoading,
+    patientFilesCloudError: s.patientFilesCloudError,
+    patientIndexes: s.patientIndexes,
+    patientShares: s.patientShares,
+    referralCommissions: s.referralCommissions,
+    recordingQuota: s.recordingQuota,
+    selectedPatientId: s.selectedPatientId,
+    selectedPatientSubView: s.selectedPatientSubView,
+    setPatientSubView: s.setPatientSubView,
+    selectPatient: s.selectPatient,
+    startEditPatient: s.startEditPatient,
+    updatePatient: s.updatePatient,
+    deletePatient: s.deletePatient,
+    deletePatientsBulk: s.deletePatientsBulk,
+    unlinkPatientShare: s.unlinkPatientShare,
+    updateAppointmentStatus: s.updateAppointmentStatus,
+    startRecording: s.startRecording,
+    createEvolutionEntry: s.createEvolutionEntry,
+    deleteEvolutionEntry: s.deleteEvolutionEntry,
+    updateTreatmentPlan: s.updateTreatmentPlan,
+    toggleTreatmentItemCompleted: s.toggleTreatmentItemCompleted,
+    deleteTreatmentPlan: s.deleteTreatmentPlan,
+    deleteFinancialTransaction: s.deleteFinancialTransaction,
+    updateLabOrderStatus: s.updateLabOrderStatus,
+    deleteLabOrder: s.deleteLabOrder,
+    addPatientFile: s.addPatientFile,
+    deletePatientFile: s.deletePatientFile,
+    setView: s.setView,
+    setAgendaDate: s.setAgendaDate,
+    openConfirm: s.openConfirm,
+    logActivity: s.logActivity,
+    showToast: s.showToast,
+    settings: s.settings,
+    setDraftDirty: s.setDraftDirty,
+    guardNavigation: s.guardNavigation,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
 
   const [query, setQuery] = useState('');
   const [insuranceFilter, setInsuranceFilter] = useState('all');

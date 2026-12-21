@@ -19,6 +19,7 @@ import {
   sanitizeInternalNextPath,
 } from '../core/routing/appRoutes';
 import { applyPrivateNoIndexMetadata } from '../core/seo/seoManager';
+import { subscribePopState } from '../core/routing/popState';
 import { useShallow } from 'zustand/react/shallow';
 import { AppView, useAppStore } from '../store/useAppStore';
 
@@ -271,11 +272,7 @@ export const AuthenticatedApp: React.FC<AuthenticatedAppProps> = ({ onSignedOut 
       applyParsedRoute(parsed);
     };
 
-    window.addEventListener('popstate', handlePopState);
-
-    return () => {
-      window.removeEventListener('popstate', handlePopState);
-    };
+    return subscribePopState(handlePopState);
   }, [init, applyParsedRoute, setPostLoginRedirect, onSignedOut]);
 
   // Bidirectional URL synchronization & private route noindex enforcement

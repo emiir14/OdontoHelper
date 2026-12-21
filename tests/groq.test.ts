@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import {
   durationSeconds,
   encodeWav16BitMono,
@@ -24,7 +24,10 @@ import {
   syncGroqHourlyQuota,
   utcDayKey,
 } from '../src/core/transcription/groq/groqQuota';
-import { parseGroqRateLimitMessage } from '../src/core/transcription/groq/groqClient';
+import {
+  parseGroqRateLimitMessage,
+  transcribeGroqAudio,
+} from '../src/core/transcription/groq/groqClient';
 import {
   billableAudioSeconds,
   describeCloudAudioShortage,
@@ -225,6 +228,32 @@ describe('parseGroqRateLimitMessage', () => {  it('detecta el límite diario y l
 
   it('devuelve null para mensajes que no son de límite', () => {
     expect(parseGroqRateLimitMessage('Invalid API Key')).toBeNull();
+  });
+
+  it('conserva el mensaje del servidor cuando el cupo de grabación no alcanza', async () => {
+    const serverMessage =
+      'No hay cupo suficiente de grabación para transcribir este bloque: se necesitan 10 s y quedan 5 s.';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({ ok: false, code: 'INSUFFICIENT_RECORDING_QUOTA', error: serverMessage }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    try {
+      await expect(
+        transcribeGroqAudio({
+          model: 'whisper-large-v3-turbo',
+          blob: new Blob([new Uint8Array(44)]),
+        })
+      ).rejects.toMatchObject({
+        name: 'GroqApiError',
+        kind: 'rate_limit',
+        status: 429,
+        message: serverMessage,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
 

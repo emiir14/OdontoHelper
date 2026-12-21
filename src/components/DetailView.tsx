@@ -58,7 +58,7 @@ import { ExportFormatter, formatTimeDisplay } from '../core/export/formatter';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { ClinicalNote, Appointment, TranscriptSegment } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
-import { audioStore, useAppStore } from '../store/useAppStore';
+import { audioStore, useAppStoreShallow } from '../store/useAppStore';
 import { AnchoredDropdown } from './ui/AnchoredDropdown';
 import { AutoResizeTextarea } from './ui/AutoResizeTextarea';
 import { ClinicalRecordForm } from './ClinicalRecordForm';
@@ -121,7 +121,44 @@ export const DetailView: React.FC = () => {
     recordingQuota,
     moduleQuery,
     setModuleQuery,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    activeSession: s.activeSession,
+    activeTranscript: s.activeTranscript,
+    setView: s.setView,
+    startTranscription: s.startTranscription,
+    cancelTranscription: s.cancelTranscription,
+    appendRecordingToSession: s.appendRecordingToSession,
+    updateSessionMeta: s.updateSessionMeta,
+    saveClinicalNote: s.saveClinicalNote,
+    transcribingSessionId: s.transcribingSessionId,
+    transcriptionProgress: s.transcriptionProgress,
+    transcriptionFallbackNotice: s.transcriptionFallbackNotice,
+    dismissTranscriptionFallbackNotice: s.dismissTranscriptionFallbackNotice,
+    updateSegmentText: s.updateSegmentText,
+    updateSegmentSpeaker: s.updateSegmentSpeaker,
+    deleteSession: s.deleteSession,
+    deleteAudioForSession: s.deleteAudioForSession,
+    openConfirm: s.openConfirm,
+    showToast: s.showToast,
+    wakeLockActive: s.wakeLockActive,
+    applyTranscriptToIntake: s.applyTranscriptToIntake,
+    appointments: s.appointments,
+    patients: s.patients,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    profile: s.profile,
+    createAppointment: s.createAppointment,
+    updateAppointment: s.updateAppointment,
+    deleteAppointment: s.deleteAppointment,
+    setAgendaDate: s.setAgendaDate,
+    localAudioAvailability: s.localAudioAvailability,
+    exportSessionAudioWav: s.exportSessionAudioWav,
+    setDraftDirty: s.setDraftDirty,
+    guardNavigation: s.guardNavigation,
+    recordingQuota: s.recordingQuota,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);

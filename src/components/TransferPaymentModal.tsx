@@ -9,7 +9,7 @@ import {
   calculatePlanPricing,
 } from '../core/clinic/subscriptionPlans';
 import { PaidSubscriptionPlanTier, SubscriptionBillingCycle } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, labelCompactClass, selectClass } from './ui/uiClasses';
@@ -24,7 +24,16 @@ export const TransferPaymentModal: React.FC = () => {
     workspace,
     profile,
     authEmail,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    isTransferModalOpen: s.isTransferModalOpen,
+    transferModalTier: s.transferModalTier,
+    transferModalCycle: s.transferModalCycle,
+    closeTransferModal: s.closeTransferModal,
+    submitBankTransferRequest: s.submitBankTransferRequest,
+    workspace: s.workspace,
+    profile: s.profile,
+    authEmail: s.authEmail,
+  }));
 
   const [selectedTier, setSelectedTier] = useState<PaidSubscriptionPlanTier>(transferModalTier);
   const [selectedCycle, setSelectedCycle] = useState<SubscriptionBillingCycle>(transferModalCycle);

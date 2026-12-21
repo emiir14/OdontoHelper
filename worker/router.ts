@@ -23,6 +23,9 @@ import {
   DEFAULT_USD_EXCHANGE_RATE,
 } from '../src/core/clinic/clinicHelpers.ts';
 import {
+  parseWavAudioInfo,
+} from '../src/core/transcription/groq/groqAudio.ts';
+import {
   DAY_MS,
   evaluateSubscriptionStatus,
   FOUNDING_PROMO_DAILY_RECORDING_SEC,
@@ -106,6 +109,10 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const GROQ_TRANSCRIPTION_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const MAX_GROQ_UPLOAD_BYTES = 24 * 1024 * 1024;
+/** Groq factura un mínimo de 10 s por request aunque el audio dure menos. */
+const GROQ_PROXY_MIN_BILLED_SECONDS = 10;
+/** Límite defensivo por bloque (el cliente envía bloques de hasta 120 s). */
+const GROQ_PROXY_MAX_AUDIO_SECONDS = 600;
 const ALLOWED_GROQ_MODELS = new Set(['whisper-large-v3-turbo', 'whisper-large-v3']);
 
 /**
@@ -867,6 +874,69 @@ async function consumeWorkspaceRecordingSeconds(
   };
 }
 
+/**
+ * Devuelve segundos previamente reservados cuando Groq no llegó a procesar el
+ * audio (error de red, 4xx/5xx). Se usa el mismo day_key de la reserva para no
+ * cruzar el cambio de día.
+ */
+async function refundWorkspaceRecordingSeconds(
+  db: D1Database,
+  workspaceId: string,
+  rawSeconds: number,
+  dayKey: string,
+  now = Date.now()
+): Promise<void> {
+  const seconds = Math.max(0, Math.ceil(Number(rawSeconds) || 0));
+  if (seconds <= 0) return;
+  await db
+    .prepare(
+      `UPDATE recording_usage_daily
+       SET used_seconds = MAX(0, used_seconds - ?), updated_at = ?
+       WHERE workspace_id = ? AND day_key = ?`
+    )
+    .bind(seconds, now, workspaceId, dayKey)
+    .run();
+}
+
+/**
+ * Rechaza un bloque cuando no hay cupo completo para pagarlo. No descuenta nada:
+ * si la reserva atómica alcanzó a descontar una parte, se devuelve.
+ */
+async function rejectInsufficientRecordingQuota(
+  db: D1Database,
+  workspaceId: string,
+  reservation: { quota: RecordingQuotaStatus; acceptedSeconds: number },
+  billableSeconds: number,
+  reservedAt: number
+): Promise<Response> {
+  if (reservation.acceptedSeconds > 0) {
+    await refundWorkspaceRecordingSeconds(
+      db,
+      workspaceId,
+      reservation.acceptedSeconds,
+      getQuotaDayKey(reservedAt),
+      Date.now()
+    );
+  }
+  const quota = await getWorkspaceRecordingQuota(db, workspaceId, Date.now());
+  if (quota.blocked) {
+    return json(buildRecordingQuotaBlockedPayload(quota), 429);
+  }
+  const candidates = [quota.remainingSecondsToday, quota.remainingSecondsThisMonth].filter(
+    (value): value is number => typeof value === 'number'
+  );
+  const remaining = candidates.length > 0 ? Math.min(...candidates) : billableSeconds;
+  return json(
+    {
+      ok: false,
+      code: 'INSUFFICIENT_RECORDING_QUOTA',
+      error: `No hay cupo suficiente de grabación para transcribir este bloque: se necesitan ${billableSeconds} s y quedan ${remaining} s.`,
+      recordingQuota: quota,
+    },
+    429
+  );
+}
+
 async function accrueDelegationCommissionIfEligible(
   db: D1Database,
   input: {
@@ -1049,13 +1119,11 @@ async function handleHealth(env: WorkerEnv): Promise<Response> {
 
 async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<Response> {
   const apiKey = env.GROQ_API_KEY?.trim();
-  const requireAuth = env.GROQ_PROXY_REQUIRE_AUTH !== '0';
 
-  // La autenticación se exige también para GET (verificación de conexión):
-  // antes el GET quedaba público y un anónimo podía gatillar llamadas a Groq
-  // con la clave del servidor.
+  // La autenticación es obligatoria (también en GET): la cuota de grabación se
+  // descuenta por consultorio y no debe poder usar Groq un anónimo.
   const auth = await resolveAuth(request, env.DB);
-  if (requireAuth && !auth) {
+  if (!auth) {
     return errorJson('Debés iniciar sesión para usar la transcripción en la nube.', 401);
   }
 
@@ -1086,13 +1154,6 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
     return errorJson('Método no permitido.', 405);
   }
 
-  if (auth) {
-    const quota = await getWorkspaceRecordingQuota(env.DB, auth.workspaceId);
-    if (quota.blocked) {
-      return json(buildRecordingQuotaBlockedPayload(quota), 429);
-    }
-  }
-
   if (!apiKey) {
     return errorJson('La transcripción en la nube aún no está configurada en el servidor.', 503);
   }
@@ -1119,6 +1180,54 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
     return errorJson('El archivo de audio supera el límite permitido para un bloque.', 413);
   }
 
+  let wavDurationSec: number | null = null;
+  try {
+    const info = parseWavAudioInfo(new Uint8Array(await (file as File).arrayBuffer()));
+    wavDurationSec = info?.durationSeconds ?? null;
+  } catch {
+    wavDurationSec = null;
+  }
+  if (wavDurationSec === null) {
+    return errorJson('El archivo de audio debe ser un WAV PCM válido.', 400);
+  }
+  if (wavDurationSec > GROQ_PROXY_MAX_AUDIO_SECONDS) {
+    return errorJson('El bloque de audio supera la duración máxima permitida.', 413);
+  }
+
+  // La cuota se descuenta acá, con la duración real del WAV enviado a Groq, y
+  // no en el navegador: así un cliente no puede saltarse el tope llamando al
+  // proxy directamente. Groq factura un mínimo de 10 s por request.
+  const billableSeconds = Math.max(GROQ_PROXY_MIN_BILLED_SECONDS, Math.ceil(wavDurationSec));
+  const reservedAt = Date.now();
+  const reservation = await consumeWorkspaceRecordingSeconds(
+    env.DB,
+    auth.workspaceId,
+    billableSeconds,
+    reservedAt
+  );
+  if (reservation.acceptedSeconds < billableSeconds) {
+    return rejectInsufficientRecordingQuota(
+      env.DB,
+      auth.workspaceId,
+      reservation,
+      billableSeconds,
+      reservedAt
+    );
+  }
+  const refundReservation = async (): Promise<void> => {
+    try {
+      await refundWorkspaceRecordingSeconds(
+        env.DB,
+        auth.workspaceId,
+        billableSeconds,
+        getQuotaDayKey(reservedAt),
+        Date.now()
+      );
+    } catch (err) {
+      console.error('No se pudo devolver la cuota de grabación tras fallo de Groq', err);
+    }
+  };
+
   const requestedModel = String(incomingForm.get('model') || 'whisper-large-v3-turbo');
   const model = ALLOWED_GROQ_MODELS.has(requestedModel)
     ? requestedModel
@@ -1144,7 +1253,13 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
       body: forwardForm,
     });
   } catch {
+    await refundReservation();
     return errorJson('Error de red al comunicarse con Groq.', 502);
+  }
+
+  if (!upstreamRes.ok) {
+    // Groq rechazó el bloque (rate limit, error interno, etc.): no se cobra cupo.
+    await refundReservation();
   }
 
   const buildProxyHeaders = (upstream: Response): Headers => {
@@ -1167,8 +1282,6 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
     return headers;
   };
 
-  // La cuota se descuenta del lado del cliente (cada 10 s de grabación) y el
-  // Worker la valida antes de llamar a Groq, así no se contabiliza dos veces.
   return new Response(upstreamRes.body, {
     status: upstreamRes.status,
     headers: buildProxyHeaders(upstreamRes),
@@ -1920,7 +2033,8 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     );
   }
 
-  // Groq transcription proxy (enforces session auth if GROQ_PROXY_REQUIRE_AUTH=1)
+  // Groq transcription proxy: requiere sesión autenticada siempre y descuenta
+  // la cuota de grabación del workspace en el servidor antes de llamar a Groq.
   if (path === '/api/groq-transcribe') {
     return handleGroqTranscribe(request, env);
   }

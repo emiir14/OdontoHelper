@@ -14,7 +14,7 @@ import {
 import { formatTimeDisplay } from '../core/export/formatter';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { Session } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, labelClass, selectClass } from './ui/uiClasses';
@@ -36,7 +36,23 @@ export const HomeView: React.FC = () => {
     moduleQuery,
     setModuleQuery,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    sessions: s.sessions,
+    setView: s.setView,
+    startRecording: s.startRecording,
+    deleteSession: s.deleteSession,
+    openConfirm: s.openConfirm,
+    unclosedSession: s.unclosedSession,
+    recoverRecording: s.recoverRecording,
+    dismissRecovery: s.dismissRecovery,
+    settings: s.settings,
+    patients: s.patients,
+    localAudioAvailability: s.localAudioAvailability,
+    recordingQuota: s.recordingQuota,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+    showToast: s.showToast,
+  }));
 
   const quotaBlocked = Boolean(recordingQuota?.blocked);
   const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);

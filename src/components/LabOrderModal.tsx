@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CURRENCY, getCurrencyMeta, toLocalIsoDate } from '../core/clinic/clinicHelpers';
 import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { LabOrder, LabOrderStatus } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, inputMonoClass, labelClass, selectClass } from './ui/uiClasses';
@@ -25,7 +25,14 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
     createLabOrder,
     updateLabOrder,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    providers: s.providers,
+    settings: s.settings,
+    createLabOrder: s.createLabOrder,
+    updateLabOrder: s.updateLabOrder,
+    showToast: s.showToast,
+  }));
 
   const isEditing = Boolean(order);
   const activeCurrency = order?.currency || settings?.currency || DEFAULT_CURRENCY;

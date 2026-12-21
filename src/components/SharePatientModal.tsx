@@ -26,7 +26,7 @@ import {
   summarizeOdontogramFindings,
 } from '../core/clinic/referralExport';
 import { Patient, PatientFileCategory, PatientShareLink } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { AutoResizeTextarea } from './ui/AutoResizeTextarea';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
@@ -62,7 +62,22 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
     unlinkPatientShare,
     openConfirm,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    workspace: s.workspace,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    profile: s.profile,
+    clinicalEvolutions: s.clinicalEvolutions,
+    odontograms: s.odontograms,
+    patientFiles: s.patientFiles,
+    patientShares: s.patientShares,
+    referralCommissions: s.referralCommissions,
+    loadPatientFiles: s.loadPatientFiles,
+    createPatientShareInvite: s.createPatientShareInvite,
+    unlinkPatientShare: s.unlinkPatientShare,
+    openConfirm: s.openConfirm,
+    showToast: s.showToast,
+  }));
 
   useEffect(() => {
     if (patient.id) {

@@ -1,11 +1,14 @@
 import React from 'react';
 import { Cloud, Mic, ShieldCheck, Sparkles } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
 export const OnboardingModal: React.FC = () => {
-  const { showOnboarding, closeOnboarding } = useAppStore();
+  const { showOnboarding, closeOnboarding } = useAppStoreShallow((s) => ({
+    showOnboarding: s.showOnboarding,
+    closeOnboarding: s.closeOnboarding,
+  }));
 
   if (!showOnboarding) return null;
 

@@ -717,18 +717,21 @@ describe('End-to-End Flows: Clinical History Sharing & Voice Consultation', () =
     expect(groqUpstreamCalls).toBe(callsBeforeShort);
 
     // 5. Founding-5 1-hour/day quota hard block (after 3600s, Groq proxy returns 429)
-    // App consumes the 7s consultation duration upon stopping, then remaining 3593s hits 3600s cap.
-    const dictationConsumeRes = await callApi(env, '/api/recording-quota/consume', {
-      method: 'POST',
+    // The 7s consultation above was already billed server-side by the Groq proxy
+    // when its WAV block was sent (10s minimum per request).
+    const quotaAfterTranscriptionRes = await callApi(env, '/api/recording-quota', {
       token: auth.token,
-      body: { seconds: 7 },
     });
-    expect(dictationConsumeRes.status).toBe(200);
+    expect(quotaAfterTranscriptionRes.status).toBe(200);
+    const quotaAfterTranscription = (await quotaAfterTranscriptionRes.json()) as {
+      recordingQuota: { usedSecondsToday: number };
+    };
+    expect(quotaAfterTranscription.recordingQuota.usedSecondsToday).toBe(10);
 
     const consumeRes = await callApi(env, '/api/recording-quota/consume', {
       method: 'POST',
       token: auth.token,
-      body: { seconds: 3593 },
+      body: { seconds: 3590 },
     });
     expect(consumeRes.status).toBe(200);
     const consumedData = (await consumeRes.json()) as {

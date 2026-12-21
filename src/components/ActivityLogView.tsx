@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { History, Trash2 } from 'lucide-react';
 import { ActivityEntityType } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { FilterBar } from './ui/FilterBar';
@@ -46,8 +46,19 @@ const ENTITY_LABEL: Record<ActivityEntityType, string> = {
 };
 
 export const ActivityLogView: React.FC = () => {
-  const { activityLogs, clearActivityLogs, openConfirm, moduleQuery, setModuleQuery } =
-    useAppStore();
+  const {
+    activityLogs,
+    clearActivityLogs,
+    openConfirm,
+    moduleQuery,
+    setModuleQuery,
+  } = useAppStoreShallow((s) => ({
+    activityLogs: s.activityLogs,
+    clearActivityLogs: s.clearActivityLogs,
+    openConfirm: s.openConfirm,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
   const entityFilter: 'all' | ActivityEntityType =
     moduleQuery.entity && moduleQuery.entity in ENTITY_LABEL
       ? (moduleQuery.entity as ActivityEntityType)

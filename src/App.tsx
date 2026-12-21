@@ -22,6 +22,7 @@ import {
   applyPrivateNoIndexMetadata,
   applyPublicSeoMetadata,
 } from './core/seo/seoManager';
+import { subscribePopState } from './core/routing/popState';
 import type {
   PaidSubscriptionPlanTier,
   SubscriptionBillingCycle,
@@ -102,8 +103,7 @@ export default function App() {
     const syncUrlKey = () => {
       setUrlKey(`${window.location.pathname}${window.location.search}`);
     };
-    window.addEventListener('popstate', syncUrlKey);
-    return () => window.removeEventListener('popstate', syncUrlKey);
+    return subscribePopState(syncUrlKey);
   }, []);
 
   const parsed = parseAppLocation(

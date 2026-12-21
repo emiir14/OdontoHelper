@@ -15,7 +15,7 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import { Patient } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { PatientNextControlModal } from './patient/PatientNextControlModal';
 import { Button } from './ui/Button';
 import { Pagination } from './ui/Pagination';
@@ -55,7 +55,19 @@ function computeNextBirthdayInfo(birthDate: string, now: Date): { daysUntil: num
 }
 
 export const CumpleanosView: React.FC = () => {
-  const { patients, selectPatient, setView, moduleQuery, setModuleQuery } = useAppStore();
+  const {
+    patients,
+    selectPatient,
+    setView,
+    moduleQuery,
+    setModuleQuery,
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    selectPatient: s.selectPatient,
+    setView: s.setView,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
   const monthFilter: 'upcoming' | 'all' | number = useMemo(() => {
     if (!moduleQuery.month || moduleQuery.month === 'upcoming') return 'upcoming';
     if (moduleQuery.month === 'all') return 'all';
@@ -279,7 +291,19 @@ export const CumpleanosView: React.FC = () => {
 };
 
 export const ProximoControlView: React.FC = () => {
-  const { patients, selectPatient, setView, moduleQuery, setModuleQuery } = useAppStore();
+  const {
+    patients,
+    selectPatient,
+    setView,
+    moduleQuery,
+    setModuleQuery,
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    selectPatient: s.selectPatient,
+    setView: s.setView,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
   const filter: 'assigned' | 'overdue' | 'unassigned' =
     moduleQuery.status === 'overdue' || moduleQuery.status === 'unassigned'
       ? moduleQuery.status

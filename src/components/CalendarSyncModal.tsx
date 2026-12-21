@@ -18,7 +18,7 @@ import {
   isValidCalendarFeedToken,
 } from '../core/clinic/calendarFeed';
 import { toLocalIsoDate } from '../core/clinic/clinicHelpers';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { GoogleSignInButton } from './ui/GoogleSignInButton';
 import { Modal } from './ui/Modal';
@@ -44,7 +44,23 @@ export const CalendarSyncModal: React.FC<CalendarSyncModalProps> = ({ onClose })
     regenerateCalendarFeedToken,
     openConfirm,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    workspace: s.workspace,
+    settings: s.settings,
+    appointments: s.appointments,
+    googleCalendarAvailable: s.googleCalendarAvailable,
+    googleCalendarConnected: s.googleCalendarConnected,
+    googleCalendarUserEmail: s.googleCalendarUserEmail,
+    googleCalendarLoading: s.googleCalendarLoading,
+    googleCalendarSyncing: s.googleCalendarSyncing,
+    connectGoogleCalendar: s.connectGoogleCalendar,
+    disconnectGoogleCalendar: s.disconnectGoogleCalendar,
+    refreshGoogleCalendarEvents: s.refreshGoogleCalendarEvents,
+    syncPendingAppointmentsToGoogleCalendar: s.syncPendingAppointmentsToGoogleCalendar,
+    regenerateCalendarFeedToken: s.regenerateCalendarFeedToken,
+    openConfirm: s.openConfirm,
+    showToast: s.showToast,
+  }));
 
   const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [copiedKey, setCopiedKey] = useState<'webcal' | 'https' | null>(null);

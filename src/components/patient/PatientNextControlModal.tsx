@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { CalendarCheck } from 'lucide-react';
 import { Patient } from '../../core/types';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStoreShallow } from '../../store/useAppStore';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
 import { inputClass, inputMonoClass, labelClass } from '../ui/uiClasses';
@@ -21,7 +21,13 @@ export const PatientNextControlModal: React.FC<PatientNextControlModalProps> = (
     professionals,
     activeProfessionalId,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    updatePatient: s.updatePatient,
+    createAppointment: s.createAppointment,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    showToast: s.showToast,
+  }));
 
   const [assigned, setAssigned] = useState(Boolean(patient.nextControlDate));
   const [controlDate, setControlDate] = useState(

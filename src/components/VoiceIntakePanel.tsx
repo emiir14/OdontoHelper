@@ -1,7 +1,7 @@
 import React from 'react';
 import { Mic, RotateCcw } from 'lucide-react';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { cardClass } from './ui/uiClasses';
 
@@ -14,7 +14,11 @@ export const VoiceIntakePanel: React.FC<VoiceIntakePanelProps> = ({
   target,
   onClearDraft,
 }) => {
-  const { startIntakeRecording, voiceIntakeDraft, recordingQuota } = useAppStore();
+  const { startIntakeRecording, voiceIntakeDraft, recordingQuota } = useAppStoreShallow((s) => ({
+    startIntakeRecording: s.startIntakeRecording,
+    voiceIntakeDraft: s.voiceIntakeDraft,
+    recordingQuota: s.recordingQuota,
+  }));
 
   const recordingBlocked = Boolean(recordingQuota?.blocked);
   const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);

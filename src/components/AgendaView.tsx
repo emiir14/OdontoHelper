@@ -30,7 +30,7 @@ import {
 } from '../core/clinic/clinicHelpers';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { Appointment, AppointmentStatus } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { CalendarSyncModal } from './CalendarSyncModal';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -76,7 +76,32 @@ export const AgendaView: React.FC = () => {
     googleCalendarSyncing,
     pushAppointmentToGoogleCalendar,
     removeAppointmentFromGoogleCalendar,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    appointments: s.appointments,
+    patients: s.patients,
+    providers: s.providers,
+    professionals: s.professionals,
+    labOrders: s.labOrders,
+    activeProfessionalId: s.activeProfessionalId,
+    selectedAgendaDate: s.selectedAgendaDate,
+    setAgendaDate: s.setAgendaDate,
+    createAppointment: s.createAppointment,
+    updateAppointmentStatus: s.updateAppointmentStatus,
+    deleteAppointment: s.deleteAppointment,
+    captureAppointmentFromTranscript: s.captureAppointmentFromTranscript,
+    startRecording: s.startRecording,
+    recordingQuota: s.recordingQuota,
+    settings: s.settings,
+    openConfirm: s.openConfirm,
+    showToast: s.showToast,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+    googleCalendarConnected: s.googleCalendarConnected,
+    googleCalendarEvents: s.googleCalendarEvents,
+    googleCalendarSyncing: s.googleCalendarSyncing,
+    pushAppointmentToGoogleCalendar: s.pushAppointmentToGoogleCalendar,
+    removeAppointmentFromGoogleCalendar: s.removeAppointmentFromGoogleCalendar,
+  }));
 
   const recordingBlocked = Boolean(recordingQuota?.blocked);
   const quotaCopy = getRecordingQuotaStatusCopy(recordingQuota);

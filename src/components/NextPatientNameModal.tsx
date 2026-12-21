@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Clock, Mic, UserPlus } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputLgClass, labelClass } from './ui/uiClasses';
@@ -8,7 +8,10 @@ import { inputLgClass, labelClass } from './ui/uiClasses';
 const AUTO_CLOSE_SECONDS = 7;
 
 export const NextPatientNameModal: React.FC = () => {
-  const { pendingNextPatientModal, confirmNextPatientName } = useAppStore();
+  const { pendingNextPatientModal, confirmNextPatientName } = useAppStoreShallow((s) => ({
+    pendingNextPatientModal: s.pendingNextPatientModal,
+    confirmNextPatientName: s.confirmNextPatientName,
+  }));
   const [patientName, setPatientName] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(AUTO_CLOSE_SECONDS);
   const [hasInteracted, setHasInteracted] = useState(false);

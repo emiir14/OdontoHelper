@@ -7,7 +7,7 @@ import {
   ToothStatus,
   ToothSurfaceKey,
 } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import {
   inputClass,
@@ -298,7 +298,16 @@ export const OdontogramPanel: React.FC<OdontogramPanelProps> = ({
     saveOdontogramSnapshot,
     deleteOdontogramSnapshot,
     openConfirm,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    workspace: s.workspace,
+    authUserId: s.authUserId,
+    patients: s.patients,
+    patientShares: s.patientShares,
+    odontograms: s.odontograms,
+    saveOdontogramSnapshot: s.saveOdontogramSnapshot,
+    deleteOdontogramSnapshot: s.deleteOdontogramSnapshot,
+    openConfirm: s.openConfirm,
+  }));
 
   const targetPatient = useMemo(
     () => patients.find((p) => p.id === patientId),

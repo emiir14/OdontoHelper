@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Edit2, Plus, Settings2, X } from 'lucide-react';
 import { DEFAULT_CURRENCY, formatMoney } from '../core/clinic/clinicHelpers';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentCatalogItemModal, TreatmentCatalogModal } from './TreatmentCatalogModal';
 
 interface TreatmentPickerInputProps {
@@ -28,7 +28,11 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
   onSelectCatalogItem,
   onClear,
 }) => {
-  const { treatmentCatalog, settings, createTreatmentCatalogItem } = useAppStore();
+  const { treatmentCatalog, settings, createTreatmentCatalogItem } = useAppStoreShallow((s) => ({
+    treatmentCatalog: s.treatmentCatalog,
+    settings: s.settings,
+    createTreatmentCatalogItem: s.createTreatmentCatalogItem,
+  }));
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
 

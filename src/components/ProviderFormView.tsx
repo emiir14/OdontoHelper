@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Save, Truck, ArrowLeft, RotateCcw } from 'lucide-react';
 import { ProviderCategory, ProviderDraftInput } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { VoiceIntakePanel } from './VoiceIntakePanel';
 import { Button } from './ui/Button';
 import {
@@ -48,7 +48,18 @@ export const ProviderFormView: React.FC = () => {
     showToast,
     setDraftDirty,
     guardNavigation,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    providers: s.providers,
+    editingProviderId: s.editingProviderId,
+    voiceIntakeDraft: s.voiceIntakeDraft,
+    clearVoiceIntakeDraft: s.clearVoiceIntakeDraft,
+    createProvider: s.createProvider,
+    updateProvider: s.updateProvider,
+    setView: s.setView,
+    showToast: s.showToast,
+    setDraftDirty: s.setDraftDirty,
+    guardNavigation: s.guardNavigation,
+  }));
 
   const editingProvider = editingProviderId
     ? providers.find((p) => p.id === editingProviderId)

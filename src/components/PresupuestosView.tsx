@@ -29,7 +29,7 @@ import {
   TreatmentPlan,
   TreatmentPlanStatus,
 } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore, useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentCatalogModal } from './TreatmentCatalogModal';
 import { TreatmentPickerInput } from './TreatmentPickerInput';
 import { Badge } from './ui/Badge';
@@ -87,7 +87,15 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
     treatmentCatalog,
     createTreatmentPlan,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    settings: s.settings,
+    treatmentCatalog: s.treatmentCatalog,
+    createTreatmentPlan: s.createTreatmentPlan,
+    showToast: s.showToast,
+  }));
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);
@@ -846,7 +854,18 @@ export const PresupuestosView: React.FC = () => {
     setView,
     moduleQuery,
     setModuleQuery,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    treatmentPlans: s.treatmentPlans,
+    patients: s.patients,
+    settings: s.settings,
+    toggleTreatmentItemCompleted: s.toggleTreatmentItemCompleted,
+    updateTreatmentPlan: s.updateTreatmentPlan,
+    deleteTreatmentPlan: s.deleteTreatmentPlan,
+    openConfirm: s.openConfirm,
+    setView: s.setView,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
 
   const activeCurrencyMeta = getCurrencyMeta(settings?.currency || DEFAULT_CURRENCY);
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

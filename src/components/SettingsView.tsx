@@ -28,7 +28,7 @@ import {
   getSelectableCurrencyOptions,
 } from '../core/clinic/clinicHelpers';
 import { CurrencyCode } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { GroqSettingsCard } from './groq/GroqSettingsCard';
 import { Button } from './ui/Button';
 import {
@@ -67,7 +67,32 @@ export const SettingsView: React.FC = () => {
     exportingFullBackup,
     exportFullClinicBackup,
     setView,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    settings: s.settings,
+    updateSettings: s.updateSettings,
+    glossary: s.glossary,
+    addGlossaryEntry: s.addGlossaryEntry,
+    removeGlossaryEntry: s.removeGlossaryEntry,
+    storageUsage: s.storageUsage,
+    sessions: s.sessions,
+    localAudioAvailability: s.localAudioAvailability,
+    clearTranscribedAudioAll: s.clearTranscribedAudioAll,
+    clearAllLocalAudio: s.clearAllLocalAudio,
+    openConfirm: s.openConfirm,
+    showToast: s.showToast,
+    exportGlossaryBackup: s.exportGlossaryBackup,
+    importGlossaryBackup: s.importGlossaryBackup,
+    workspace: s.workspace,
+    workspaceSubscription: s.workspaceSubscription,
+    transferRequests: s.transferRequests,
+    openTransferModal: s.openTransferModal,
+    patients: s.patients,
+    clinicalEvolutions: s.clinicalEvolutions,
+    financialTransactions: s.financialTransactions,
+    exportingFullBackup: s.exportingFullBackup,
+    exportFullClinicBackup: s.exportFullClinicBackup,
+    setView: s.setView,
+  }));
 
   const [newIncorrect, setNewIncorrect] = useState('');
   const [newCorrect, setNewCorrect] = useState('');

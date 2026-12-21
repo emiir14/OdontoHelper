@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, CheckCircle2, Lock, RotateCw, ShieldCheck, Users } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 
@@ -12,7 +12,14 @@ export const ShareInviteModal: React.FC = () => {
     shareInviteError,
     acceptShareInvite,
     dismissShareInvite,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    shareInviteToken: s.shareInviteToken,
+    shareInvitePreview: s.shareInvitePreview,
+    shareInviteLoading: s.shareInviteLoading,
+    shareInviteError: s.shareInviteError,
+    acceptShareInvite: s.acceptShareInvite,
+    dismissShareInvite: s.dismissShareInvite,
+  }));
 
   if (!shareInviteToken) return null;
 

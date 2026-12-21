@@ -24,7 +24,7 @@ import {
   buildReportData,
 } from '../core/clinic/reportEngine';
 import { PaymentMethod } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import {
@@ -142,7 +142,26 @@ export const ReportesView: React.FC = () => {
     setModuleQuery,
     exportingFullBackup,
     exportFullClinicBackup,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    activeReportType: s.activeReportType,
+    setReportType: s.setReportType,
+    patients: s.patients,
+    providers: s.providers,
+    appointments: s.appointments,
+    clinicalEvolutions: s.clinicalEvolutions,
+    sessions: s.sessions,
+    treatmentPlans: s.treatmentPlans,
+    financialTransactions: s.financialTransactions,
+    labOrders: s.labOrders,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    settings: s.settings,
+    showToast: s.showToast,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+    exportingFullBackup: s.exportingFullBackup,
+    exportFullClinicBackup: s.exportFullClinicBackup,
+  }));
 
   const activeCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

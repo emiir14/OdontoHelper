@@ -22,6 +22,7 @@ import {
 } from '../adapters/cloudflare/CloudflareClient';
 import type { InvitationInfo } from '../adapters/cloudflare/CloudflareClient';
 import { buildDemoWhatsappUrl } from '../core/marketing/demoRequest';
+import { dispatchSyntheticPopState } from '../core/routing/popState';
 import {
   calculatePlanPricing,
   getCycleDisplayLabel,
@@ -151,7 +152,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
         window.history.replaceState(null, '', `/registro?invite=${encodeURIComponent(token)}`);
         // replaceState no dispara popstate; avisamos a App para que actualice
         // su clave de URL/SEO igual que con una navegación normal.
-        window.dispatchEvent(new PopStateEvent('popstate'));
+        dispatchSyntheticPopState();
       }
     } catch (err: unknown) {
       setInviteInfo(null);

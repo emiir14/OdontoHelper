@@ -44,5 +44,9 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",
     "wrangler": "^4.171.1"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2",
+    "glob": "15.0.9"
   }
 }

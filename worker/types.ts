@@ -90,6 +90,7 @@ export interface WorkerEnv {
   ASSETS?: AssetsFetcher;
   FILES_BUCKET?: R2Bucket;
   GROQ_API_KEY?: string;
+  /** Obsoleto: /api/groq-transcribe exige sesión autenticada siempre. */
   GROQ_PROXY_REQUIRE_AUTH?: string;
   /** Poner en "0" para deshabilitar el ingreso demo en producción. */
   ALLOW_DEMO_LOGIN?: string;

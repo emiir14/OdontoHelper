@@ -6,7 +6,7 @@ import {
   getSelectableCurrencyOptions,
 } from '../core/clinic/clinicHelpers';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
 import { inputClass, inputMonoClass, labelCompactClass, selectClass } from './ui/uiClasses';
@@ -31,7 +31,12 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
     createTreatmentCatalogItem,
     updateTreatmentCatalogItem,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    settings: s.settings,
+    createTreatmentCatalogItem: s.createTreatmentCatalogItem,
+    updateTreatmentCatalogItem: s.updateTreatmentCatalogItem,
+    showToast: s.showToast,
+  }));
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const isEditing = Boolean(item);
@@ -248,7 +253,11 @@ export const TreatmentCatalogPanel: React.FC<TreatmentCatalogPanelProps> = ({
     treatmentCatalog,
     settings,
     deleteTreatmentCatalogItem,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    treatmentCatalog: s.treatmentCatalog,
+    settings: s.settings,
+    deleteTreatmentCatalogItem: s.deleteTreatmentCatalogItem,
+  }));
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

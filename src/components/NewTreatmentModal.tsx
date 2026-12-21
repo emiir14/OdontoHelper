@@ -8,7 +8,7 @@ import {
 } from '../core/clinic/clinicHelpers';
 import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentPickerInput } from './TreatmentPickerInput';
 import { Button } from './ui/Button';
 import { Modal } from './ui/Modal';
@@ -31,7 +31,14 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
     treatmentCatalog,
     recordTreatment,
     showToast,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    settings: s.settings,
+    professionals: s.professionals,
+    activeProfessionalId: s.activeProfessionalId,
+    treatmentCatalog: s.treatmentCatalog,
+    recordTreatment: s.recordTreatment,
+    showToast: s.showToast,
+  }));
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
   const showCurrencyCode = Boolean(settings?.showCurrencyCode);

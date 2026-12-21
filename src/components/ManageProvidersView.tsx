@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { downloadCsvFile, generateWhatsAppUrl } from '../core/clinic/clinicHelpers';
 import { Provider, ProviderCategory } from '../core/types';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import {
@@ -69,7 +69,19 @@ export const ManageProvidersView: React.FC = () => {
     showToast,
     moduleQuery,
     setModuleQuery,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    providers: s.providers,
+    labOrders: s.labOrders,
+    setView: s.setView,
+    startEditProvider: s.startEditProvider,
+    deleteProvider: s.deleteProvider,
+    deleteProvidersBulk: s.deleteProvidersBulk,
+    openConfirm: s.openConfirm,
+    logActivity: s.logActivity,
+    showToast: s.showToast,
+    moduleQuery: s.moduleQuery,
+    setModuleQuery: s.setModuleQuery,
+  }));
 
   const [query, setQuery] = useState('');
   const categoryFilter: 'all' | ProviderCategory =

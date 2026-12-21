@@ -3,7 +3,7 @@ import { Camera, ChevronDown, ChevronUp, User } from 'lucide-react';
 import { PATIENT_GENDER_OPTIONS, calculateAgeFromBirthDate } from '../../core/clinic/clinicHelpers';
 import { Patient, PatientDraftInput } from '../../core/types';
 import { revealExpandedSection } from '../../core/utils/scrollReveal';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStoreShallow } from '../../store/useAppStore';
 import { AutoResizeTextarea } from '../ui/AutoResizeTextarea';
 import { Button } from '../ui/Button';
 import { Modal } from '../ui/Modal';
@@ -15,7 +15,10 @@ interface PatientEditModalProps {
 }
 
 export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onClose }) => {
-  const { updatePatient, showToast } = useAppStore();
+  const { updatePatient, showToast } = useAppStoreShallow((s) => ({
+    updatePatient: s.updatePatient,
+    showToast: s.showToast,
+  }));
   const fileRef = useRef<HTMLInputElement | null>(null);
   const moreInfoRef = useRef<HTMLDivElement | null>(null);
 

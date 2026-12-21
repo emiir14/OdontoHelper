@@ -3,7 +3,7 @@ import { Save, UserPlus, ArrowLeft, RotateCcw } from 'lucide-react';
 import { PATIENT_GENDER_OPTIONS } from '../core/clinic/clinicHelpers';
 import { PatientDraftInput } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { VoiceIntakePanel } from './VoiceIntakePanel';
 import { AutoResizeTextarea } from './ui/AutoResizeTextarea';
 import { Button } from './ui/Button';
@@ -63,7 +63,18 @@ export const PatientFormView: React.FC = () => {
     showToast,
     setDraftDirty,
     guardNavigation,
-  } = useAppStore();
+  } = useAppStoreShallow((s) => ({
+    patients: s.patients,
+    editingPatientId: s.editingPatientId,
+    voiceIntakeDraft: s.voiceIntakeDraft,
+    clearVoiceIntakeDraft: s.clearVoiceIntakeDraft,
+    createPatient: s.createPatient,
+    updatePatient: s.updatePatient,
+    setView: s.setView,
+    showToast: s.showToast,
+    setDraftDirty: s.setDraftDirty,
+    guardNavigation: s.guardNavigation,
+  }));
 
   const editingPatient = editingPatientId
     ? patients.find((p) => p.id === editingPatientId)

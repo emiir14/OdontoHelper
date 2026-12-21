@@ -1,12 +1,14 @@
 import React from 'react';
 import { Mic } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStoreShallow } from '../store/useAppStore';
 import { DetailView } from './DetailView';
 import { HomeView } from './HomeView';
 import { RecordingView } from './RecordingView';
 
 export const DictateHubView: React.FC = () => {
-  const { currentView } = useAppStore();
+  const { currentView } = useAppStoreShallow((s) => ({
+    currentView: s.currentView,
+  }));
 
   return (
     <div className="flex flex-col h-full">
