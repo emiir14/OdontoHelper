@@ -315,12 +315,26 @@ ICS sigue disponible como alternativa sin configuración.
 
 ## 9. Dominio personalizado
 
-1. Cloudflare Dashboard → **Workers & Pages** → `odontohelper`.
-2. **Settings** → **Domains & Routes** → **Add custom domain**.
-3. Ingresá el dominio (ej. `app.odontohelper.uy`). Cloudflare crea el registro DNS y el
-   certificado automáticamente.
-4. Opcional: definí `VITE_SITE_URL` en el build para que los enlaces absolutos usen tu
-   dominio.
+Producción usa `https://odontohelper.app` y `https://www.odontohelper.app` con el Worker
+`odontohelper`. Los custom domains y `SITE_URL` están versionados en `wrangler.jsonc`
+(`routes` con `custom_domain: true`); el entorno `staging` define `routes: []` para no
+heredar ni reasignar el dominio en sus deploys.
+
+El flujo completo la primera vez es:
+
+1. Agregar la zona del dominio en Cloudflare (plan Free) y cambiar en el registrador los
+   nameservers por los dos que asigne Cloudflare.
+2. Esperar a que la zona quede **Active**. No hace falta crear registros A/CNAME a mano:
+   Cloudflare los crea al conectar el custom domain del Worker.
+3. Desplegar producción (`npx wrangler deploy` o push a `main`). El deploy conecta los
+   `routes` y Cloudflare emite/renueva el certificado automáticamente.
+4. Verificar `https://odontohelper.app/api/health`, la portada y `/registro`.
+5. En Google Cloud Console, agregar
+   `https://odontohelper.app/api/calendar/google/callback` en **Authorized redirect URIs**
+   del cliente OAuth. El Worker arma el `redirect_uri` con el origen de la petición.
+6. El build de producción usa `VITE_SITE_URL=https://odontohelper.app` (definido en
+   `.github/workflows/deploy.yml`) para canonical, Open Graph y enlaces de la app.
+   `SITE_URL` en el Worker hace que las invitaciones nuevas usen el dominio propio.
 
 ---
 

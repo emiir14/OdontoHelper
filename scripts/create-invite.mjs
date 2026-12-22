@@ -51,7 +51,7 @@ const days = readArg('days', '7').trim();
 const site = (
   readArg('site') ||
   process.env.SITE_URL ||
-  'https://odontohelper.dashboardsis.workers.dev'
+  'https://odontohelper.app'
 ).replace(/\/+$/, '');
 const adminToken =
   process.env.ADMIN_API_TOKEN || readArg('admin-token') || readDevVar('ADMIN_API_TOKEN');
