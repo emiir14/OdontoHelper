@@ -57,7 +57,7 @@ export function getCanonicalOrigin(): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
     return window.location.origin.replace(/\/+$/, '');
   }
-  return 'https://odontohelper.workers.dev';
+  return 'https://odontohelper.app';
 }
 
 export const PUBLIC_SEO_MAP: Record<PublicMarketingRoute, SeoMetadataSpec> = {

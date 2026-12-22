@@ -11,7 +11,7 @@
 - **Dictado por Voz Clínico con Groq:** Captura mediante `AudioWorklet` en PCM Int16 mono a 16 kHz mantenido únicamente en RAM de sesión (`MemoryAudioStore`), enviado en bloques de hasta 2 minutos al proxy `/api/groq-transcribe` en el Worker (`whisper-large-v3-turbo`). La clave `GROQ_API_KEY` nunca se expone al navegador.
 - **Glosario Odontológico y Filtro de Alucinaciones:** Limpia frases parásitas de transcripción y corrige terminología odontológica (conductometría, obturación, amalgama, periodonto, piezas FDI, etc.).
 - **Carga Única (`GET /api/bootstrap`) e Índices Incrementales:** Un solo endpoint inicializa todo el espacio de trabajo autenticado y las mutaciones actualizan índices en memoria sin recargas completas.
-- **Dominio Personalizado Listo:** Configurado para operar bajo `*.workers.dev` o cualquier dominio propio (opcionalmente definiendo `VITE_SITE_URL`).
+- **Dominio Personalizado:** Producción opera en `https://odontohelper.app` (apex y `www`) sin fallback `workers.dev`; los dominios están versionados en `wrangler.jsonc` y el build fija `VITE_SITE_URL`.
 
 ---
 

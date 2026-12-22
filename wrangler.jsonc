@@ -2,9 +2,9 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "odontohelper",
 	"main": "worker/index.ts",
-	// Mantener el subdominio workers.dev activo: enlaces existentes y acceso de respaldo.
-	// Al definir routes, Wrangler desactiva workers_dev salvo que se indique explícitamente.
-	"workers_dev": true,
+	// Producción se sirve únicamente por los custom domains definidos en `routes`.
+	// Sin fallback workers.dev: el Worker no queda expuesto en el subdominio compartido.
+	"workers_dev": false,
 	// Subir esta fecha al actualizar el runtime. Nunca puede ser futura respecto de wrangler.
 	"compatibility_date": "2026-11-01",
 	"assets": {
@@ -63,6 +63,8 @@
 	"env": {
 		"staging": {
 			"name": "odontohelper-staging",
+			// Staging conserva su propia URL workers.dev (no tiene dominio personalizado).
+			"workers_dev": true,
 			// No heredar los custom domains de producción en los deploys de staging.
 			"routes": [],
 			"d1_databases": [

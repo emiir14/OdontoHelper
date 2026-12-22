@@ -148,8 +148,10 @@ La clave es la misma para todos los consultorios. Si todavía no tenés una, cre
 npm run deploy
 ```
 
-El script hace `vite build` y `wrangler deploy`. Al terminar imprime la URL
-`https://odontohelper.<tu-subdominio>.workers.dev`.
+El script hace `vite build` y `wrangler deploy`. Producción se publica en
+`https://odontohelper.app` (y `https://www.odontohelper.app`) según los `routes` de
+`wrangler.jsonc`. El fallback `workers.dev` está desactivado en producción; solo el
+entorno `staging` conserva su URL `odontohelper-staging.<subdominio>.workers.dev`.
 
 ### 7.1 Despliegue automático con GitHub Actions
 
@@ -180,7 +182,7 @@ Para que funcione, una sola vez:
 ## 8. Verificar el despliegue
 
 ```bash
-curl https://odontohelper.<tu-subdominio>.workers.dev/api/health
+curl https://odontohelper.app/api/health
 ```
 
 Tenés que ver:
@@ -293,9 +295,10 @@ verificación para hasta 100 usuarios). Para habilitarla:
    refresh tokens expiran a los 7 días y hay que cargar cada usuario a mano.
 3. En *Clientes* → **Crear cliente de OAuth** → tipo **Aplicación web**, agregá en
    *URIs de redireccionamiento autorizados*:
-   `https://odontohelper.dashboardsis.workers.dev/api/calendar/google/callback`
-   (y el equivalente de tu dominio propio o `http://localhost:3000/...` si los usás).
-   No se necesitan orígenes JavaScript autorizados.
+   `https://odontohelper.app/api/calendar/google/callback`
+   (y `https://www.odontohelper.app/api/calendar/google/callback` si se entra por `www`,
+   o `http://localhost:3000/...` si se usa en local). No se necesitan orígenes JavaScript
+   autorizados.
 4. Cargá los 3 secretos del Worker:
    ```bash
    npx wrangler secret put GOOGLE_OAUTH_CLIENT_ID
@@ -316,9 +319,10 @@ ICS sigue disponible como alternativa sin configuración.
 ## 9. Dominio personalizado
 
 Producción usa `https://odontohelper.app` y `https://www.odontohelper.app` con el Worker
-`odontohelper`. Los custom domains y `SITE_URL` están versionados en `wrangler.jsonc`
-(`routes` con `custom_domain: true`); el entorno `staging` define `routes: []` para no
-heredar ni reasignar el dominio en sus deploys.
+`odontohelper`, y `workers_dev: false` para no exponerlo en `*.workers.dev`. Los custom
+domains y `SITE_URL` están versionados en `wrangler.jsonc` (`routes` con
+`custom_domain: true`); el entorno `staging` define `routes: []` y `workers_dev: true`
+para no heredar ni reasignar el dominio en sus deploys y conservar su URL de pruebas.
 
 El flujo completo la primera vez es:
 
