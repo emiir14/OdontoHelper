@@ -1,3 +1,4 @@
+import { SIGNUP_MIN_PASSWORD_LENGTH } from '../src/core/auth/registrationValidation.ts';
 import {
   buildWorkspaceCalendarFeedIcs,
   isValidCalendarFeedToken,
@@ -2237,20 +2238,26 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     ) {
       return errorJson('El email no coincide con la invitación.', 400);
     }
-    const fullName =
-      asOptStr(body.fullName) || invitation?.full_name || 'Odontólogo';
-    const clinicName = asOptStr(body.clinicName) || `Consultorio ${fullName}`;
+    const fullName = asOptStr(body.fullName) || invitation?.full_name || '';
+    const clinicName =
+      asOptStr(body.clinicName) ||
+      (fullName ? `Consultorio ${fullName}` : 'Consultorio Odontológico');
     const password = typeof body.password === 'string' ? body.password : '';
     const intendedPlan =
       asOptStr(body.intendedPlan) || invitation?.intended_plan || undefined;
     const intendedCycle =
       asOptStr(body.intendedCycle) || invitation?.intended_cycle || undefined;
 
+    if (!fullName) {
+      return errorJson('Ingresá tu nombre completo.');
+    }
     if (!email || !email.includes('@')) {
       return errorJson('Ingresá un email válido.');
     }
-    if (password.length < 6) {
-      return errorJson('La contraseña debe tener al menos 6 caracteres.');
+    if (password.length < SIGNUP_MIN_PASSWORD_LENGTH) {
+      return errorJson(
+        `La contraseña debe tener al menos ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres.`
+      );
     }
 
     const existing = await env.DB

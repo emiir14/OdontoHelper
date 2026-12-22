@@ -142,6 +142,58 @@ describe('Alta de cuentas por invitación', () => {
     expect(reuse.status).toBe(409);
   });
 
+  it('respalda en el servidor nombre obligatorio, contraseña de 8+ y consultorio opcional', async () => {
+    const created = await callApi(env, '/api/admin/invitations', {
+      method: 'POST',
+      adminToken: 'admin-test-token',
+      body: { email: 'respaldo@clinica.uy' },
+    });
+    expect(created.status).toBe(201);
+    const createdData = (await created.json()) as { inviteUrl: string };
+    const inviteToken = new URL(createdData.inviteUrl).searchParams.get('invite') || '';
+
+    const shortPassword = await callApi(env, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        inviteToken,
+        fullName: 'Dra. Respaldo',
+        email: 'respaldo@clinica.uy',
+        password: '1234567',
+      },
+    });
+    expect(shortPassword.status).toBe(400);
+    expect(((await shortPassword.json()) as { error: string }).error).toContain(
+      '8 caracteres'
+    );
+
+    const missingName = await callApi(env, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        inviteToken,
+        fullName: '   ',
+        email: 'respaldo@clinica.uy',
+        password: 'Password123!',
+      },
+    });
+    expect(missingName.status).toBe(400);
+    expect(((await missingName.json()) as { error: string }).error).toContain(
+      'nombre completo'
+    );
+
+    const accepted = await callApi(env, '/api/auth/register', {
+      method: 'POST',
+      body: {
+        inviteToken,
+        fullName: 'Dra. Respaldo',
+        email: 'respaldo@clinica.uy',
+        password: 'Password123!',
+      },
+    });
+    expect(accepted.status).toBe(201);
+    const acceptedData = (await accepted.json()) as { workspace: { name: string } };
+    expect(acceptedData.workspace.name).toBe('Consultorio Dra. Respaldo');
+  });
+
   it('rechaza invitaciones vencidas', async () => {
     const created = await callApi(env, '/api/admin/invitations', {
       method: 'POST',
