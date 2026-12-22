@@ -2,6 +2,9 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"name": "odontohelper",
 	"main": "worker/index.ts",
+	// Mantener el subdominio workers.dev activo: enlaces existentes y acceso de respaldo.
+	// Al definir routes, Wrangler desactiva workers_dev salvo que se indique explícitamente.
+	"workers_dev": true,
 	// Subir esta fecha al actualizar el runtime. Nunca puede ser futura respecto de wrangler.
 	"compatibility_date": "2026-11-01",
 	"assets": {
