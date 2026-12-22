@@ -240,35 +240,43 @@ formato internacional sin `+`). Se puede pisar en el build con
 `VITE_DEMO_WHATSAPP_NUMBER=5493517887715` o cambiando
 `URUGUAY_BANK_TRANSFER_INFO` en `src/core/clinic/subscriptionPlans.ts`.
 
-### 8.2 Emails transaccionales (Cloudflare Email Workers)
+### 8.2 Emails transaccionales (Resend)
 
-El Worker ya sabe enviar invitaciones con el binding `send_email`, pero Cloudflare exige un
-**dominio propio con Email Routing activo**; `*.workers.dev` no puede enviar correo.
+El Worker envía las invitaciones y el aviso de cambio de contraseña con la API HTTP de
+Resend (no usa el binding `send_email` de Cloudflare). El plan Free de Resend incluye
+3.000 mails/mes (máximo 100/día) y permite verificar dominios propios.
 
-1. En Cloudflare Dashboard → **Email** → **Email Routing**, agregá y verificá tu dominio.
-2. En `wrangler.jsonc`, descomentá el binding:
-   ```jsonc
-   "send_email": [
-     { "name": "EMAIL" }
-   ],
-   "vars": {
-     "GROQ_PROXY_REQUIRE_AUTH": "1",
-     "EMAIL_FROM": "no-reply@tu-dominio.uy"
-   }
+1. Crear una cuenta en Resend y agregar `odontohelper.app` en **Domains**. Cargar en
+   Cloudflare → DNS los registros que indique Resend (DKIM/SPF y el DMARC recomendado),
+   verificar el dominio y activar **Enable sending**. No hace falta activar
+   **Enable receiving**.
+2. Para recibir respuestas en `hola@odontohelper.app`, activar Cloudflare → `odontohelper.app`
+   → **Email** → **Email Routing**, verificar el destino deseado y crear la regla
+   `hola@odontohelper.app → destino`.
+3. Crear una API key de Resend con permiso **Sending access** y cargarla como secreto:
+   ```bash
+   npx wrangler secret put RESEND_API_KEY
    ```
-3. Volvé a desplegar con `npm run deploy`.
+4. `wrangler.jsonc` define `EMAIL_FROM` como
+   `OdontoHelper <hola@odontohelper.app>` (se puede cambiar por otra dirección del
+   dominio verificado).
+5. Desplegar con `npm run deploy`.
 
-Mientras no esté configurado, la invitación **igual se crea**: la API devuelve
-`emailStatus: "not-configured"` y el link para compartir a mano por WhatsApp. Si el envío
-falla, devuelve `emailStatus: "failed"` y el link sigue disponible.
+Mientras no esté configurado `RESEND_API_KEY`, la invitación **igual se crea**: la API
+devuelve `emailStatus: "not-configured"` y el link para compartir a mano por WhatsApp. Si
+Resend falla, devuelve `emailStatus: "failed"` y el link sigue disponible. El aviso de
+cambio de contraseña tampoco bloquea el cambio si el envío falla; la respuesta incluye
+`emailStatus`.
 
 ### 8.3 Contraseña y recuperación
 
 - Cada usuario cambia su contraseña desde **Perfil → Cambiar contraseña de acceso**
-  (pide la actual y una nueva de 6+ caracteres; se guarda con PBKDF2-SHA256).
+  (pide la actual y una nueva de 6+ caracteres; se guarda con PBKDF2-SHA256). Si el envío
+  está configurado, se manda un aviso por email a la dirección de la cuenta.
 - **No hay “olvidé mi contraseña” automático** todavía. Si un usuario la olvida, hoy hace
   falta un reset administrativo manual sobre D1. Si vas a operar con muchos consultorios,
-  conviene agregar un flujo de recuperación por email usando el mismo binding `EMAIL`.
+  conviene agregar un flujo de recuperación por email usando el mismo canal de envío
+  (Resend).
 
 ### 8.4 Google Calendar (sincronización directa opcional)
 
@@ -463,7 +471,7 @@ Descomentá el bloque `r2_buckets` en `wrangler.jsonc` y volvé a desplegar con
 - [ ] `GROQ_API_KEY` cargada como secreto.
 - [ ] `ADMIN_API_TOKEN` cargado como secreto (alta por invitación).
 - [ ] `VITE_DEMO_WHATSAPP_NUMBER` definido con el número comercial real.
-- [ ] Binding `send_email` + `EMAIL_FROM` configurados (o decidido compartir links a mano).
+- [ ] Dominio verificado en Resend, `RESEND_API_KEY` cargada y `EMAIL_FROM` configurado (o decidido compartir links a mano).
 - [ ] `/api/health` devuelve `ok: true`, `databaseReady: true` y `groqProxyConfigured: true`.
 - [ ] Demo agendada + cuenta creada por invitación + dictado de prueba funcionando.
 - [ ] Secretos `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` y `GOOGLE_TOKEN_KEY` cargados si se quiere habilitar la sincronización directa con Google Calendar (opcional; el enlace ICS funciona sin ellos).

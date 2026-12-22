@@ -8,3 +8,6 @@
 # La cuota de cada consultorio se controla por workspace en D1.
 GROQ_API_KEY=
 GROQ_PROXY_REQUIRE_AUTH=1
+# Mail transaccional con Resend (para desarrollo local; en producción va como secreto).
+# RESEND_API_KEY=re_...
+EMAIL_FROM=OdontoHelper <hola@odontohelper.app>

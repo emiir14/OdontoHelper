@@ -2476,11 +2476,33 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       return errorJson('La contraseña actual es incorrecta.', 401);
     }
     const nextHash = await hashPassword(newPassword);
+    const now = Date.now();
     await env.DB
       .prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`)
-      .bind(nextHash, Date.now(), auth.userId)
+      .bind(nextHash, now, auth.userId)
       .run();
-    return json({ ok: true });
+
+    const changedAt = new Date(now).toLocaleString('es-UY', {
+      timeZone: 'America/Montevideo',
+      dateStyle: 'short',
+      timeStyle: 'short',
+    });
+    const emailResult = await sendTransactionalEmail(env, {
+      to: auth.email,
+      subject: 'Tu contraseña de OdontoHelper cambió',
+      text: [
+        `Hola${auth.fullName ? ` ${auth.fullName}` : ''}:`,
+        '',
+        `Te avisamos que la contraseña de tu cuenta (${auth.email}) se cambió correctamente el ${changedAt} (hora de Uruguay).`,
+        '',
+        'Si fuiste vos, no tenés que hacer nada.',
+        'Si no reconocés este cambio, respondé a este correo o restablecé tu contraseña cuanto antes.',
+      ].join('\n'),
+    });
+    const emailStatus = emailResult.sent
+      ? 'sent'
+      : emailResult.reason || 'not-configured';
+    return json({ ok: true, emailStatus });
   }
 
   if (path === '/api/bootstrap' && method === 'GET') {

@@ -6,7 +6,7 @@
  *   npm run invite -- --email dra@consultorio.uy --name "Dra. Ana Pérez" --plan base
  *
  * Requiere que el Worker tenga configurado el secreto ADMIN_API_TOKEN y,
- * para enviar el mail, el binding send_email (ver DEPLOY.md).
+ * para enviar el mail, RESEND_API_KEY (ver DEPLOY.md).
  */
 import process from 'node:process';
 import fs from 'node:fs';

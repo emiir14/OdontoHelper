@@ -50,7 +50,7 @@ export async function forwardNodeRequestToWorker(
     ALLOW_PUBLIC_SIGNUP:
       envOverrides.ALLOW_PUBLIC_SIGNUP ?? process.env.ALLOW_PUBLIC_SIGNUP,
     ADMIN_API_TOKEN: envOverrides.ADMIN_API_TOKEN ?? process.env.ADMIN_API_TOKEN,
-    EMAIL: envOverrides.EMAIL,
+    RESEND_API_KEY: envOverrides.RESEND_API_KEY ?? process.env.RESEND_API_KEY,
     EMAIL_FROM: envOverrides.EMAIL_FROM ?? process.env.EMAIL_FROM,
     AUTH_SECRET: envOverrides.AUTH_SECRET ?? process.env.AUTH_SECRET,
     SITE_URL: envOverrides.SITE_URL ?? process.env.SITE_URL,

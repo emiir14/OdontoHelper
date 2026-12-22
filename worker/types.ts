@@ -73,18 +73,6 @@ export interface AssetsFetcher {
   fetch(request: Request): Promise<Response>;
 }
 
-export interface EmailBindingMessage {
-  to: string;
-  from: string;
-  subject: string;
-  text?: string;
-  html?: string;
-}
-
-export interface SendEmailBinding {
-  send(message: EmailBindingMessage): Promise<unknown>;
-}
-
 export interface WorkerEnv {
   DB: D1Database;
   ASSETS?: AssetsFetcher;
@@ -101,8 +89,8 @@ export interface WorkerEnv {
   ALLOW_PUBLIC_SIGNUP?: string;
   /** Secreto para crear invitaciones vía `POST /api/admin/invitations`. */
   ADMIN_API_TOKEN?: string;
-  /** Binding de Cloudflare Email Workers para mails transaccionales. */
-  EMAIL?: SendEmailBinding;
+  /** API key de Resend para mails transaccionales (secreto del Worker). */
+  RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   AUTH_SECRET?: string;
   SITE_URL?: string;

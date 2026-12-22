@@ -67,7 +67,7 @@ export const PrivacyView: React.FC = () => {
               3. Base multi-tenant en Cloudflare D1
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Los registros clínicos, evoluciones, odontogramas, pacientes, proveedores, presupuestos, caja y agenda se almacenan en Cloudflare D1 aislados por consultorio (workspace_id) con sesiones autenticadas mediante cookies HttpOnly.
+              Los registros clínicos, evoluciones, odontogramas, pacientes, proveedores, presupuestos, caja y agenda se almacenan en Cloudflare D1 aislados por consultorio (workspace_id) con sesiones autenticadas mediante cookies HttpOnly. Los correos transaccionales (invitaciones y avisos de cambio de contraseña) se envían a través de Resend, que procesa la dirección del destinatario y el contenido del mensaje únicamente para entregarlo.
             </p>
           </div>
 
