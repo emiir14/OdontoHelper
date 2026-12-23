@@ -4,6 +4,7 @@ import { DEFAULT_CURRENCY, formatMoney } from '../core/clinic/clinicHelpers';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentCatalogItemModal, TreatmentCatalogModal } from './TreatmentCatalogModal';
+import { FieldError } from './ui/FieldError';
 
 interface TreatmentPickerInputProps {
   value: string;
@@ -281,15 +282,7 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
         )}
       </div>
 
-      {error && (
-        <p
-          id={errorId}
-          role="alert"
-          className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-        >
-          {error}
-        </p>
-      )}
+      <FieldError id={errorId} error={error} />
 
       {itemModalState && (
         <TreatmentCatalogItemModal

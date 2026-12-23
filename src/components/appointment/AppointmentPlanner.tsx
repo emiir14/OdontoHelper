@@ -10,9 +10,20 @@ import {
 } from 'lucide-react';
 import { Appointment, ClinicProfessional, Patient } from '../../core/types';
 import { AppointmentSuggestion } from '../../core/clinical/appointmentSuggestion';
+import { validateAppointmentFields } from '../../core/clinic/appointmentValidation';
+import type { AppointmentFieldKey } from '../../core/clinic/appointmentValidation';
 import { Button } from '../ui/Button';
+import { FieldError } from '../ui/FieldError';
 import { Modal } from '../ui/Modal';
+import { useFieldValidation } from '../ui/useFieldValidation';
 import { inputClass, inputMonoClass, labelClass, selectClass } from '../ui/uiClasses';
+
+const APPOINTMENT_CONFIRM_FIELDS: readonly AppointmentFieldKey[] = [
+  'patientName',
+  'procedure',
+  'date',
+  'startTime',
+];
 
 export interface AppointmentFormValues {
   patientId: string;
@@ -241,9 +252,21 @@ export const AppointmentConfirmModal: React.FC<{
   onSubmit: (values: AppointmentFormValues) => void | Promise<void>;
 }> = ({ mode, initialValues, patients, professionals, sourceQuote, saving, onClose, onSubmit }) => {
   const [values, setValues] = useState<AppointmentFormValues>(initialValues);
+  const fieldErrors = validateAppointmentFields({
+    patientName: values.patientName,
+    procedure: values.procedure,
+    date: values.date,
+    startTime: values.startTime,
+  });
+  const validation = useFieldValidation(APPOINTMENT_CONFIRM_FIELDS, fieldErrors);
+  const patientNameError = validation.getError('patientName');
+  const procedureError = validation.getError('procedure');
+  const dateError = validation.getError('date');
+  const startTimeError = validation.getError('startTime');
 
   useEffect(() => {
     setValues(initialValues);
+    validation.reset();
   }, [initialValues]);
 
   const set = <K extends keyof AppointmentFormValues>(key: K, value: AppointmentFormValues[K]) => {
@@ -289,9 +312,16 @@ export const AppointmentConfirmModal: React.FC<{
     >
       <form
         id="appointment-confirm-form"
+        noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          void onSubmit(values);
+          if (saving) return;
+          if (!validation.validate()) return;
+          void onSubmit({
+            ...values,
+            patientName: values.patientName.trim(),
+            procedure: values.procedure.trim(),
+          });
         }}
         className="space-y-4"
       >
@@ -333,35 +363,53 @@ export const AppointmentConfirmModal: React.FC<{
         <div>
           <label className={labelClass}>Nombre del paciente *</label>
           <input
+            ref={validation.registerField('patientName')}
             type="text"
             required
             value={values.patientName}
             onChange={(event) => set('patientName', event.target.value)}
+            onBlur={() => validation.handleBlur('patientName')}
             placeholder="Ej: María González"
-            className={inputClass}
+            {...validation.ariaProps('patientName')}
+            className={`${inputClass} ${
+              patientNameError ? 'border-rose-400 dark:border-rose-600' : ''
+            }`}
           />
+          <FieldError id={validation.errorId('patientName')} error={patientNameError} />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={labelClass}>Fecha *</label>
             <input
+              ref={validation.registerField('date')}
               type="date"
               required
               value={values.date}
               onChange={(event) => set('date', event.target.value)}
-              className={inputMonoClass}
+              onBlur={() => validation.handleBlur('date')}
+              {...validation.ariaProps('date')}
+              className={`${inputMonoClass} ${
+                dateError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('date')} error={dateError} />
           </div>
           <div>
             <label className={labelClass}>Hora de inicio *</label>
             <input
+              ref={validation.registerField('startTime')}
               type="time"
               required
               value={values.startTime}
               onChange={(event) => set('startTime', event.target.value)}
-              className={inputMonoClass}
+              onBlur={() => validation.handleBlur('startTime')}
+              {...validation.ariaProps('startTime')}
+              className={`${inputMonoClass} ${
+                startTimeError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('startTime')} error={startTimeError} />
           </div>
         </div>
 
@@ -401,13 +449,19 @@ export const AppointmentConfirmModal: React.FC<{
         <div>
           <label className={labelClass}>Tratamiento / Motivo *</label>
           <input
+            ref={validation.registerField('procedure')}
             type="text"
             required
             value={values.procedure}
             onChange={(event) => set('procedure', event.target.value)}
+            onBlur={() => validation.handleBlur('procedure')}
             placeholder="Ej: Control post-endodoncia pieza 4.6"
-            className={inputClass}
+            {...validation.ariaProps('procedure')}
+            className={`${inputClass} ${
+              procedureError ? 'border-rose-400 dark:border-rose-600' : ''
+            }`}
           />
+          <FieldError id={validation.errorId('procedure')} error={procedureError} />
         </div>
 
         <div>

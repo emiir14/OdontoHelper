@@ -1,11 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CURRENCY, getCurrencyMeta, toLocalIsoDate } from '../core/clinic/clinicHelpers';
-import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
+import { validateLabOrderFields } from '../core/clinic/labOrderValidation';
+import type { LabOrderFieldKey } from '../core/clinic/labOrderValidation';
+import { normalizeFdiTooth } from '../core/clinical/fdi';
 import { LabOrder, LabOrderStatus } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { inputClass, inputMonoClass, labelClass, selectClass } from './ui/uiClasses';
+
+const LAB_ORDER_FIELDS: readonly LabOrderFieldKey[] = [
+  'patientName',
+  'workType',
+  'toothFdi',
+  'cost',
+];
 
 interface LabOrderModalProps {
   order?: LabOrder | null;
@@ -24,14 +35,12 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
     settings,
     createLabOrder,
     updateLabOrder,
-    showToast,
   } = useAppStoreShallow((s) => ({
     patients: s.patients,
     providers: s.providers,
     settings: s.settings,
     createLabOrder: s.createLabOrder,
     updateLabOrder: s.updateLabOrder,
-    showToast: s.showToast,
   }));
 
   const isEditing = Boolean(order);
@@ -61,7 +70,25 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
   const [notes, setNotes] = useState(order?.notes || '');
   const [saving, setSaving] = useState(false);
   const normalizedTooth = normalizeFdiTooth(toothFdi);
-  const toothFdiInvalid = toothFdi.trim() !== '' && !normalizedTooth;
+  const matchedPatient = lockedPatient
+    ? patients.find((p) => p.id === lockedPatient.id) || {
+        id: lockedPatient.id,
+        fullName: lockedPatient.fullName,
+      }
+    : patients.find((p) => p.id === patientId);
+  const resolvedPatientName = (matchedPatient?.fullName || patientNameInput).trim();
+
+  const fieldErrors = validateLabOrderFields({
+    patientName: resolvedPatientName,
+    workType,
+    cost,
+    toothFdi,
+  });
+  const validation = useFieldValidation(LAB_ORDER_FIELDS, fieldErrors);
+  const patientNameError = validation.getError('patientName');
+  const workTypeError = validation.getError('workType');
+  const toothFdiError = validation.getError('toothFdi');
+  const costError = validation.getError('cost');
 
   useEffect(() => {
     setPatientId(order?.patientId || lockedPatient?.id || '');
@@ -91,30 +118,12 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const pat = lockedPatient
-      ? patients.find((p) => p.id === lockedPatient.id) || {
-          id: lockedPatient.id,
-          fullName: lockedPatient.fullName,
-        }
-      : patients.find((p) => p.id === patientId);
-
-    const resolvedPatientName = (pat?.fullName || patientNameInput).trim();
-    if (!resolvedPatientName || !workType.trim()) {
-      showToast('Completá el paciente y el tipo de trabajo protésico.', 'warning');
-      return;
-    }
+    if (!validation.validate()) return;
 
     const prov = providers.find((p) => p.id === providerId);
     const resolvedProviderName = prov?.name || (order && providerId === order.providerId ? order.providerName : undefined);
     const parsedCost = cost.trim() !== '' ? Number(cost) : undefined;
-    if (parsedCost !== undefined && (Number.isNaN(parsedCost) || parsedCost < 0)) {
-      showToast('Ingresá un costo válido mayor o igual a 0.', 'warning');
-      return;
-    }
-    if (toothFdiInvalid) {
-      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
-      return;
-    }
+    const pat = matchedPatient;
 
     const payload = {
       patientId: pat?.id || undefined,
@@ -173,7 +182,7 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
         </>
       }
     >
-      <form id="lab-order-form" onSubmit={handleSubmit} className="space-y-3.5">
+      <form id="lab-order-form" onSubmit={handleSubmit} noValidate className="space-y-3.5">
         {!lockedPatient && patients.length > 0 && (
           <div>
             <label className={labelClass}>Paciente registrado</label>
@@ -199,6 +208,7 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
         <div>
           <label className={labelClass}>Paciente *</label>
           <input
+            ref={validation.registerField('patientName')}
             type="text"
             required
             disabled={Boolean(lockedPatient)}
@@ -207,22 +217,33 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
               setPatientNameInput(e.target.value);
               if (patientId) setPatientId('');
             }}
+            onBlur={() => validation.handleBlur('patientName')}
             placeholder="Ej: Lucas Pereyra"
-            className={`${inputClass} ${lockedPatient ? 'opacity-75 cursor-not-allowed' : ''}`}
+            {...validation.ariaProps('patientName')}
+            className={`${inputClass} ${
+              lockedPatient ? 'opacity-75 cursor-not-allowed' : ''
+            } ${patientNameError ? 'border-rose-400 dark:border-rose-600' : ''}`}
           />
+          <FieldError id={validation.errorId('patientName')} error={patientNameError} />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={labelClass}>Trabajo protésico *</label>
             <input
+              ref={validation.registerField('workType')}
               type="text"
               required
               value={workType}
               onChange={(e) => setWorkType(e.target.value)}
+              onBlur={() => validation.handleBlur('workType')}
               placeholder="Ej: Corona zirconio / Placa"
-              className={inputClass}
+              {...validation.ariaProps('workType')}
+              className={`${inputClass} ${
+                workTypeError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('workType')} error={workTypeError} />
           </div>
           <div>
             <label className={labelClass}>Laboratorio</label>
@@ -264,6 +285,7 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
           <div>
             <label className={labelClass}>Pieza FDI</label>
             <input
+              ref={validation.registerField('toothFdi')}
               type="text"
               value={toothFdi}
               onChange={(e) => setToothFdi(e.target.value)}
@@ -271,18 +293,15 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
                 if (normalizedTooth && normalizedTooth !== toothFdi) {
                   setToothFdi(normalizedTooth);
                 }
+                validation.handleBlur('toothFdi');
               }}
               placeholder="2.1"
-              aria-invalid={toothFdiInvalid}
+              {...validation.ariaProps('toothFdi')}
               className={`${inputMonoClass} ${
-                toothFdiInvalid ? 'border-rose-400 dark:border-rose-600' : ''
+                toothFdiError ? 'border-rose-400 dark:border-rose-600' : ''
               }`}
             />
-            {toothFdiInvalid && (
-              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                {FDI_TOOTH_ERROR_MESSAGE}
-              </p>
-            )}
+            <FieldError id={validation.errorId('toothFdi')} error={toothFdiError} />
           </div>
           <div>
             <label className={labelClass}>Color (Vita)</label>
@@ -343,14 +362,20 @@ export const LabOrderModal: React.FC<LabOrderModalProps> = ({
           <div>
             <label className={labelClass}>Costo del laboratorio (registro)</label>
             <input
+              ref={validation.registerField('cost')}
               type="number"
               min={0}
               step="0.01"
               value={cost}
               onChange={(e) => setCost(e.target.value)}
+              onBlur={() => validation.handleBlur('cost')}
               placeholder="0"
-              className={inputMonoClass}
+              {...validation.ariaProps('cost')}
+              className={`${inputMonoClass} ${
+                costError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('cost')} error={costError} />
           </div>
           <div>
             <label className={labelClass}>Moneda</label>

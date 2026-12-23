@@ -53,6 +53,78 @@ export function hasSignupFieldErrors(errors: SignupFieldErrors): boolean {
   return hasFieldErrors(errors);
 }
 
+export const LOGIN_IDENTIFIER_REQUIRED_MESSAGE = 'Ingresá tu correo o usuario.';
+export const LOGIN_PASSWORD_REQUIRED_MESSAGE = 'Ingresá tu contraseña.';
+
+export type LoginFieldKey = 'identifier' | 'password';
+
+export type LoginFieldErrors = FieldErrors<LoginFieldKey>;
+
+export interface LoginValidationValues {
+  identifier: string;
+  password: string;
+}
+
+export function validateLoginIdentifier(value: string): string | null {
+  return validateRequiredText(value, LOGIN_IDENTIFIER_REQUIRED_MESSAGE);
+}
+
+export function validateLoginPassword(value: string): string | null {
+  return validateRequiredText(value, LOGIN_PASSWORD_REQUIRED_MESSAGE);
+}
+
+export function validateLoginFields(values: LoginValidationValues): LoginFieldErrors {
+  return {
+    identifier: validateLoginIdentifier(values.identifier),
+    password: validateLoginPassword(values.password),
+  };
+}
+
+export function hasLoginFieldErrors(errors: LoginFieldErrors): boolean {
+  return hasFieldErrors(errors);
+}
+
+export const CURRENT_PASSWORD_REQUIRED_MESSAGE = 'Ingresá tu contraseña actual.';
+
+export type PasswordChangeFieldKey = 'currentPassword' | 'newPassword' | 'confirmPassword';
+
+export type PasswordChangeFieldErrors = FieldErrors<PasswordChangeFieldKey>;
+
+export interface PasswordChangeValidationValues {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
+export function validateCurrentPassword(value: string): string | null {
+  return validateRequiredText(value, CURRENT_PASSWORD_REQUIRED_MESSAGE);
+}
+
+export function validateNewPassword(value: string): string | null {
+  return validatePassword(value);
+}
+
+export function validatePasswordChangeConfirm(
+  newPassword: string,
+  confirmPassword: string
+): string | null {
+  return validateConfirmPassword(newPassword, confirmPassword);
+}
+
+export function validatePasswordChangeFields(
+  values: PasswordChangeValidationValues
+): PasswordChangeFieldErrors {
+  return {
+    currentPassword: validateCurrentPassword(values.currentPassword),
+    newPassword: validateNewPassword(values.newPassword),
+    confirmPassword: validatePasswordChangeConfirm(values.newPassword, values.confirmPassword),
+  };
+}
+
+export function hasPasswordChangeFieldErrors(errors: PasswordChangeFieldErrors): boolean {
+  return hasFieldErrors(errors);
+}
+
 export interface PasswordStrength {
   bars: 1 | 2 | 3;
   level: 'weak' | 'medium' | 'strong';

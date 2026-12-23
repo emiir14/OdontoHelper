@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Save, Truck, ArrowLeft, RotateCcw } from 'lucide-react';
 import { ProviderCategory, ProviderDraftInput } from '../core/types';
+import { validateProviderFields } from '../core/clinic/providerValidation';
+import type { ProviderFieldKey } from '../core/clinic/providerValidation';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { VoiceIntakePanel } from './VoiceIntakePanel';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
+import { useFieldValidation } from './ui/useFieldValidation';
 import {
   cardClass,
   inputClass,
@@ -27,6 +31,8 @@ const EMPTY_PROVIDER: ProviderDraftInput = {
   notes: '',
   sourceSessionId: undefined,
 };
+
+const PROVIDER_FIELDS: readonly ProviderFieldKey[] = ['name'];
 
 const CATEGORY_OPTIONS: Array<{ id: ProviderCategory; label: string }> = [
   { id: 'laboratorio', label: 'Laboratorio dental' },
@@ -77,6 +83,10 @@ export const ProviderFormView: React.FC = () => {
   const baselineFormRef = useRef<ProviderDraftInput>(EMPTY_PROVIDER);
   const initializedKeyRef = useRef<string>('');
 
+  const fieldErrors = validateProviderFields({ name: form.name });
+  const validation = useFieldValidation(PROVIDER_FIELDS, fieldErrors);
+  const nameError = validation.getError('name');
+
   useEffect(() => {
     const initialForm: ProviderDraftInput = editingProvider
       ? {
@@ -103,6 +113,7 @@ export const ProviderFormView: React.FC = () => {
     baselineFormRef.current = initialForm;
     baselineSnapshotRef.current = JSON.stringify(initialForm);
     initializedKeyRef.current = draftKey;
+    validation.reset();
 
     if (!(voiceIntakeDraft?.target === 'provider' && voiceIntakeDraft.extractedProvider)) {
       const savedDraft = loadLocalDraft<ProviderDraftInput>(draftKey);
@@ -145,10 +156,7 @@ export const ProviderFormView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) {
-      showToast('El nombre o razón social del proveedor es obligatorio.', 'warning');
-      return;
-    }
+    if (!validation.validate()) return;
 
     setSaving(true);
     try {
@@ -183,6 +191,7 @@ export const ProviderFormView: React.FC = () => {
     setRestoredDraftAt(null);
     setIsDirty(false);
     setForm(baselineFormRef.current);
+    validation.reset();
     showToast('Borrador local descartado', 'info');
   };
 
@@ -228,6 +237,7 @@ export const ProviderFormView: React.FC = () => {
       {/* Provider Form */}
       <form
         onSubmit={handleSubmit}
+        noValidate
         className={`${cardClass} p-4 sm:p-6 space-y-6`}
       >
         {(restoredDraftAt || isDirty) && (
@@ -256,13 +266,19 @@ export const ProviderFormView: React.FC = () => {
             <div className="sm:col-span-2 lg:col-span-1">
               <label className={labelClass}>Nombre o razón social *</label>
               <input
+                ref={validation.registerField('name')}
                 type="text"
                 required
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
+                onBlur={() => validation.handleBlur('name')}
                 placeholder="Ej: Laboratorio Dental Sur"
-                className={inputClass}
+                {...validation.ariaProps('name')}
+                className={`${inputClass} ${
+                  nameError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
               />
+              <FieldError id={validation.errorId('name')} error={nameError} />
             </div>
 
             <div>
@@ -404,6 +420,7 @@ export const ProviderFormView: React.FC = () => {
                 setRestoredDraftAt(null);
                 setIsDirty(false);
                 setForm(EMPTY_PROVIDER);
+                validation.reset();
                 clearVoiceIntakeDraft();
               }
             }}

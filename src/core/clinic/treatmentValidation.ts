@@ -1,4 +1,4 @@
-import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../clinical/fdi';
+import { validateOptionalFdiTooth } from '../clinical/fdiValidation';
 import {
   hasFieldErrors,
   validateMoneyAmount,
@@ -26,9 +26,7 @@ export function validateTreatmentDate(value: string): string | null {
 }
 
 export function validateTreatmentTooth(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  return normalizeFdiTooth(trimmed) ? null : FDI_TOOTH_ERROR_MESSAGE;
+  return validateOptionalFdiTooth(value);
 }
 
 export function validateTreatmentProcedure(value: string): string | null {
@@ -89,5 +87,42 @@ export function validateTreatmentCatalogFields(
 }
 
 export function hasTreatmentCatalogFieldErrors(errors: TreatmentCatalogFieldErrors): boolean {
+  return hasFieldErrors(errors);
+}
+
+export type TreatmentPlanFieldKey = 'patientId' | 'items';
+
+export type TreatmentPlanFieldErrors = FieldErrors<TreatmentPlanFieldKey>;
+
+export interface TreatmentPlanValidationValues {
+  patientId: string;
+  items: Array<{ procedure: string }>;
+}
+
+export const TREATMENT_PLAN_PATIENT_REQUIRED_MESSAGE =
+  'Seleccioná un paciente para el presupuesto.';
+export const TREATMENT_PLAN_ITEMS_REQUIRED_MESSAGE =
+  'Agregá al menos una prestación al presupuesto.';
+
+export function validateTreatmentPlanPatient(value: string): string | null {
+  return validateRequiredText(value, TREATMENT_PLAN_PATIENT_REQUIRED_MESSAGE);
+}
+
+export function validateTreatmentPlanItems(items: Array<{ procedure: string }>): string | null {
+  return items.some((item) => item.procedure.trim().length > 0)
+    ? null
+    : TREATMENT_PLAN_ITEMS_REQUIRED_MESSAGE;
+}
+
+export function validateTreatmentPlanFields(
+  values: TreatmentPlanValidationValues
+): TreatmentPlanFieldErrors {
+  return {
+    patientId: validateTreatmentPlanPatient(values.patientId),
+    items: validateTreatmentPlanItems(values.items),
+  };
+}
+
+export function hasTreatmentPlanFieldErrors(errors: TreatmentPlanFieldErrors): boolean {
   return hasFieldErrors(errors);
 }

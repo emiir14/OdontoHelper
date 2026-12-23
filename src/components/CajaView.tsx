@@ -18,6 +18,8 @@ import {
   generateWhatsAppUrl,
   getCurrencyMeta,
 } from '../core/clinic/clinicHelpers';
+import { validateTransactionFields } from '../core/clinic/financeValidation';
+import type { TransactionFieldKey } from '../core/clinic/financeValidation';
 import {
   FinancialTransaction,
   Patient,
@@ -28,6 +30,8 @@ import {
 import { useAppStoreShallow } from '../store/useAppStore';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
+import { useFieldValidation } from './ui/useFieldValidation';
 import {
   DataTable,
   DataTableColumn,
@@ -57,6 +61,13 @@ interface TransactionModalProps {
   initialPatientId?: string;
   onClose: () => void;
 }
+
+const TRANSACTION_FIELDS: readonly TransactionFieldKey[] = [
+  'patientId',
+  'amount',
+  'concept',
+  'date',
+];
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   initialType = 'payment',
@@ -93,13 +104,23 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
 
+  const fieldErrors = validateTransactionFields({
+    type,
+    patientId,
+    amount,
+    concept,
+    date,
+  });
+  const validation = useFieldValidation(TRANSACTION_FIELDS, fieldErrors);
+  const patientError = validation.getError('patientId');
+  const amountError = validation.getError('amount');
+  const conceptError = validation.getError('concept');
+  const dateError = validation.getError('date');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!validation.validate()) return;
     const numAmount = Number(amount);
-    if (!Number.isFinite(numAmount) || numAmount <= 0 || !concept.trim()) {
-      showToast('Ingresá un monto válido mayor a 0 y un concepto.', 'warning');
-      return;
-    }
     const pat = patients.find((p) => p.id === patientId);
     if ((type === 'charge' || type === 'payment') && patientId && !pat) {
       showToast('Paciente no encontrado.', 'warning');
@@ -148,7 +169,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </>
       }
     >
-      <form id="transaction-modal-form" onSubmit={handleSubmit} className="space-y-3.5">
+      <form
+        id="transaction-modal-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="space-y-3.5"
+      >
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           {[
             { id: 'payment' as const, label: 'Cobro / Abono' },
@@ -181,10 +207,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               Paciente {type === 'charge' ? '*' : '(opcional si es cobro directo)'}
             </label>
             <select
+              ref={validation.registerField('patientId')}
               required={type === 'charge'}
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
-              className={selectClass}
+              onBlur={() => validation.handleBlur('patientId')}
+              {...validation.ariaProps('patientId')}
+              className={`${selectClass} ${
+                patientError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             >
               <option value="">-- Sin paciente asociado / Particular --</option>
               {patients.map((p) => (
@@ -193,6 +224,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </option>
               ))}
             </select>
+            <FieldError id={validation.errorId('patientId')} error={patientError} />
           </div>
         )}
 
@@ -209,15 +241,21 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div className="sm:col-span-2">
             <label className={labelClass}>Monto *</label>
             <input
+              ref={validation.registerField('amount')}
               type="number"
               required
               min="0.01"
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
+              onBlur={() => validation.handleBlur('amount')}
               placeholder="0.00"
-              className={inputMonoClass}
+              {...validation.ariaProps('amount')}
+              className={`${inputMonoClass} ${
+                amountError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('amount')} error={amountError} />
           </div>
         </div>
 
@@ -240,29 +278,41 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div>
             <label className={labelClass}>Fecha</label>
             <input
+              ref={validation.registerField('date')}
               type="date"
               required
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className={inputMonoClass}
+              onBlur={() => validation.handleBlur('date')}
+              {...validation.ariaProps('date')}
+              className={`${inputMonoClass} ${
+                dateError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            <FieldError id={validation.errorId('date')} error={dateError} />
           </div>
         </div>
 
         <div>
           <label className={labelClass}>Concepto *</label>
           <input
+            ref={validation.registerField('concept')}
             type="text"
             required
             value={concept}
             onChange={(e) => setConcept(e.target.value)}
+            onBlur={() => validation.handleBlur('concept')}
             placeholder={
               type === 'expense'
                 ? 'Ej: Compra de insumos descartables / Laboratorio dental'
                 : 'Ej: Entrega a cuenta / Pago sesión endodoncia'
             }
-            className={inputClass}
+            {...validation.ariaProps('concept')}
+            className={`${inputClass} ${
+              conceptError ? 'border-rose-400 dark:border-rose-600' : ''
+            }`}
           />
+          <FieldError id={validation.errorId('concept')} error={conceptError} />
         </div>
 
         <input

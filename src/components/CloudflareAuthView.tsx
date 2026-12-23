@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -26,14 +26,15 @@ import {
   hasSignupFieldErrors,
   SIGNUP_MIN_PASSWORD_LENGTH,
   validateConfirmPassword,
-  validateFullName,
-  validatePassword,
+  validateLoginFields,
   validateSignupFields,
 } from '../core/auth/registrationValidation';
 import type {
+  LoginFieldKey,
   SignupFieldErrors,
   SignupFieldKey,
 } from '../core/auth/registrationValidation';
+import type { FieldErrors } from '../core/validation/fieldValidation';
 import { buildDemoWhatsappUrl } from '../core/marketing/demoRequest';
 import { dispatchSyntheticPopState } from '../core/routing/popState';
 import {
@@ -48,7 +49,18 @@ import type {
 } from '../core/types';
 import { OdontoHelperLogo } from './Sidebar';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { inputClass, labelClass } from './ui/uiClasses';
+
+type AuthFieldKey = SignupFieldKey | LoginFieldKey;
+
+const AUTH_VALIDATION_FIELDS: readonly AuthFieldKey[] = [
+  'fullName',
+  'identifier',
+  'password',
+  'confirmPassword',
+];
 
 interface CloudflareAuthViewProps {
   onAuthenticated: () => void;
@@ -83,49 +95,51 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [pastedToken, setPastedToken] = useState('');
-  const [visibleFieldErrors, setVisibleFieldErrors] = useState<
-    Record<SignupFieldKey, boolean>
-  >({
-    fullName: false,
-    password: false,
-    confirmPassword: false,
-  });
   const [serverFieldErrors, setServerFieldErrors] = useState<SignupFieldErrors>({});
-  const fullNameInputRef = useRef<HTMLInputElement>(null);
-  const passwordInputRef = useRef<HTMLInputElement>(null);
-  const confirmPasswordInputRef = useRef<HTMLInputElement>(null);
   const fieldIdPrefix = useId();
-  const fullNameInputId = `${fieldIdPrefix}-full-name`;
-  const fullNameErrorId = `${fullNameInputId}-error`;
   const clinicNameInputId = `${fieldIdPrefix}-clinic-name`;
-  const passwordInputId = `${fieldIdPrefix}-password`;
-  const passwordErrorId = `${passwordInputId}-error`;
-  const passwordStrengthId = `${passwordInputId}-strength`;
-  const confirmPasswordInputId = `${fieldIdPrefix}-confirm-password`;
-  const confirmPasswordErrorId = `${confirmPasswordInputId}-error`;
 
   const signupErrors = validateSignupFields({ fullName, password, confirmPassword });
+  const loginErrors = validateLoginFields({ identifier, password });
   const hasSignupValidationErrors = hasSignupFieldErrors(signupErrors);
+  const activeFieldErrors: FieldErrors<AuthFieldKey> =
+    mode === 'signup'
+      ? {
+          fullName: signupErrors.fullName,
+          identifier: null,
+          password: signupErrors.password,
+          confirmPassword: signupErrors.confirmPassword,
+        }
+      : {
+          fullName: null,
+          identifier: loginErrors.identifier,
+          password: loginErrors.password,
+          confirmPassword: null,
+        };
+  const validation = useFieldValidation(AUTH_VALIDATION_FIELDS, activeFieldErrors);
   const passwordStrength = evaluatePasswordStrength(password);
+  const fullNameInputId = validation.inputId('fullName');
+  const identifierInputId = validation.inputId('identifier');
+  const passwordInputId = validation.inputId('password');
+  const passwordStrengthId = `${passwordInputId}-strength`;
+  const confirmPasswordInputId = validation.inputId('confirmPassword');
   const fullNameError =
-    (visibleFieldErrors.fullName ? signupErrors.fullName : null) ||
-    serverFieldErrors.fullName ||
-    null;
+    validation.getError('fullName') || serverFieldErrors.fullName || null;
+  const identifierError = validation.getError('identifier');
   const passwordError =
-    (visibleFieldErrors.password ? signupErrors.password : null) ||
-    serverFieldErrors.password ||
-    null;
+    validation.getError('password') || serverFieldErrors.password || null;
   const confirmPasswordError =
-    (visibleFieldErrors.confirmPassword ? signupErrors.confirmPassword : null) ||
-    serverFieldErrors.confirmPassword ||
-    null;
+    validation.getError('confirmPassword') || serverFieldErrors.confirmPassword || null;
   const hasServerFieldErrors = Boolean(
     serverFieldErrors.fullName ||
       serverFieldErrors.password ||
       serverFieldErrors.confirmPassword
   );
   const passwordDescribedBy =
-    [passwordError ? passwordErrorId : null, passwordStrength ? passwordStrengthId : null]
+    [
+      passwordError ? validation.errorId('password') : null,
+      passwordStrength ? passwordStrengthId : null,
+    ]
       .filter(Boolean)
       .join(' ') || undefined;
   const passwordStrengthTextClass =
@@ -141,12 +155,6 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
       ? 'bg-amber-500'
       : 'bg-rose-500';
 
-  const setFieldVisibility = (field: SignupFieldKey, visible: boolean) => {
-    setVisibleFieldErrors((prev) =>
-      prev[field] === visible ? prev : { ...prev, [field]: visible }
-    );
-  };
-
   const clearServerFieldError = (field: SignupFieldKey) => {
     setServerFieldErrors((prev) => {
       if (!prev[field]) return prev;
@@ -157,26 +165,8 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
   };
 
   const resetFieldValidation = () => {
-    setVisibleFieldErrors({
-      fullName: false,
-      password: false,
-      confirmPassword: false,
-    });
+    validation.reset();
     setServerFieldErrors({});
-  };
-
-  const focusFirstSignupError = (errors: SignupFieldErrors) => {
-    if (errors.fullName) {
-      fullNameInputRef.current?.focus();
-      return;
-    }
-    if (errors.password) {
-      passwordInputRef.current?.focus();
-      return;
-    }
-    if (errors.confirmPassword) {
-      confirmPasswordInputRef.current?.focus();
-    }
   };
 
   useEffect(() => {
@@ -281,8 +271,13 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
     const hadServerError = Boolean(serverFieldErrors.fullName);
     if (hadServerError) {
       clearServerFieldError('fullName');
-      setFieldVisibility('fullName', true);
+      validation.showField('fullName');
     }
+  };
+
+  const handleIdentifierChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setIdentifier(event.target.value);
+    setErrorMsg(null);
   };
 
   const handleClinicNameChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -297,15 +292,20 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
     const hadServerError = Boolean(serverFieldErrors.password);
     if (hadServerError) {
       clearServerFieldError('password');
-      setFieldVisibility('password', true);
+      validation.showField('password');
     }
     // Si la confirmación ya fue completada, se revalida al cambiar la primera
     // contraseña para que el error de coincidencia aparezca o se limpie al instante.
-    if (visibleFieldErrors.confirmPassword || confirmPassword.length > 0) {
+    if (validation.visibleErrors.confirmPassword || confirmPassword.length > 0) {
       if (validateConfirmPassword(next, confirmPassword)) {
-        setFieldVisibility('confirmPassword', true);
+        validation.showField('confirmPassword');
       }
     }
+  };
+
+  const handleLoginPasswordChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setPassword(event.target.value);
+    setErrorMsg(null);
   };
 
   const handleConfirmPasswordChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -313,26 +313,20 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
     setErrorMsg(null);
   };
 
+  const handleIdentifierBlur = () => {
+    validation.handleBlur('identifier');
+  };
+
   const handleFullNameBlur = () => {
-    setFieldVisibility(
-      'fullName',
-      visibleFieldErrors.fullName || Boolean(validateFullName(fullName))
-    );
+    validation.handleBlur('fullName');
   };
 
   const handlePasswordBlur = () => {
-    setFieldVisibility(
-      'password',
-      visibleFieldErrors.password || Boolean(validatePassword(password))
-    );
+    validation.handleBlur('password');
   };
 
   const handleConfirmPasswordBlur = () => {
-    setFieldVisibility(
-      'confirmPassword',
-      visibleFieldErrors.confirmPassword ||
-        Boolean(validateConfirmPassword(password, confirmPassword))
-    );
+    validation.handleBlur('confirmPassword');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -345,16 +339,9 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
         setErrorMsg('Necesitás una invitación válida para crear tu cuenta.');
         return;
       }
-      const errors = validateSignupFields({ fullName, password, confirmPassword });
-      if (hasSignupFieldErrors(errors)) {
-        setVisibleFieldErrors({
-          fullName: Boolean(errors.fullName),
-          password: Boolean(errors.password),
-          confirmPassword: Boolean(errors.confirmPassword),
-        });
-        focusFirstSignupError(errors);
-        return;
-      }
+      if (!validation.validate()) return;
+    } else if (!validation.validate()) {
+      return;
     }
 
     setLoading(true);
@@ -380,14 +367,14 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
         const normalized = msg.toLowerCase();
         if (normalized.includes('contraseña')) {
           setServerFieldErrors({ password: msg });
-          setFieldVisibility('password', true);
-          passwordInputRef.current?.focus();
+          validation.showField('password');
+          validation.focusField('password');
           return;
         }
         if (normalized.includes('nombre completo')) {
           setServerFieldErrors({ fullName: msg });
-          setFieldVisibility('fullName', true);
-          fullNameInputRef.current?.focus();
+          validation.showField('fullName');
+          validation.focusField('fullName');
           return;
         }
       }
@@ -585,7 +572,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
               </div>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} noValidate={mode === 'signup'} className="space-y-4">
+            <form onSubmit={handleSubmit} noValidate className="space-y-4">
               {mode === 'signup' && (
                 <>
                   <div>
@@ -609,29 +596,23 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                       <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         id={fullNameInputId}
-                        ref={fullNameInputRef}
+                        ref={validation.registerField('fullName')}
                         type="text"
                         required
                         value={fullName}
                         onChange={handleFullNameChange}
                         onBlur={handleFullNameBlur}
                         placeholder="Dra. Valentina Silva"
-                        aria-invalid={Boolean(fullNameError)}
-                        aria-describedby={fullNameError ? fullNameErrorId : undefined}
+                        {...validation.ariaProps('fullName')}
                         className={`${inputClass} pl-9 ${
                           fullNameError ? 'border-rose-400 dark:border-rose-600' : ''
                         }`}
                       />
                     </div>
-                    {fullNameError && (
-                      <p
-                        id={fullNameErrorId}
-                        role="alert"
-                        className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-                      >
-                        {fullNameError}
-                      </p>
-                    )}
+                    <FieldError
+                      id={validation.errorId('fullName')}
+                      error={fullNameError}
+                    />
                   </div>
                   <div>
                     <label htmlFor={clinicNameInputId} className={labelClass}>
@@ -657,19 +638,31 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
 
               {mode === 'login' && (
                 <div>
-                  <label className={labelClass}>Correo o usuario</label>
+                  <label htmlFor={identifierInputId} className={labelClass}>
+                    Correo o usuario
+                  </label>
                   <div className="relative">
                     <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
+                      id={identifierInputId}
+                      ref={validation.registerField('identifier')}
                       type="text"
                       required
                       autoComplete="username"
                       value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
+                      onChange={handleIdentifierChange}
+                      onBlur={handleIdentifierBlur}
                       placeholder="correo@consultorio.com o drtest"
-                      className={`${inputClass} pl-9`}
+                      {...validation.ariaProps('identifier')}
+                      className={`${inputClass} pl-9 ${
+                        identifierError ? 'border-rose-400 dark:border-rose-600' : ''
+                      }`}
                     />
                   </div>
+                  <FieldError
+                    id={validation.errorId('identifier')}
+                    error={identifierError}
+                  />
                 </div>
               )}
 
@@ -681,29 +674,31 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id={passwordInputId}
-                    ref={passwordInputRef}
+                    ref={validation.registerField('password')}
                     type={showPassword ? 'text' : 'password'}
                     required
-                    minLength={mode === 'signup' ? SIGNUP_MIN_PASSWORD_LENGTH : 1}
+                    minLength={mode === 'signup' ? SIGNUP_MIN_PASSWORD_LENGTH : undefined}
                     autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={
-                      mode === 'signup'
-                        ? handlePasswordChange
-                        : (e) => setPassword(e.target.value)
+                      mode === 'signup' ? handlePasswordChange : handleLoginPasswordChange
                     }
-                    onBlur={mode === 'signup' ? handlePasswordBlur : undefined}
+                    onBlur={handlePasswordBlur}
                     placeholder={
                       mode === 'signup'
                         ? `Mínimo ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres`
                         : 'Tu contraseña'
                     }
-                    aria-invalid={mode === 'signup' ? Boolean(passwordError) : undefined}
-                    aria-describedby={mode === 'signup' ? passwordDescribedBy : undefined}
+                    aria-invalid={Boolean(passwordError)}
+                    aria-describedby={
+                      mode === 'signup'
+                        ? passwordDescribedBy
+                        : passwordError
+                        ? validation.errorId('password')
+                        : undefined
+                    }
                     className={`${inputClass} pl-9 pr-10 ${
-                      mode === 'signup' && passwordError
-                        ? 'border-rose-400 dark:border-rose-600'
-                        : ''
+                      passwordError ? 'border-rose-400 dark:border-rose-600' : ''
                     }`}
                   />
                   <button
@@ -716,15 +711,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                {mode === 'signup' && passwordError && (
-                  <p
-                    id={passwordErrorId}
-                    role="alert"
-                    className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-                  >
-                    {passwordError}
-                  </p>
-                )}
+                <FieldError id={validation.errorId('password')} error={passwordError} />
                 {mode === 'signup' && passwordStrength && (
                   <div id={passwordStrengthId} className="mt-2 space-y-1">
                     <div className="flex items-center justify-between gap-2 text-[11px]">
@@ -765,7 +752,7 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                     <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       id={confirmPasswordInputId}
-                      ref={confirmPasswordInputRef}
+                      ref={validation.registerField('confirmPassword')}
                       type={showPassword ? 'text' : 'password'}
                       required
                       minLength={SIGNUP_MIN_PASSWORD_LENGTH}
@@ -774,24 +761,16 @@ export const CloudflareAuthView: React.FC<CloudflareAuthViewProps> = ({
                       onChange={handleConfirmPasswordChange}
                       onBlur={handleConfirmPasswordBlur}
                       placeholder="Repetí la contraseña"
-                      aria-invalid={Boolean(confirmPasswordError)}
-                      aria-describedby={
-                        confirmPasswordError ? confirmPasswordErrorId : undefined
-                      }
+                      {...validation.ariaProps('confirmPassword')}
                       className={`${inputClass} pl-9 ${
                         confirmPasswordError ? 'border-rose-400 dark:border-rose-600' : ''
                       }`}
                     />
                   </div>
-                  {confirmPasswordError && (
-                    <p
-                      id={confirmPasswordErrorId}
-                      role="alert"
-                      className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-                    >
-                      {confirmPasswordError}
-                    </p>
-                  )}
+                  <FieldError
+                    id={validation.errorId('confirmPassword')}
+                    error={confirmPasswordError}
+                  />
                 </div>
               )}
 

@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Save, UserPlus, ArrowLeft, RotateCcw } from 'lucide-react';
+import { validatePatientFields } from '../core/clinic/patientValidation';
+import type { PatientFieldKey } from '../core/clinic/patientValidation';
 import { PATIENT_GENDER_OPTIONS } from '../core/clinic/clinicHelpers';
 import { PatientDraftInput } from '../core/types';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
@@ -7,6 +9,8 @@ import { useAppStoreShallow } from '../store/useAppStore';
 import { VoiceIntakePanel } from './VoiceIntakePanel';
 import { AutoResizeTextarea } from './ui/AutoResizeTextarea';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
+import { useFieldValidation } from './ui/useFieldValidation';
 import {
   cardClass,
   inputClass,
@@ -37,6 +41,8 @@ const EMPTY_FORM: PatientDraftInput = {
   anamnesis: {},
   sourceSessionId: undefined,
 };
+
+const PATIENT_FIELDS: readonly PatientFieldKey[] = ['fullName'];
 
 const ANAMNESIS_FLAGS: Array<{ key: keyof NonNullable<PatientDraftInput['anamnesis']>; label: string }> = [
   { key: 'hypertension', label: 'Hipertensión arterial' },
@@ -92,6 +98,10 @@ export const PatientFormView: React.FC = () => {
   const baselineFormRef = useRef<PatientDraftInput>(EMPTY_FORM);
   const initializedKeyRef = useRef<string>('');
 
+  const fieldErrors = validatePatientFields({ fullName: form.fullName });
+  const validation = useFieldValidation(PATIENT_FIELDS, fieldErrors);
+  const fullNameError = validation.getError('fullName');
+
   // Sync form when editing an existing patient, recovering any auto-saved local draft
   useEffect(() => {
     const initialForm: PatientDraftInput = editingPatient
@@ -136,6 +146,7 @@ export const PatientFormView: React.FC = () => {
     baselineFormRef.current = initialForm;
     baselineSnapshotRef.current = JSON.stringify(initialForm);
     initializedKeyRef.current = draftKey;
+    validation.reset();
 
     if (!(voiceIntakeDraft?.target === 'patient' && voiceIntakeDraft.extractedPatient)) {
       const savedDraft = loadLocalDraft<PatientDraftInput>(draftKey);
@@ -179,10 +190,7 @@ export const PatientFormView: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.fullName.trim()) {
-      showToast('El nombre completo del paciente es obligatorio.', 'warning');
-      return;
-    }
+    if (!validation.validate()) return;
 
     setSaving(true);
     try {
@@ -224,6 +232,7 @@ export const PatientFormView: React.FC = () => {
     setRestoredDraftAt(null);
     setIsDirty(false);
     setForm(baselineFormRef.current);
+    validation.reset();
     showToast('Borrador local descartado', 'info');
   };
 
@@ -269,6 +278,7 @@ export const PatientFormView: React.FC = () => {
       {/* Patient EMR Form */}
       <form
         onSubmit={handleSubmit}
+        noValidate
         className={`${cardClass} p-4 sm:p-6 space-y-6`}
       >
         {(restoredDraftAt || isDirty) && (
@@ -298,13 +308,19 @@ export const PatientFormView: React.FC = () => {
             <div className="sm:col-span-4 lg:col-span-6">
               <label className={labelClass}>Nombre y apellido *</label>
               <input
+                ref={validation.registerField('fullName')}
                 type="text"
                 required
                 value={form.fullName}
                 onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                onBlur={() => validation.handleBlur('fullName')}
                 placeholder="Ej: María Fernanda Gómez"
-                className={inputClass}
+                {...validation.ariaProps('fullName')}
+                className={`${inputClass} ${
+                  fullNameError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
               />
+              <FieldError id={validation.errorId('fullName')} error={fullNameError} />
             </div>
 
             <div className="sm:col-span-2 lg:col-span-3">

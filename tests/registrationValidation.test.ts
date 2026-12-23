@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluatePasswordStrength,
+  hasLoginFieldErrors,
+  hasPasswordChangeFieldErrors,
   hasSignupFieldErrors,
+  LOGIN_IDENTIFIER_REQUIRED_MESSAGE,
+  LOGIN_PASSWORD_REQUIRED_MESSAGE,
   SIGNUP_MIN_PASSWORD_LENGTH,
   validateConfirmPassword,
   validateFullName,
+  validateLoginFields,
   validatePassword,
+  validatePasswordChangeFields,
   validateSignupFields,
 } from '../src/core/auth/registrationValidation';
 
@@ -66,6 +72,50 @@ describe('Validación del alta por invitación', () => {
     const comun = evaluatePasswordStrength('password');
     expect(comun?.level).toBe('weak');
     expect(comun?.isWeak).toBe(true);
+  });
+
+  it('exige correo o usuario y contraseña en el login', () => {
+    const vacio = validateLoginFields({ identifier: '', password: '' });
+    expect(vacio).toEqual({
+      identifier: LOGIN_IDENTIFIER_REQUIRED_MESSAGE,
+      password: LOGIN_PASSWORD_REQUIRED_MESSAGE,
+    });
+    expect(hasLoginFieldErrors(vacio)).toBe(true);
+
+    const soloEspacios = validateLoginFields({ identifier: '   ', password: '   ' });
+    expect(soloEspacios.identifier).toBe(LOGIN_IDENTIFIER_REQUIRED_MESSAGE);
+    expect(soloEspacios.password).toBe(LOGIN_PASSWORD_REQUIRED_MESSAGE);
+
+    const valido = validateLoginFields({
+      identifier: 'emirderespaldo@gmail.com',
+      password: 'Password123!',
+    });
+    expect(hasLoginFieldErrors(valido)).toBe(false);
+    expect(valido).toEqual({ identifier: null, password: null });
+  });
+
+  it('valida el cambio de contraseña con el mismo patrón del alta', () => {
+    const errores = validatePasswordChangeFields({
+      currentPassword: '',
+      newPassword: 'corta',
+      confirmPassword: 'otra',
+    });
+    expect(errores.currentPassword).toBe('Ingresá tu contraseña actual.');
+    expect(errores.newPassword).toBe('La contraseña debe tener al menos 8 caracteres.');
+    expect(errores.confirmPassword).toBe('Las contraseñas no coinciden');
+    expect(hasPasswordChangeFieldErrors(errores)).toBe(true);
+
+    const valido = validatePasswordChangeFields({
+      currentPassword: 'Actual123!',
+      newPassword: 'Password123!',
+      confirmPassword: 'Password123!',
+    });
+    expect(hasPasswordChangeFieldErrors(valido)).toBe(false);
+    expect(valido).toEqual({
+      currentPassword: null,
+      newPassword: null,
+      confirmPassword: null,
+    });
   });
 
   it('distingue contraseñas medias y fuertes', () => {

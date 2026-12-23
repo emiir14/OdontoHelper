@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Check, CheckCircle2, Copy, ExternalLink, Landmark, Send } from 'lucide-react';
 import {
+  validateTransferFields,
+} from '../core/clinic/financeValidation';
+import type { TransferFieldKey } from '../core/clinic/financeValidation';
+import {
   BILLING_CYCLE_OPTIONS,
   SUBSCRIPTION_PLANS,
   URUGUAY_BANK_TRANSFER_INFO,
@@ -11,8 +15,12 @@ import {
 import { PaidSubscriptionPlanTier, SubscriptionBillingCycle } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { inputClass, labelCompactClass, selectClass } from './ui/uiClasses';
+
+const TRANSFER_FIELDS: readonly TransferFieldKey[] = ['payerName', 'transferReference'];
 
 export const TransferPaymentModal: React.FC = () => {
   const {
@@ -45,12 +53,18 @@ export const TransferPaymentModal: React.FC = () => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [submittedWhatsappUrl, setSubmittedWhatsappUrl] = useState<string | null>(null);
 
+  const fieldErrors = validateTransferFields({ payerName, transferReference });
+  const validation = useFieldValidation(TRANSFER_FIELDS, fieldErrors);
+  const payerNameError = validation.getError('payerName');
+  const transferReferenceError = validation.getError('transferReference');
+
   useEffect(() => {
     if (isTransferModalOpen) {
       setSelectedTier(transferModalTier);
       setSelectedCycle(transferModalCycle);
       setPayerName((prev) => prev || profile?.fullName || '');
       setSubmittedWhatsappUrl(null);
+      validation.reset();
     }
   }, [isTransferModalOpen, transferModalTier, transferModalCycle, profile?.fullName]);
 
@@ -71,7 +85,7 @@ export const TransferPaymentModal: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payerName.trim() || !transferReference.trim()) return;
+    if (!validation.validate()) return;
     setSubmitting(true);
     try {
       const created = await submitBankTransferRequest({
@@ -261,7 +275,7 @@ export const TransferPaymentModal: React.FC = () => {
             </div>
 
             {/* Transfer Report Form */}
-            <form onSubmit={handleSubmit} className="space-y-3.5">
+            <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
               <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
                 3. Informá tu transferencia
               </div>
@@ -270,12 +284,21 @@ export const TransferPaymentModal: React.FC = () => {
                 <div>
                   <label className={labelCompactClass}>Titular que transfiere *</label>
                   <input
+                    ref={validation.registerField('payerName')}
                     type="text"
                     required
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
+                    onBlur={() => validation.handleBlur('payerName')}
                     placeholder="Nombre del titular o consultorio"
-                    className={`${inputClass} bg-white dark:bg-slate-900`}
+                    {...validation.ariaProps('payerName')}
+                    className={`${inputClass} bg-white dark:bg-slate-900 ${
+                      payerNameError ? 'border-rose-400 dark:border-rose-600' : ''
+                    }`}
+                  />
+                  <FieldError
+                    id={validation.errorId('payerName')}
+                    error={payerNameError}
                   />
                 </div>
                 <div>
@@ -299,12 +322,21 @@ export const TransferPaymentModal: React.FC = () => {
                 <div>
                   <label className={labelCompactClass}>Número o referencia de comprobante *</label>
                   <input
+                    ref={validation.registerField('transferReference')}
                     type="text"
                     required
                     value={transferReference}
                     onChange={(e) => setTransferReference(e.target.value)}
+                    onBlur={() => validation.handleBlur('transferReference')}
                     placeholder="Ej: TRF-849201"
-                    className={`${inputClass} bg-white dark:bg-slate-900 font-mono`}
+                    {...validation.ariaProps('transferReference')}
+                    className={`${inputClass} bg-white dark:bg-slate-900 font-mono ${
+                      transferReferenceError ? 'border-rose-400 dark:border-rose-600' : ''
+                    }`}
+                  />
+                  <FieldError
+                    id={validation.errorId('transferReference')}
+                    error={transferReferenceError}
                   />
                 </div>
                 <div>

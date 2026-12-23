@@ -726,14 +726,9 @@ export const DetailView: React.FC = () => {
 
   const handleAppointmentSubmit = async (values: AppointmentFormValues) => {
     if (appointmentSaving) return;
-    if (!values.patientName.trim()) {
-      showToast('Indicá el nombre del paciente para agendar el turno.', 'warning');
-      return;
-    }
-    if (!values.procedure.trim()) {
-      showToast('Indicá el motivo del turno.', 'warning');
-      return;
-    }
+    const cleanPatientName = values.patientName.trim();
+    const cleanProcedure = values.procedure.trim();
+    if (!cleanPatientName || !cleanProcedure) return;
 
     setAppointmentSaving(true);
     try {
@@ -741,13 +736,13 @@ export const DetailView: React.FC = () => {
       const chosenProfessional = professionals.find((p) => p.id === values.professionalId);
       const payload = {
         patientId: chosenPatient?.id,
-        patientName: chosenPatient?.fullName || values.patientName.trim(),
+        patientName: chosenPatient?.fullName || cleanPatientName,
         professionalId: chosenProfessional?.id,
         professionalName: chosenProfessional?.fullName,
         date: values.date,
         startTime: values.startTime,
         durationMin: values.durationMin,
-        procedure: values.procedure.trim(),
+        procedure: cleanProcedure,
         status: 'pending' as const,
         notes: values.notes.trim() || undefined,
       };

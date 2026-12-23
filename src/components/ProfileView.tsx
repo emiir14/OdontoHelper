@@ -1,11 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Clock, HardDrive, KeyRound, LogOut, ShieldCheck, Stethoscope, User } from 'lucide-react';
 import { changeCloudflarePassword } from '../adapters/cloudflare/CloudflareClient';
+import {
+  SIGNUP_MIN_PASSWORD_LENGTH,
+  validatePasswordChangeFields,
+} from '../core/auth/registrationValidation';
+import type { PasswordChangeFieldKey } from '../core/auth/registrationValidation';
 import { resolvePractitionerDisplay } from '../core/clinic/clinicHelpers';
+import { validatePractitionerFields } from '../core/clinic/profileValidation';
+import type { PractitionerFieldKey } from '../core/clinic/profileValidation';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { formatBytes } from '../core/utils/formatBytes';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
+import { useFieldValidation } from './ui/useFieldValidation';
 import {
   cardClass,
   inputClass,
@@ -14,6 +23,13 @@ import {
   pageSubtitleClass,
   pageTitleClass,
 } from './ui/uiClasses';
+
+const PRACTITIONER_FIELDS: readonly PractitionerFieldKey[] = ['fullName'];
+const PASSWORD_CHANGE_FIELDS: readonly PasswordChangeFieldKey[] = [
+  'currentPassword',
+  'newPassword',
+  'confirmPassword',
+];
 
 export const ProfileView: React.FC = () => {
   const {
@@ -69,6 +85,20 @@ export const ProfileView: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
 
+  const practitionerErrors = validatePractitionerFields({ fullName: practitionerName });
+  const practitionerValidation = useFieldValidation(PRACTITIONER_FIELDS, practitionerErrors);
+  const practitionerNameError = practitionerValidation.getError('fullName');
+
+  const passwordErrors = validatePasswordChangeFields({
+    currentPassword,
+    newPassword,
+    confirmPassword,
+  });
+  const passwordValidation = useFieldValidation(PASSWORD_CHANGE_FIELDS, passwordErrors);
+  const currentPasswordError = passwordValidation.getError('currentPassword');
+  const newPasswordError = passwordValidation.getError('newPassword');
+  const confirmPasswordError = passwordValidation.getError('confirmPassword');
+
   useEffect(() => {
     setPractitionerName(activePractitioner?.fullName || profile?.fullName || '');
     setPractitionerSpecialty(activePractitioner?.specialty || 'Odontología General');
@@ -83,10 +113,7 @@ export const ProfileView: React.FC = () => {
 
   const handleSavePractitioner = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!practitionerName.trim()) {
-      showToast('Ingresá tu nombre y apellido profesional.', 'warning');
-      return;
-    }
+    if (!practitionerValidation.validate()) return;
     setSavingPractitioner(true);
     try {
       await updatePersonalPractitioner({
@@ -108,20 +135,14 @@ export const ProfileView: React.FC = () => {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPassword || newPassword.length < 6) {
-      showToast('Ingresá tu contraseña actual y una nueva de al menos 6 caracteres.', 'warning');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      showToast('La nueva contraseña y su confirmación no coinciden.', 'warning');
-      return;
-    }
+    if (!passwordValidation.validate()) return;
     setChangingPassword(true);
     try {
       await changeCloudflarePassword({ currentPassword, newPassword });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
+      passwordValidation.reset();
       showToast('Contraseña actualizada correctamente', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo cambiar la contraseña';
@@ -210,17 +231,26 @@ export const ProfileView: React.FC = () => {
           </div>
         </div>
 
-        <form onSubmit={handleSavePractitioner} className="space-y-4">
+        <form onSubmit={handleSavePractitioner} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
               <label className={labelCompactClass}>Nombre y apellido del odontólogo *</label>
               <input
+                ref={practitionerValidation.registerField('fullName')}
                 type="text"
                 required
                 value={practitionerName}
                 onChange={(e) => setPractitionerName(e.target.value)}
+                onBlur={() => practitionerValidation.handleBlur('fullName')}
                 placeholder="Ej: Dra. Sofía Martínez"
-                className={`${inputClass} bg-white dark:bg-slate-900`}
+                {...practitionerValidation.ariaProps('fullName')}
+                className={`${inputClass} bg-white dark:bg-slate-900 ${
+                  practitionerNameError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
+              />
+              <FieldError
+                id={practitionerValidation.errorId('fullName')}
+                error={practitionerNameError}
               />
             </div>
 
@@ -427,41 +457,77 @@ export const ProfileView: React.FC = () => {
           </div>
         </div>
 
-        <form onSubmit={handleChangePassword} className="space-y-4">
+        <form onSubmit={handleChangePassword} noValidate className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className={labelCompactClass}>Contraseña actual</label>
+              <label htmlFor={passwordValidation.inputId('currentPassword')} className={labelCompactClass}>
+                Contraseña actual
+              </label>
               <input
+                id={passwordValidation.inputId('currentPassword')}
+                ref={passwordValidation.registerField('currentPassword')}
                 type="password"
                 required
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className={`${inputClass} bg-white dark:bg-slate-900`}
+                onBlur={() => passwordValidation.handleBlur('currentPassword')}
+                {...passwordValidation.ariaProps('currentPassword')}
+                className={`${inputClass} bg-white dark:bg-slate-900 ${
+                  currentPasswordError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
                 placeholder="••••••••"
+              />
+              <FieldError
+                id={passwordValidation.errorId('currentPassword')}
+                error={currentPasswordError}
               />
             </div>
             <div>
-              <label className={labelCompactClass}>Nueva contraseña (mín. 6)</label>
+              <label htmlFor={passwordValidation.inputId('newPassword')} className={labelCompactClass}>
+                Nueva contraseña (mín. {SIGNUP_MIN_PASSWORD_LENGTH})
+              </label>
               <input
+                id={passwordValidation.inputId('newPassword')}
+                ref={passwordValidation.registerField('newPassword')}
                 type="password"
                 required
-                minLength={6}
+                minLength={SIGNUP_MIN_PASSWORD_LENGTH}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className={`${inputClass} bg-white dark:bg-slate-900`}
+                onBlur={() => passwordValidation.handleBlur('newPassword')}
+                {...passwordValidation.ariaProps('newPassword')}
+                className={`${inputClass} bg-white dark:bg-slate-900 ${
+                  newPasswordError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
                 placeholder="••••••••"
+              />
+              <FieldError
+                id={passwordValidation.errorId('newPassword')}
+                error={newPasswordError}
               />
             </div>
             <div>
-              <label className={labelCompactClass}>Confirmar nueva</label>
+              <label htmlFor={passwordValidation.inputId('confirmPassword')} className={labelCompactClass}>
+                Confirmar nueva
+              </label>
               <input
+                id={passwordValidation.inputId('confirmPassword')}
+                ref={passwordValidation.registerField('confirmPassword')}
                 type="password"
                 required
-                minLength={6}
+                minLength={SIGNUP_MIN_PASSWORD_LENGTH}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                className={`${inputClass} bg-white dark:bg-slate-900`}
+                onBlur={() => passwordValidation.handleBlur('confirmPassword')}
+                {...passwordValidation.ariaProps('confirmPassword')}
+                className={`${inputClass} bg-white dark:bg-slate-900 ${
+                  confirmPasswordError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
                 placeholder="••••••••"
+              />
+              <FieldError
+                id={passwordValidation.errorId('confirmPassword')}
+                error={confirmPasswordError}
               />
             </div>
           </div>

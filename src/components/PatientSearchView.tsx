@@ -67,7 +67,9 @@ import {
 } from '../core/clinic/clinicHelpers';
 import { canMutateClinicalRecord } from '../core/clinic/referralExport';
 import { isPreviewablePatientFileMime } from '../core/clinical/patientFiles';
-import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
+import { normalizeFdiTooth } from '../core/clinical/fdi';
+import { validateEvolutionFields } from '../core/clinic/evolutionValidation';
+import type { EvolutionFieldKey } from '../core/clinic/evolutionValidation';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { PatientSubViewSlug } from '../core/routing/appRoutes';
 import { clearLocalDraft, loadLocalDraft, saveLocalDraft } from '../core/utils/localDrafts';
@@ -109,12 +111,21 @@ import {
   serializeSortState,
 } from './ui/DataTable';
 import { Modal } from './ui/Modal';
+import { FieldError } from './ui/FieldError';
 import { SearchInput } from './ui/SearchInput';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { VirtualList } from './ui/VirtualList';
 import { WhatsAppIcon } from './ui/WhatsAppIcon';
 import { buttonClass, dropdownClass, emptyStateClass, kpiCardClass } from './ui/uiClasses';
 
 type PatientSubView = PatientSubViewSlug;
+
+const EVOLUTION_FIELDS: readonly EvolutionFieldKey[] = [
+  'date',
+  'toothFdi',
+  'procedure',
+  'description',
+];
 
 const ANAMNESIS_LABELS: Array<{ key: keyof PatientAnamnesis; label: string }> = [
   { key: 'hypertension', label: 'Hipertensión arterial' },
@@ -351,6 +362,18 @@ export const PatientSearchView: React.FC = () => {
   const [evolDescription, setEvolDescription] = useState('');
   const [evolColor, setEvolColor] = useState<EvolutionHighlightColor>('teal');
 
+  const evolutionFieldErrors = validateEvolutionFields({
+    date: evolDate,
+    toothFdi: evolTooth,
+    procedure: evolProcedure,
+    description: evolDescription,
+  });
+  const evolutionValidation = useFieldValidation(EVOLUTION_FIELDS, evolutionFieldErrors);
+  const evolDateError = evolutionValidation.getError('date');
+  const evolToothError = evolutionValidation.getError('toothFdi');
+  const evolProcedureError = evolutionValidation.getError('procedure');
+  const evolDescriptionError = evolutionValidation.getError('description');
+
   // Recovered draft indicators
   const [anamnesisDraftRestored, setAnamnesisDraftRestored] = useState(false);
   const [physicalDraftRestored, setPhysicalDraftRestored] = useState(false);
@@ -452,6 +475,7 @@ export const PatientSearchView: React.FC = () => {
   useEffect(() => {
     setMenuOpen(false);
     setShowShareModal(false);
+    evolutionValidation.reset();
     if (!selectedPatient) {
       draftPatInitRef.current = null;
       setAnamnesisOpen(false);
@@ -954,15 +978,8 @@ export const PatientSearchView: React.FC = () => {
   const handleCreateEvolution = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPatient) return;
-    if (!evolProcedure.trim() || !evolDescription.trim()) {
-      showToast('Completá la prestación y el detalle de la evolución clínica.', 'warning');
-      return;
-    }
+    if (!evolutionValidation.validate()) return;
     const normalizedEvolTooth = normalizeFdiTooth(evolTooth);
-    if (evolTooth.trim() && !normalizedEvolTooth) {
-      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
-      return;
-    }
 
     const created = await createEvolutionEntry({
       patientId: selectedPatient.id,
@@ -982,6 +999,7 @@ export const PatientSearchView: React.FC = () => {
       setEvolTooth('');
       setEvolProcedure('');
       setEvolDescription('');
+      evolutionValidation.reset();
       setShowEvolutionForm(false);
     }
   };
@@ -2524,7 +2542,10 @@ export const PatientSearchView: React.FC = () => {
                     </p>
                     <button
                       type="button"
-                      onClick={() => setShowEvolutionForm((v) => !v)}
+                      onClick={() => {
+                        evolutionValidation.reset();
+                        setShowEvolutionForm((v) => !v);
+                      }}
                       title="Abrir formulario para registrar una nueva evolución clínica"
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-teal-600 hover:bg-teal-700"
                     >
@@ -2536,6 +2557,7 @@ export const PatientSearchView: React.FC = () => {
                   {showEvolutionForm && (
                     <form
                       onSubmit={handleCreateEvolution}
+                      noValidate
                       className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-3 no-print"
                     >
                       {evolutionDraftRestored && (
@@ -2566,10 +2588,22 @@ export const PatientSearchView: React.FC = () => {
                             Fecha
                           </label>
                           <input
+                            ref={evolutionValidation.registerField('date')}
                             type="date"
+                            required
                             value={evolDate}
                             onChange={(e) => setEvolDate(e.target.value)}
-                            className="w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono"
+                            onBlur={() => evolutionValidation.handleBlur('date')}
+                            {...evolutionValidation.ariaProps('date')}
+                            className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border font-mono ${
+                              evolDateError
+                                ? 'border-rose-400 dark:border-rose-600'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
+                          />
+                          <FieldError
+                            id={evolutionValidation.errorId('date')}
+                            error={evolDateError}
                           />
                         </div>
                         <div>
@@ -2577,6 +2611,7 @@ export const PatientSearchView: React.FC = () => {
                             Pieza FDI
                           </label>
                           <input
+                            ref={evolutionValidation.registerField('toothFdi')}
                             type="text"
                             value={evolTooth}
                             onChange={(e) => setEvolTooth(e.target.value)}
@@ -2585,35 +2620,44 @@ export const PatientSearchView: React.FC = () => {
                               if (normalized && normalized !== evolTooth) {
                                 setEvolTooth(normalized);
                               }
+                              evolutionValidation.handleBlur('toothFdi');
                             }}
                             placeholder="Ej: 1.6"
-                            aria-invalid={
-                              evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth)
-                            }
+                            {...evolutionValidation.ariaProps('toothFdi')}
                             className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border font-mono ${
-                              evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth)
+                              evolToothError
                                 ? 'border-rose-400 dark:border-rose-600'
                                 : 'border-slate-200 dark:border-slate-700'
                             }`}
                           />
-                          {evolTooth.trim() !== '' && !normalizeFdiTooth(evolTooth) && (
-                            <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                              Formato 1.6 a 4.8 o 5.1 a 8.5
-                            </p>
-                          )}
+                          <FieldError
+                            id={evolutionValidation.errorId('toothFdi')}
+                            error={evolToothError}
+                          />
                         </div>
                         <div className="sm:col-span-2">
                           <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
                             Prestación / Procedimiento *
                           </label>
                           <input
+                            ref={evolutionValidation.registerField('procedure')}
                             type="text"
                             list="evol-procedures-list"
                             value={evolProcedure}
                             onChange={(e) => setEvolProcedure(e.target.value)}
+                            onBlur={() => evolutionValidation.handleBlur('procedure')}
                             placeholder="Ej: Control, endodoncia, ajuste de aparato..."
-                            className="w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                            {...evolutionValidation.ariaProps('procedure')}
+                            className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border ${
+                              evolProcedureError
+                                ? 'border-rose-400 dark:border-rose-600'
+                                : 'border-slate-200 dark:border-slate-700'
+                            }`}
                             required
+                          />
+                          <FieldError
+                            id={evolutionValidation.errorId('procedure')}
+                            error={evolProcedureError}
                           />
                           <datalist id="evol-procedures-list">
                             {COMMON_DENTAL_PROCEDURES.map((proc) => (
@@ -2628,12 +2672,23 @@ export const PatientSearchView: React.FC = () => {
                           Detalle clínico de la evolución *
                         </label>
                         <AutoResizeTextarea
+                          ref={evolutionValidation.registerField('description')}
                           minRows={3}
                           value={evolDescription}
                           onChange={(e) => setEvolDescription(e.target.value)}
+                          onBlur={() => evolutionValidation.handleBlur('description')}
                           placeholder="Descripción de lo realizado, materiales, indicaciones..."
-                          className="bg-white dark:bg-slate-900"
+                          {...evolutionValidation.ariaProps('description')}
+                          className={`bg-white dark:bg-slate-900 ${
+                            evolDescriptionError
+                              ? 'border-rose-400 dark:border-rose-600'
+                              : ''
+                          }`}
                           required
+                        />
+                        <FieldError
+                          id={evolutionValidation.errorId('description')}
+                          error={evolDescriptionError}
                         />
                       </div>
 

@@ -1,13 +1,19 @@
 import React, { useRef, useState } from 'react';
 import { Camera, ChevronDown, ChevronUp, User } from 'lucide-react';
 import { PATIENT_GENDER_OPTIONS, calculateAgeFromBirthDate } from '../../core/clinic/clinicHelpers';
+import { validatePatientFields } from '../../core/clinic/patientValidation';
+import type { PatientFieldKey } from '../../core/clinic/patientValidation';
 import { Patient, PatientDraftInput } from '../../core/types';
 import { revealExpandedSection } from '../../core/utils/scrollReveal';
 import { useAppStoreShallow } from '../../store/useAppStore';
 import { AutoResizeTextarea } from '../ui/AutoResizeTextarea';
 import { Button } from '../ui/Button';
+import { FieldError } from '../ui/FieldError';
 import { Modal } from '../ui/Modal';
+import { useFieldValidation } from '../ui/useFieldValidation';
 import { inputClass, inputMonoClass, labelCompactClass, selectClass } from '../ui/uiClasses';
+
+const PATIENT_FIELDS: readonly PatientFieldKey[] = ['fullName'];
 
 interface PatientEditModalProps {
   patient: Patient;
@@ -53,6 +59,9 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
   const [showMoreInfo, setShowMoreInfo] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const fieldErrors = validatePatientFields({ fullName });
+  const validation = useFieldValidation(PATIENT_FIELDS, fieldErrors);
+  const fullNameError = validation.getError('fullName');
   const computedAge = hasBirthDate ? calculateAgeFromBirthDate(birthDate) : null;
 
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -75,10 +84,7 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim()) {
-      showToast('El nombre del paciente es obligatorio.', 'warning');
-      return;
-    }
+    if (!validation.validate()) return;
     setSaving(true);
     try {
       const nextBirth = hasBirthDate && birthDate ? birthDate : undefined;
@@ -136,7 +142,7 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
         </>
       }
     >
-      <form id="patient-edit-form" onSubmit={handleSubmit} className="space-y-4">
+      <form id="patient-edit-form" onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="flex flex-col items-center gap-2 pt-1">
           <div className="w-16 h-16 rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 overflow-hidden flex items-center justify-center text-slate-400">
             {photoDataUrl ? (
@@ -180,13 +186,19 @@ export const PatientEditModal: React.FC<PatientEditModalProps> = ({ patient, onC
             <div className="sm:col-span-8">
               <label className={labelCompactClass}>Nombre del paciente *</label>
               <input
+                ref={validation.registerField('fullName')}
                 type="text"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
+                onBlur={() => validation.handleBlur('fullName')}
                 placeholder="Nombre y apellido"
-                className={inputClass}
+                {...validation.ariaProps('fullName')}
+                className={`${inputClass} ${
+                  fullNameError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
               />
+              <FieldError id={validation.errorId('fullName')} error={fullNameError} />
             </div>
 
             <div className="sm:col-span-4">

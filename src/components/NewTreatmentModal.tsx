@@ -1,4 +1,4 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { FilePlus2, Minus, Plus } from 'lucide-react';
 import {
   DEFAULT_CURRENCY,
@@ -7,7 +7,6 @@ import {
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
 import {
-  hasNewTreatmentFieldErrors,
   validateNewTreatmentFields,
   validateTreatmentTooth,
 } from '../core/clinic/treatmentValidation';
@@ -17,13 +16,22 @@ import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentPickerInput } from './TreatmentPickerInput';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
+import { useFieldValidation } from './ui/useFieldValidation';
 
 interface NewTreatmentModalProps {
   patientId: string;
   patientName: string;
   onClose: () => void;
 }
+
+const NEW_TREATMENT_FIELDS: readonly NewTreatmentFieldKey[] = [
+  'date',
+  'toothFdi',
+  'procedure',
+  'unitPrice',
+];
 
 export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
   patientId,
@@ -62,24 +70,6 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
   );
   const [alsoRecordEvolution, setAlsoRecordEvolution] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [visibleFieldErrors, setVisibleFieldErrors] = useState<
-    Record<NewTreatmentFieldKey, boolean>
-  >({
-    date: false,
-    toothFdi: false,
-    procedure: false,
-    unitPrice: false,
-  });
-
-  const dateInputRef = useRef<HTMLInputElement>(null);
-  const toothInputRef = useRef<HTMLInputElement>(null);
-  const procedureInputRef = useRef<HTMLInputElement>(null);
-  const unitPriceInputRef = useRef<HTMLInputElement>(null);
-  const fieldIdPrefix = useId();
-  const dateErrorId = `${fieldIdPrefix}-date-error`;
-  const toothErrorId = `${fieldIdPrefix}-tooth-error`;
-  const procedureErrorId = `${fieldIdPrefix}-procedure-error`;
-  const unitPriceErrorId = `${fieldIdPrefix}-unit-price-error`;
 
   const fieldErrors = validateNewTreatmentFields({
     date,
@@ -87,24 +77,15 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
     procedure,
     unitPrice,
   });
-  const dateError = visibleFieldErrors.date ? fieldErrors.date : null;
-  const toothFdiError = visibleFieldErrors.toothFdi ? fieldErrors.toothFdi : null;
-  const procedureError = visibleFieldErrors.procedure ? fieldErrors.procedure : null;
-  const unitPriceError = visibleFieldErrors.unitPrice ? fieldErrors.unitPrice : null;
+  const validation = useFieldValidation(NEW_TREATMENT_FIELDS, fieldErrors);
+  const dateError = validation.getError('date');
+  const toothFdiError = validation.getError('toothFdi');
+  const procedureError = validation.getError('procedure');
+  const unitPriceError = validation.getError('unitPrice');
 
   const numericPrice = Math.max(0, Number(unitPrice) || 0);
   const subtotal = Math.round(numericPrice * quantity * 100) / 100;
   const normalizedTooth = normalizeFdiTooth(toothFdi);
-
-  const setFieldVisible = (field: NewTreatmentFieldKey, visible: boolean) => {
-    setVisibleFieldErrors((prev) =>
-      prev[field] === visible ? prev : { ...prev, [field]: visible }
-    );
-  };
-
-  const handleFieldBlur = (field: Exclude<NewTreatmentFieldKey, 'toothFdi'>) => {
-    setFieldVisible(field, visibleFieldErrors[field] || Boolean(fieldErrors[field]));
-  };
 
   const handleSelectCatalog = (item: TreatmentCatalogItem) => {
     setProcedure(item.name);
@@ -130,38 +111,12 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
     if (normalizedTooth && normalizedTooth !== toothFdi) {
       setToothFdi(normalizedTooth);
     }
-    setFieldVisible(
-      'toothFdi',
-      visibleFieldErrors.toothFdi || Boolean(validateTreatmentTooth(toothFdi))
-    );
+    validation.handleBlur('toothFdi');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const errors = validateNewTreatmentFields({
-      date,
-      toothFdi,
-      procedure,
-      unitPrice,
-    });
-    if (hasNewTreatmentFieldErrors(errors)) {
-      setVisibleFieldErrors({
-        date: Boolean(errors.date),
-        toothFdi: Boolean(errors.toothFdi),
-        procedure: Boolean(errors.procedure),
-        unitPrice: Boolean(errors.unitPrice),
-      });
-      if (errors.date) {
-        dateInputRef.current?.focus();
-      } else if (errors.toothFdi) {
-        toothInputRef.current?.focus();
-      } else if (errors.procedure) {
-        procedureInputRef.current?.focus();
-      } else if (errors.unitPrice) {
-        unitPriceInputRef.current?.focus();
-      }
-      return;
-    }
+    if (!validation.validate()) return;
 
     const cleanProcedure = procedure.trim();
     const cleanTooth = normalizedTooth || undefined;
@@ -259,14 +214,13 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
                 Fecha
               </span>
               <input
-                ref={dateInputRef}
+                ref={validation.registerField('date')}
                 type="date"
                 required
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                onBlur={() => handleFieldBlur('date')}
-                aria-invalid={Boolean(dateError)}
-                aria-describedby={dateError ? dateErrorId : undefined}
+                onBlur={() => validation.handleBlur('date')}
+                {...validation.ariaProps('date')}
                 className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600 ${
                   dateError
                     ? 'border-rose-400 dark:border-rose-600'
@@ -274,15 +228,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
                 }`}
               />
             </div>
-            {dateError && (
-              <p
-                id={dateErrorId}
-                role="alert"
-                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-              >
-                {dateError}
-              </p>
-            )}
+            <FieldError id={validation.errorId('date')} error={dateError} />
           </div>
 
           <button
@@ -310,29 +256,20 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
           <div className="sm:col-span-6 relative">
             <input
-              ref={toothInputRef}
+              ref={validation.registerField('toothFdi')}
               type="text"
               value={toothFdi}
               onChange={(e) => setToothFdi(e.target.value)}
               onBlur={handleToothBlur}
               placeholder="Pieza (ej: 1.6)"
-              aria-invalid={Boolean(toothFdiError)}
-              aria-describedby={toothFdiError ? toothErrorId : undefined}
+              {...validation.ariaProps('toothFdi')}
               className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-teal-600 ${
                 toothFdiError
                   ? 'border-rose-400 dark:border-rose-600'
                   : 'border-slate-300 dark:border-slate-700'
               }`}
             />
-            {toothFdiError && (
-              <p
-                id={toothErrorId}
-                role="alert"
-                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-              >
-                {toothFdiError}
-              </p>
-            )}
+            <FieldError id={validation.errorId('toothFdi')} error={toothFdiError} />
           </div>
 
           <div className="sm:col-span-6 flex flex-col items-start sm:items-center">
@@ -372,11 +309,11 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
           selectedCurrency={currency}
           required
           error={procedureError}
-          errorId={procedureErrorId}
-          inputRef={procedureInputRef}
+          errorId={validation.errorId('procedure')}
+          inputRef={validation.registerField('procedure')}
           onChangeText={handleProcedureTextChange}
           onSelectCatalogItem={handleSelectCatalog}
-          onBlur={() => handleFieldBlur('procedure')}
+          onBlur={() => validation.handleBlur('procedure')}
           onClear={() => {
             setUnitPrice('');
             setCurrency(defaultCurrency);
@@ -391,17 +328,16 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
                 Precio *
               </span>
               <input
-                ref={unitPriceInputRef}
+                ref={validation.registerField('unitPrice')}
                 type="number"
                 required
                 min="0.01"
                 step="0.01"
                 value={unitPrice}
                 onChange={(e) => setUnitPrice(e.target.value)}
-                onBlur={() => handleFieldBlur('unitPrice')}
+                onBlur={() => validation.handleBlur('unitPrice')}
                 placeholder="3000"
-                aria-invalid={Boolean(unitPriceError)}
-                aria-describedby={unitPriceError ? unitPriceErrorId : undefined}
+                {...validation.ariaProps('unitPrice')}
                 className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600 ${
                   unitPriceError
                     ? 'border-rose-400 dark:border-rose-600'
@@ -409,15 +345,7 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
                 }`}
               />
             </div>
-            {unitPriceError && (
-              <p
-                id={unitPriceErrorId}
-                role="alert"
-                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
-              >
-                {unitPriceError}
-              </p>
-            )}
+            <FieldError id={validation.errorId('unitPrice')} error={unitPriceError} />
           </div>
 
           <div className="relative">

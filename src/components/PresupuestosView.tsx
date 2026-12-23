@@ -20,7 +20,12 @@ import {
   getSelectableCurrencyOptions,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
-import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
+import { normalizeFdiTooth } from '../core/clinical/fdi';
+import {
+  validateTreatmentPlanFields,
+  validateTreatmentTooth,
+} from '../core/clinic/treatmentValidation';
+import type { FieldErrors } from '../core/validation/fieldValidation';
 import {
   CurrencyCode,
   Patient,
@@ -36,8 +41,10 @@ import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { SortDirection, SortHeaderIcon } from './ui/DataTable';
 import { FilterBar } from './ui/FilterBar';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
 import { Pagination } from './ui/Pagination';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { WhatsAppIcon } from './ui/WhatsAppIcon';
 import {
   BadgeTone,
@@ -75,6 +82,8 @@ interface TreatmentPlanModalProps {
   onClose: () => void;
 }
 
+type TreatmentPlanFormFieldKey = 'patientId' | 'items' | `itemFdi:${string}`;
+
 export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
   initialPatientId,
   onClose,
@@ -86,7 +95,6 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
     settings,
     treatmentCatalog,
     createTreatmentPlan,
-    showToast,
   } = useAppStoreShallow((s) => ({
     patients: s.patients,
     professionals: s.professionals,
@@ -94,7 +102,6 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
     settings: s.settings,
     treatmentCatalog: s.treatmentCatalog,
     createTreatmentPlan: s.createTreatmentPlan,
-    showToast: s.showToast,
   }));
 
   const defaultCurrency = settings?.currency || DEFAULT_CURRENCY;
@@ -160,33 +167,39 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
 
   const totalAmount = items.reduce((sum, it) => sum + calculateTreatmentItemSubtotal(it), 0);
 
+  const matchedPatient = patients.find((p) => p.id === patientId);
+  const planFieldErrors = validateTreatmentPlanFields({
+    patientId: matchedPatient?.id || '',
+    items: items.map((it) => ({ procedure: it.procedure })),
+  });
+  const planValidationFields: TreatmentPlanFormFieldKey[] = [
+    'patientId',
+    'items',
+    ...items.map((it) => `itemFdi:${it.id}` as const),
+  ];
+  const planErrors: FieldErrors<TreatmentPlanFormFieldKey> = {
+    patientId: planFieldErrors.patientId,
+    items: planFieldErrors.items,
+  };
+  for (const item of items) {
+    planErrors[`itemFdi:${item.id}`] = validateTreatmentTooth(item.toothFdi || '');
+  }
+  const validation = useFieldValidation(planValidationFields, planErrors);
+  const patientError = validation.getError('patientId');
+  const itemsError = validation.getError('items');
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const patient = patients.find((p) => p.id === patientId);
-    if (!patient) {
-      showToast('Seleccioná un paciente para el presupuesto.', 'warning');
-      return;
-    }
-    const nonEmptyItems = items.filter((it) => it.procedure.trim());
-    if (nonEmptyItems.length === 0) {
-      showToast('Agregá al menos una prestación al presupuesto.', 'warning');
-      return;
-    }
-    let hasInvalidFdi = false;
-    const validItems = nonEmptyItems.map((it) => {
-      const rawTooth = (it.toothFdi || '').trim();
-      if (!rawTooth) return it;
-      const normalized = normalizeFdiTooth(rawTooth);
-      if (!normalized) {
-        hasInvalidFdi = true;
-        return it;
-      }
-      return { ...it, toothFdi: normalized };
-    });
-    if (hasInvalidFdi) {
-      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
-      return;
-    }
+    if (!validation.validate()) return;
+    const patient = matchedPatient;
+    if (!patient) return;
+    const validItems = items
+      .filter((it) => it.procedure.trim())
+      .map((it) => {
+        const rawTooth = (it.toothFdi || '').trim();
+        if (!rawTooth) return it;
+        return { ...it, toothFdi: normalizeFdiTooth(rawTooth) || rawTooth };
+      });
     const prof =
       professionals.find((p) => p.id === activeProfessionalId) || professionals[0];
     await createTreatmentPlan({
@@ -239,15 +252,20 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
           </>
         }
       >
-      <form id="treatment-plan-form" onSubmit={handleSubmit} className="space-y-4">
+      <form id="treatment-plan-form" onSubmit={handleSubmit} noValidate className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
           <div className="sm:col-span-12 lg:col-span-6">
             <label className={labelClass}>Paciente *</label>
             <select
+              ref={validation.registerField('patientId')}
               required
               value={patientId}
               onChange={(e) => setPatientId(e.target.value)}
-              className={selectClass}
+              onBlur={() => validation.handleBlur('patientId')}
+              {...validation.ariaProps('patientId')}
+              className={`${selectClass} ${
+                patientError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             >
               <option value="">Seleccionar paciente...</option>
               {patients.map((p) => (
@@ -256,6 +274,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                 </option>
               ))}
             </select>
+            <FieldError id={validation.errorId('patientId')} error={patientError} />
           </div>
 
           <div className="sm:col-span-6 lg:col-span-3">
@@ -333,8 +352,9 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
             {items.map((item, idx) => {
               const sub = calculateTreatmentItemSubtotal(item);
               const itemCurrency = item.currency || planCurrency;
-              const itemFdiInvalid =
-                Boolean(item.toothFdi?.trim()) && !normalizeFdiTooth(item.toothFdi);
+              const itemFdiKey: TreatmentPlanFormFieldKey = `itemFdi:${item.id}`;
+              const itemFdiError = validation.getError(itemFdiKey);
+              const isFirstItem = idx === 0;
               return (
                 <div
                   key={item.id}
@@ -378,6 +398,7 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                         Pieza
                       </label>
                       <input
+                        ref={validation.registerField(itemFdiKey)}
                         type="text"
                         value={item.toothFdi || ''}
                         onChange={(e) => updateItem(item.id, { toothFdi: e.target.value })}
@@ -386,20 +407,17 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                           if (normalized && normalized !== item.toothFdi) {
                             updateItem(item.id, { toothFdi: normalized });
                           }
+                          validation.handleBlur(itemFdiKey);
                         }}
                         placeholder="Ej: 1.6"
-                        aria-invalid={itemFdiInvalid}
+                        {...validation.ariaProps(itemFdiKey)}
                         className={`w-full px-2.5 py-2 text-xs rounded-xl bg-white dark:bg-slate-900 border font-mono text-slate-900 dark:text-slate-100 ${
-                          itemFdiInvalid
+                          itemFdiError
                             ? 'border-rose-400 dark:border-rose-600'
                             : 'border-slate-200 dark:border-slate-700'
                         }`}
                       />
-                      {itemFdiInvalid && (
-                        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                          Pieza FDI inválida (formato 1.6 a 4.8 o 5.1 a 8.5).
-                        </p>
-                      )}
+                      <FieldError id={validation.errorId(itemFdiKey)} error={itemFdiError} />
                     </div>
 
                     <div className="sm:col-span-4">
@@ -440,8 +458,12 @@ export const TreatmentPlanModal: React.FC<TreatmentPlanModalProps> = ({
                     selectedPrice={item.unitPrice}
                     selectedCurrency={itemCurrency}
                     required
+                    error={isFirstItem ? itemsError : null}
+                    errorId={isFirstItem ? validation.errorId('items') : undefined}
+                    inputRef={isFirstItem ? validation.registerField('items') : undefined}
                     onChangeText={(text) => updateItem(item.id, { procedure: text })}
                     onSelectCatalogItem={(cat) => handleSelectCatalogForItem(item.id, cat)}
+                    onBlur={isFirstItem ? () => validation.handleBlur('items') : undefined}
                     onClear={() => updateItem(item.id, { unitPrice: 0, catalogId: undefined })}
                   />
 

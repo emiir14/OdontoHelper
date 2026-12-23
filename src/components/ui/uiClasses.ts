@@ -81,6 +81,9 @@ export const inputMonoClass = `${inputClass} font-mono tabular-nums`;
 export const selectClass =
   'w-full max-w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-colors cursor-pointer';
 
+/** Borde estándar para inputs con error de validación en línea. */
+export const fieldInvalidClass = 'border-rose-400 dark:border-rose-600';
+
 export const dropdownClass =
   'max-w-full px-3 py-2 text-xs font-medium rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-800 dark:text-slate-100 shadow-xs focus:outline-hidden focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-colors cursor-pointer min-h-[38px]';
 

@@ -28,14 +28,25 @@ import {
   getUpcomingBirthdays,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
+import { validateAppointmentFields } from '../core/clinic/appointmentValidation';
+import type { AppointmentFieldKey } from '../core/clinic/appointmentValidation';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
 import { Appointment, AppointmentStatus } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { CalendarSyncModal } from './CalendarSyncModal';
 import { Button } from './ui/Button';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
+import { useFieldValidation } from './ui/useFieldValidation';
 import { WhatsAppIcon } from './ui/WhatsAppIcon';
 import { buttonClass, inputClass, inputMonoClass, labelClass, selectClass } from './ui/uiClasses';
+
+const APPOINTMENT_FIELDS: readonly AppointmentFieldKey[] = [
+  'patientName',
+  'procedure',
+  'date',
+  'startTime',
+];
 
 const WEEKDAYS_ES = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
@@ -155,6 +166,20 @@ export const AgendaView: React.FC = () => {
   const [procedure, setProcedure] = useState('');
   const [notes, setNotes] = useState('');
 
+  const selectedPatientForForm = patients.find((p) => p.id === patientId);
+  const resolvedPatientName = selectedPatientForForm?.fullName || patientNameInput;
+  const appointmentErrors = validateAppointmentFields({
+    patientName: resolvedPatientName,
+    procedure,
+    date: selectedDate,
+    startTime,
+  });
+  const validation = useFieldValidation(APPOINTMENT_FIELDS, appointmentErrors);
+  const patientNameError = validation.getError('patientName');
+  const procedureError = validation.getError('procedure');
+  const dateError = validation.getError('date');
+  const startTimeError = validation.getError('startTime');
+
   const filteredAppointments = useMemo(() => {
     return appointments.filter((a) => !a.deletedAt);
   }, [appointments]);
@@ -261,18 +286,16 @@ export const AgendaView: React.FC = () => {
     setDurationMin(30);
     setProcedure('');
     setNotes('');
+    validation.reset();
     setShowNewModal(true);
   };
 
   const handleCreateAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingAppointmentRef.current) return;
+    if (!validation.validate()) return;
     const chosenPatient = patients.find((p) => p.id === patientId);
-    const resolvedName = chosenPatient?.fullName || patientNameInput.trim();
-    if (!resolvedName || !procedure.trim()) {
-      showToast('Completá el nombre del paciente y el motivo del turno.', 'warning');
-      return;
-    }
+    const resolvedName = (chosenPatient?.fullName || patientNameInput).trim();
 
     const chosenProvider = providers.find((pr) => pr.id === providerId);
     const activeProf =
@@ -934,6 +957,7 @@ export const AgendaView: React.FC = () => {
                           );
                           setProcedure('Horario importado desde Google Calendar');
                           setNotes(ev.description || '');
+                          validation.reset();
                           setShowNewModal(true);
                         }}
                         title="Convertir este evento de Google Calendar en un turno en OdontoHelper"
@@ -1032,7 +1056,12 @@ export const AgendaView: React.FC = () => {
             </>
           }
         >
-          <form id="agenda-new-form" onSubmit={handleCreateAppointment} className="space-y-4">
+          <form
+            id="agenda-new-form"
+            onSubmit={handleCreateAppointment}
+            noValidate
+            className="space-y-4"
+          >
             {patients.length > 0 && (
               <div>
                 <label className={labelClass}>Paciente registrado</label>
@@ -1058,24 +1087,37 @@ export const AgendaView: React.FC = () => {
             <div>
               <label className={labelClass}>Nombre del paciente *</label>
               <input
+                ref={validation.registerField('patientName')}
                 type="text"
                 required
                 value={patientNameInput}
                 onChange={(e) => setPatientNameInput(e.target.value)}
+                onBlur={() => validation.handleBlur('patientName')}
                 placeholder="Ej: Sofía Martínez"
-                className={inputClass}
+                {...validation.ariaProps('patientName')}
+                className={`${inputClass} ${
+                  patientNameError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
               />
+              <FieldError id={validation.errorId('patientName')} error={patientNameError} />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className={labelClass}>Hora de inicio</label>
+                <label className={labelClass}>Hora de inicio *</label>
                 <input
+                  ref={validation.registerField('startTime')}
                   type="time"
+                  required
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
-                  className={inputMonoClass}
+                  onBlur={() => validation.handleBlur('startTime')}
+                  {...validation.ariaProps('startTime')}
+                  className={`${inputMonoClass} ${
+                    startTimeError ? 'border-rose-400 dark:border-rose-600' : ''
+                  }`}
                 />
+                <FieldError id={validation.errorId('startTime')} error={startTimeError} />
               </div>
               <div>
                 <label className={labelClass}>Duración (minutos)</label>
@@ -1096,14 +1138,24 @@ export const AgendaView: React.FC = () => {
             <div>
               <label className={labelClass}>Tratamiento / Motivo *</label>
               <input
+                ref={validation.registerField('procedure')}
                 type="text"
                 required
                 value={procedure}
                 onChange={(e) => setProcedure(e.target.value)}
+                onBlur={() => validation.handleBlur('procedure')}
                 placeholder="Ej: Control endodoncia 3.6, limpieza, toma de impresión"
-                className={inputClass}
+                {...validation.ariaProps('procedure')}
+                className={`${inputClass} ${
+                  procedureError ? 'border-rose-400 dark:border-rose-600' : ''
+                }`}
               />
+              <FieldError id={validation.errorId('procedure')} error={procedureError} />
             </div>
+
+            {dateError && (
+              <FieldError id={validation.errorId('date')} error={dateError} />
+            )}
 
             {providers.length > 0 && (
               <div>
