@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { FilePlus2, Minus, Plus } from 'lucide-react';
 import {
   DEFAULT_CURRENCY,
@@ -6,7 +6,13 @@ import {
   getSelectableCurrencyOptions,
   toLocalIsoDate,
 } from '../core/clinic/clinicHelpers';
-import { FDI_TOOTH_ERROR_MESSAGE, normalizeFdiTooth } from '../core/clinical/fdi';
+import {
+  hasNewTreatmentFieldErrors,
+  validateNewTreatmentFields,
+  validateTreatmentTooth,
+} from '../core/clinic/treatmentValidation';
+import type { NewTreatmentFieldKey } from '../core/clinic/treatmentValidation';
+import { normalizeFdiTooth } from '../core/clinical/fdi';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { TreatmentPickerInput } from './TreatmentPickerInput';
@@ -56,11 +62,49 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
   );
   const [alsoRecordEvolution, setAlsoRecordEvolution] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [visibleFieldErrors, setVisibleFieldErrors] = useState<
+    Record<NewTreatmentFieldKey, boolean>
+  >({
+    date: false,
+    toothFdi: false,
+    procedure: false,
+    unitPrice: false,
+  });
+
+  const dateInputRef = useRef<HTMLInputElement>(null);
+  const toothInputRef = useRef<HTMLInputElement>(null);
+  const procedureInputRef = useRef<HTMLInputElement>(null);
+  const unitPriceInputRef = useRef<HTMLInputElement>(null);
+  const fieldIdPrefix = useId();
+  const dateErrorId = `${fieldIdPrefix}-date-error`;
+  const toothErrorId = `${fieldIdPrefix}-tooth-error`;
+  const procedureErrorId = `${fieldIdPrefix}-procedure-error`;
+  const unitPriceErrorId = `${fieldIdPrefix}-unit-price-error`;
+
+  const fieldErrors = validateNewTreatmentFields({
+    date,
+    toothFdi,
+    procedure,
+    unitPrice,
+  });
+  const dateError = visibleFieldErrors.date ? fieldErrors.date : null;
+  const toothFdiError = visibleFieldErrors.toothFdi ? fieldErrors.toothFdi : null;
+  const procedureError = visibleFieldErrors.procedure ? fieldErrors.procedure : null;
+  const unitPriceError = visibleFieldErrors.unitPrice ? fieldErrors.unitPrice : null;
 
   const numericPrice = Math.max(0, Number(unitPrice) || 0);
   const subtotal = Math.round(numericPrice * quantity * 100) / 100;
   const normalizedTooth = normalizeFdiTooth(toothFdi);
-  const toothFdiInvalid = toothFdi.trim() !== '' && !normalizedTooth;
+
+  const setFieldVisible = (field: NewTreatmentFieldKey, visible: boolean) => {
+    setVisibleFieldErrors((prev) =>
+      prev[field] === visible ? prev : { ...prev, [field]: visible }
+    );
+  };
+
+  const handleFieldBlur = (field: Exclude<NewTreatmentFieldKey, 'toothFdi'>) => {
+    setFieldVisible(field, visibleFieldErrors[field] || Boolean(fieldErrors[field]));
+  };
 
   const handleSelectCatalog = (item: TreatmentCatalogItem) => {
     setProcedure(item.name);
@@ -86,24 +130,40 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
     if (normalizedTooth && normalizedTooth !== toothFdi) {
       setToothFdi(normalizedTooth);
     }
+    setFieldVisible(
+      'toothFdi',
+      visibleFieldErrors.toothFdi || Boolean(validateTreatmentTooth(toothFdi))
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanProcedure = procedure.trim();
-    if (!cleanProcedure) {
-      showToast('Seleccioná o ingresá un tratamiento.', 'warning');
-      return;
-    }
-    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-      showToast('Ingresá un precio válido mayor a 0.', 'warning');
-      return;
-    }
-    if (toothFdiInvalid) {
-      showToast(FDI_TOOTH_ERROR_MESSAGE, 'warning');
+    const errors = validateNewTreatmentFields({
+      date,
+      toothFdi,
+      procedure,
+      unitPrice,
+    });
+    if (hasNewTreatmentFieldErrors(errors)) {
+      setVisibleFieldErrors({
+        date: Boolean(errors.date),
+        toothFdi: Boolean(errors.toothFdi),
+        procedure: Boolean(errors.procedure),
+        unitPrice: Boolean(errors.unitPrice),
+      });
+      if (errors.date) {
+        dateInputRef.current?.focus();
+      } else if (errors.toothFdi) {
+        toothInputRef.current?.focus();
+      } else if (errors.procedure) {
+        procedureInputRef.current?.focus();
+      } else if (errors.unitPrice) {
+        unitPriceInputRef.current?.focus();
+      }
       return;
     }
 
+    const cleanProcedure = procedure.trim();
     const cleanTooth = normalizedTooth || undefined;
     const prof =
       professionals.find((p) => p.id === activeProfessionalId) || professionals[0];
@@ -185,20 +245,44 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
         </>
       }
     >
-      <form id="new-treatment-modal-form" onSubmit={handleSubmit} className="space-y-5">
+      <form
+        id="new-treatment-modal-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="space-y-5"
+      >
         {/* Row 1: Fecha + Toggle evolución */}
-        <div className="flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-[230px]">
-            <span className="absolute -top-2 left-3 px-1 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-500 dark:text-slate-400 pointer-events-none">
-              Fecha
-            </span>
-            <input
-              type="date"
-              required
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600"
-            />
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex-1 max-w-[230px]">
+            <div className="relative">
+              <span className="absolute -top-2 left-3 px-1 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-500 dark:text-slate-400 pointer-events-none">
+                Fecha
+              </span>
+              <input
+                ref={dateInputRef}
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                onBlur={() => handleFieldBlur('date')}
+                aria-invalid={Boolean(dateError)}
+                aria-describedby={dateError ? dateErrorId : undefined}
+                className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600 ${
+                  dateError
+                    ? 'border-rose-400 dark:border-rose-600'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
+              />
+            </div>
+            {dateError && (
+              <p
+                id={dateErrorId}
+                role="alert"
+                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+              >
+                {dateError}
+              </p>
+            )}
           </div>
 
           <button
@@ -223,24 +307,30 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
         </div>
 
         {/* Row 2: Pieza + Cantidad stepper */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
           <div className="sm:col-span-6 relative">
             <input
+              ref={toothInputRef}
               type="text"
               value={toothFdi}
               onChange={(e) => setToothFdi(e.target.value)}
               onBlur={handleToothBlur}
               placeholder="Pieza (ej: 1.6)"
-              aria-invalid={toothFdiInvalid}
+              aria-invalid={Boolean(toothFdiError)}
+              aria-describedby={toothFdiError ? toothErrorId : undefined}
               className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden focus:border-teal-600 ${
-                toothFdiInvalid
+                toothFdiError
                   ? 'border-rose-400 dark:border-rose-600'
                   : 'border-slate-300 dark:border-slate-700'
               }`}
             />
-            {toothFdiInvalid && (
-              <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
-                {FDI_TOOTH_ERROR_MESSAGE}
+            {toothFdiError && (
+              <p
+                id={toothErrorId}
+                role="alert"
+                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+              >
+                {toothFdiError}
               </p>
             )}
           </div>
@@ -281,8 +371,12 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
           selectedPrice={numericPrice}
           selectedCurrency={currency}
           required
+          error={procedureError}
+          errorId={procedureErrorId}
+          inputRef={procedureInputRef}
           onChangeText={handleProcedureTextChange}
           onSelectCatalogItem={handleSelectCatalog}
+          onBlur={() => handleFieldBlur('procedure')}
           onClear={() => {
             setUnitPrice('');
             setCurrency(defaultCurrency);
@@ -291,20 +385,39 @@ export const NewTreatmentModal: React.FC<NewTreatmentModalProps> = ({
 
         {/* Row 4: Precio * + Moneda * */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="relative">
-            <span className="absolute -top-2 left-3 px-1 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-500 dark:text-slate-400 pointer-events-none">
-              Precio *
-            </span>
-            <input
-              type="number"
-              required
-              min="0.01"
-              step="0.01"
-              value={unitPrice}
-              onChange={(e) => setUnitPrice(e.target.value)}
-              placeholder="3000"
-              className="w-full px-3 py-2.5 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600"
-            />
+          <div>
+            <div className="relative">
+              <span className="absolute -top-2 left-3 px-1 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-500 dark:text-slate-400 pointer-events-none">
+                Precio *
+              </span>
+              <input
+                ref={unitPriceInputRef}
+                type="number"
+                required
+                min="0.01"
+                step="0.01"
+                value={unitPrice}
+                onChange={(e) => setUnitPrice(e.target.value)}
+                onBlur={() => handleFieldBlur('unitPrice')}
+                placeholder="3000"
+                aria-invalid={Boolean(unitPriceError)}
+                aria-describedby={unitPriceError ? unitPriceErrorId : undefined}
+                className={`w-full px-3 py-2.5 text-sm rounded-xl border bg-white dark:bg-slate-900 font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-teal-600 ${
+                  unitPriceError
+                    ? 'border-rose-400 dark:border-rose-600'
+                    : 'border-slate-300 dark:border-slate-700'
+                }`}
+              />
+            </div>
+            {unitPriceError && (
+              <p
+                id={unitPriceErrorId}
+                role="alert"
+                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+              >
+                {unitPriceError}
+              </p>
+            )}
           </div>
 
           <div className="relative">

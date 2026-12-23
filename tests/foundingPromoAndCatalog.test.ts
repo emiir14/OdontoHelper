@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { COMMON_DENTAL_PROCEDURES } from '../src/core/clinic/clinicHelpers';
 import { createNodeSqliteD1 } from '../worker/nodeSqliteD1';
 import { handleWorkerRequest } from '../worker/router';
 import type { D1Database, WorkerEnv } from '../worker/types';
@@ -426,6 +427,25 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(proQuota.recordingQuota.blocked).toBe(false);
   });
 
+  it('keeps the default treatment catalog only in the demo test profile', async () => {
+    const tenant = await registerUser(env, 1);
+    const tenantCatalog = (await (
+      await callApi(env, '/api/treatment-catalog', { token: tenant.token })
+    ).json()) as { items: Array<{ id: string; code?: string }> };
+    expect(tenantCatalog.items).toHaveLength(0);
+
+    const demoLogin = await callApi(env, '/api/auth/demo', { method: 'POST' });
+    expect(demoLogin.status).toBe(200);
+    const demoAuth = (await demoLogin.json()) as { token: string };
+    const demoCatalog = (await (
+      await callApi(env, '/api/treatment-catalog', { token: demoAuth.token })
+    ).json()) as { items: Array<{ id: string; code?: string }> };
+    expect(demoCatalog.items).toHaveLength(COMMON_DENTAL_PROCEDURES.length);
+    expect(new Set(demoCatalog.items.map((item) => item.code))).toEqual(
+      new Set(COMMON_DENTAL_PROCEDURES.map((proc) => proc.code))
+    );
+  });
+
   it('supports doctor-managed treatment catalog CRUD with strict tenant isolation', async () => {
     const tenantA = await registerUser(env, 1);
     const tenantB = await registerUser(env, 2);
@@ -434,6 +454,7 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
       items: Array<{ id: string }>;
     };
     const initialCountA = initialA.items.length;
+    expect(initialCountA).toBe(0);
 
     const createRes = await callApi(env, '/api/treatment-catalog', {
       method: 'POST',
@@ -495,7 +516,7 @@ describe('Founding-5 Promo, 1h/Day Recording Cap, Treatment Catalog & 10% Delega
     expect(patched.item.defaultPrice).toBe(3500);
     expect(patched.item.isActive).toBe(false);
 
-    // Tenant A deletes item -> returns to initial seeded count
+    // Tenant A deletes item -> returns to initial count (new profiles start with an empty catalog)
     const delRes = await callApi(env, `/api/treatment-catalog/${created.item.id}`, {
       method: 'DELETE',
       token: tenantA.token,

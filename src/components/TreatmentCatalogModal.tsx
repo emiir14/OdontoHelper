@@ -1,10 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { BookMarked, Check, Edit2, Plus, Search, Trash2 } from 'lucide-react';
 import {
   DEFAULT_CURRENCY,
   formatMoney,
   getSelectableCurrencyOptions,
 } from '../core/clinic/clinicHelpers';
+import {
+  hasTreatmentCatalogFieldErrors,
+  validateTreatmentCatalogFields,
+} from '../core/clinic/treatmentValidation';
+import type { TreatmentCatalogFieldKey } from '../core/clinic/treatmentValidation';
 import { CurrencyCode, TreatmentCatalogItem } from '../core/types';
 import { useAppStoreShallow } from '../store/useAppStore';
 import { Button } from './ui/Button';
@@ -51,6 +56,34 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
     item?.currency || defaultCurrency
   );
   const [saving, setSaving] = useState(false);
+  const [visibleFieldErrors, setVisibleFieldErrors] = useState<
+    Record<TreatmentCatalogFieldKey, boolean>
+  >({
+    name: false,
+    defaultPrice: false,
+  });
+
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const defaultPriceInputRef = useRef<HTMLInputElement>(null);
+  const fieldIdPrefix = useId();
+  const nameErrorId = `${fieldIdPrefix}-name-error`;
+  const defaultPriceErrorId = `${fieldIdPrefix}-price-error`;
+
+  const fieldErrors = validateTreatmentCatalogFields({ name, defaultPrice });
+  const nameError = visibleFieldErrors.name ? fieldErrors.name : null;
+  const defaultPriceError = visibleFieldErrors.defaultPrice
+    ? fieldErrors.defaultPrice
+    : null;
+
+  const setFieldVisible = (field: TreatmentCatalogFieldKey, visible: boolean) => {
+    setVisibleFieldErrors((prev) =>
+      prev[field] === visible ? prev : { ...prev, [field]: visible }
+    );
+  };
+
+  const handleFieldBlur = (field: TreatmentCatalogFieldKey) => {
+    setFieldVisible(field, visibleFieldErrors[field] || Boolean(fieldErrors[field]));
+  };
 
   useEffect(() => {
     setName(item?.name || initialDraftName);
@@ -58,20 +91,26 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
     setCategory(item?.category || '');
     setDefaultPrice(item ? String(item.defaultPrice) : '');
     setCurrency(item?.currency || defaultCurrency);
+    setVisibleFieldErrors({ name: false, defaultPrice: false });
   }, [item, initialDraftName, defaultCurrency]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const errors = validateTreatmentCatalogFields({ name, defaultPrice });
+    if (hasTreatmentCatalogFieldErrors(errors)) {
+      setVisibleFieldErrors({
+        name: Boolean(errors.name),
+        defaultPrice: Boolean(errors.defaultPrice),
+      });
+      if (errors.name) {
+        nameInputRef.current?.focus();
+      } else if (errors.defaultPrice) {
+        defaultPriceInputRef.current?.focus();
+      }
+      return;
+    }
     const cleanName = name.trim();
     const numericPrice = Number(defaultPrice);
-    if (!cleanName) {
-      showToast('Ingresá el nombre del tratamiento.', 'warning');
-      return;
-    }
-    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
-      showToast('Ingresá un precio válido.', 'warning');
-      return;
-    }
 
     const cleanCode = code.trim() || undefined;
     const cleanCategory = category.trim() || undefined;
@@ -161,33 +200,68 @@ export const TreatmentCatalogItemModal: React.FC<TreatmentCatalogItemModalProps>
         </>
       }
     >
-      <form id="treatment-catalog-item-form" onSubmit={handleSubmit} className="space-y-4">
+      <form
+        id="treatment-catalog-item-form"
+        onSubmit={handleSubmit}
+        noValidate
+        className="space-y-4"
+      >
         <div>
           <label className={labelCompactClass}>Tratamiento / Prestación *</label>
           <input
+            ref={nameInputRef}
             type="text"
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
+            onBlur={() => handleFieldBlur('name')}
             placeholder="Ej: Mantenimiento periodontal"
-            className={inputClass}
+            aria-invalid={Boolean(nameError)}
+            aria-describedby={nameError ? nameErrorId : undefined}
+            className={`${inputClass} ${
+              nameError ? 'border-rose-400 dark:border-rose-600' : ''
+            }`}
             autoFocus
           />
+          {nameError && (
+            <p
+              id={nameErrorId}
+              role="alert"
+              className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+            >
+              {nameError}
+            </p>
+          )}
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={labelCompactClass}>Precio *</label>
             <input
+              ref={defaultPriceInputRef}
               type="number"
               required
               min="0"
               step="0.01"
               value={defaultPrice}
               onChange={(e) => setDefaultPrice(e.target.value)}
+              onBlur={() => handleFieldBlur('defaultPrice')}
               placeholder="3000"
-              className={inputMonoClass}
+              aria-invalid={Boolean(defaultPriceError)}
+              aria-describedby={defaultPriceError ? defaultPriceErrorId : undefined}
+              className={`${inputMonoClass} ${
+                defaultPriceError ? 'border-rose-400 dark:border-rose-600' : ''
+              }`}
             />
+            {defaultPriceError && (
+              <p
+                id={defaultPriceErrorId}
+                role="alert"
+                className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+              >
+                {defaultPriceError}
+              </p>
+            )}
           </div>
 
           <div>

@@ -1,8 +1,15 @@
+import {
+  hasFieldErrors,
+  validateMinLength,
+  validateRequiredText,
+} from '../validation/fieldValidation';
+import type { FieldErrors } from '../validation/fieldValidation';
+
 export const SIGNUP_MIN_PASSWORD_LENGTH = 8;
 
 export type SignupFieldKey = 'fullName' | 'password' | 'confirmPassword';
 
-export type SignupFieldErrors = Partial<Record<SignupFieldKey, string | null>>;
+export type SignupFieldErrors = FieldErrors<SignupFieldKey>;
 
 export interface SignupValidationValues {
   fullName: string;
@@ -11,23 +18,23 @@ export interface SignupValidationValues {
 }
 
 export function validateFullName(value: string): string | null {
-  return value.trim().length === 0 ? 'Ingresá tu nombre completo.' : null;
+  return validateRequiredText(value, 'Ingresá tu nombre completo.');
 }
 
 export function validatePassword(value: string): string | null {
-  if (value.length < SIGNUP_MIN_PASSWORD_LENGTH) {
-    return `La contraseña debe tener al menos ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres.`;
-  }
-  return null;
+  return validateMinLength(
+    value,
+    SIGNUP_MIN_PASSWORD_LENGTH,
+    `La contraseña debe tener al menos ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres.`
+  );
 }
 
 export function validateConfirmPassword(
   password: string,
   confirmPassword: string
 ): string | null {
-  if (confirmPassword.length === 0) {
-    return 'Confirmá tu contraseña.';
-  }
+  const requiredError = validateRequiredText(confirmPassword, 'Confirmá tu contraseña.');
+  if (requiredError) return requiredError;
   if (confirmPassword !== password) {
     return 'Las contraseñas no coinciden';
   }
@@ -43,7 +50,7 @@ export function validateSignupFields(values: SignupValidationValues): SignupFiel
 }
 
 export function hasSignupFieldErrors(errors: SignupFieldErrors): boolean {
-  return Boolean(errors.fullName || errors.password || errors.confirmPassword);
+  return hasFieldErrors(errors);
 }
 
 export interface PasswordStrength {
@@ -88,7 +95,7 @@ export function evaluatePasswordStrength(password: string): PasswordStrength | n
   }
   return {
     bars: 1,
-    level: 'weak',
+    level,
     label: 'Débil',
     isWeak: true,
     hint: 'Contraseña fácil de adivinar. Probá una más larga y combiná mayúsculas, números y símbolos.',

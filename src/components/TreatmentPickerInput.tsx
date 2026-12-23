@@ -12,8 +12,12 @@ interface TreatmentPickerInputProps {
   label?: string;
   placeholder?: string;
   required?: boolean;
+  error?: string | null;
+  errorId?: string;
+  inputRef?: React.Ref<HTMLInputElement>;
   onChangeText: (text: string) => void;
   onSelectCatalogItem: (item: TreatmentCatalogItem) => void;
+  onBlur?: () => void;
   onClear?: () => void;
 }
 
@@ -24,8 +28,12 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
   label = 'Tratamiento',
   placeholder = 'Seleccionar o escribir tratamiento...',
   required = false,
+  error = null,
+  errorId,
+  inputRef,
   onChangeText,
   onSelectCatalogItem,
+  onBlur,
   onClear,
 }) => {
   const { treatmentCatalog, settings, createTreatmentCatalogItem } = useAppStoreShallow((s) => ({
@@ -113,7 +121,9 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
       <div ref={containerRef} className="relative">
         <div
           className={`relative rounded-xl border transition-colors bg-white dark:bg-slate-900 ${
-            open
+            error
+              ? 'border-rose-400 dark:border-rose-600 ring-1 ring-rose-400/25'
+              : open
               ? 'border-teal-600 ring-1 ring-teal-600/30'
               : 'border-slate-300 dark:border-slate-700 hover:border-slate-400 dark:hover:border-slate-600'
           }`}
@@ -124,14 +134,18 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
 
           <div className="flex items-center gap-1 px-3 py-2.5">
             <input
+              ref={inputRef}
               type="text"
               required={required}
               value={value}
               onFocus={() => setOpen(true)}
+              onBlur={onBlur}
               onChange={(e) => {
                 onChangeText(e.target.value);
                 setOpen(true);
               }}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error && errorId ? errorId : undefined}
               placeholder={placeholder}
               className="w-full bg-transparent text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-hidden"
             />
@@ -266,6 +280,16 @@ export const TreatmentPickerInput: React.FC<TreatmentPickerInputProps> = ({
           </div>
         )}
       </div>
+
+      {error && (
+        <p
+          id={errorId}
+          role="alert"
+          className="mt-1 text-[11px] text-rose-600 dark:text-rose-400"
+        >
+          {error}
+        </p>
+      )}
 
       {itemModalState && (
         <TreatmentCatalogItemModal

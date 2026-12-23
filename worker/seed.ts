@@ -348,7 +348,9 @@ export async function provisionWorkspaceDefaults(
     );
   });
 
-  statements.push(...buildTreatmentCatalogSeedStatements(db, input.workspaceId, now));
+  if (input.isDemoWorkspace) {
+    statements.push(...buildTreatmentCatalogSeedStatements(db, input.workspaceId, now));
+  }
 
   await runBatchChunked(db, statements);
 }
@@ -404,7 +406,8 @@ async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
   await ensureColumnDropped(db, 'sessions', 'audio_cloud_codec');
   await ensureColumnDropped(db, 'sessions', 'audio_cloud_duration_sec');
 
-  // One-time backfill of default dental treatment catalog for existing workspaces that have not been seeded yet
+  // Solo el perfil de pruebas (demo) conserva el arancel por defecto.
+  // Los demás workspaces existentes quedan con su arancel vacío.
   const unseeded = await db
     .prepare(`SELECT workspace_id FROM settings WHERE catalog_seeded = 0`)
     .all<{ workspace_id: string }>();
@@ -413,12 +416,14 @@ async function ensureSchemaUpgrades(db: D1Database): Promise<void> {
     const now = Date.now();
     const stmts: D1PreparedStatement[] = [];
     for (const row of unseeded.results) {
-      const existingCount = await db
-        .prepare(`SELECT COUNT(*) AS cnt FROM treatment_catalog WHERE workspace_id = ?`)
-        .bind(row.workspace_id)
-        .first<{ cnt: number }>();
-      if ((existingCount?.cnt || 0) === 0) {
-        stmts.push(...buildTreatmentCatalogSeedStatements(db, row.workspace_id, now));
+      if (row.workspace_id === DEMO_WORKSPACE_ID) {
+        const existingCount = await db
+          .prepare(`SELECT COUNT(*) AS cnt FROM treatment_catalog WHERE workspace_id = ?`)
+          .bind(row.workspace_id)
+          .first<{ cnt: number }>();
+        if ((existingCount?.cnt || 0) === 0) {
+          stmts.push(...buildTreatmentCatalogSeedStatements(db, row.workspace_id, now));
+        }
       }
       stmts.push(
         db
@@ -442,7 +447,7 @@ const initializedDbs = new WeakMap<object, string>();
  * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
  * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
  */
-const SCHEMA_VERSION = '2026-12-17.1';
+const SCHEMA_VERSION = '2026-12-23.1';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const dbKey = db as unknown as object;
