@@ -8,6 +8,7 @@
 
 import { GroqModelId } from './groqConfig';
 import {
+  clampGroqPrompt,
   durationSeconds,
   encodeWav16BitMono,
   GROQ_MIN_AUDIO_SECONDS,
@@ -202,10 +203,11 @@ export async function transcribeInCloud(
 
     // Contexto rodante: el final del bloque anterior ayuda a mantener nombres,
     // piezas dentales y puntuación entre bloques de 10 minutos.
-    const chunkPrompt = [prompt, rollingContext]
-      .filter((part): part is string => Boolean(part && part.trim()))
-      .join(' ')
-      .slice(-900);
+    const chunkPrompt = clampGroqPrompt(
+      [prompt, rollingContext]
+        .filter((part): part is string => Boolean(part && part.trim()))
+        .join(' ')
+    );
 
     let response;
     const requestStartedAt =

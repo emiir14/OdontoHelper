@@ -164,6 +164,11 @@ describe('Clinical FDI Parser & Structured Note Builder', () => {
     expect(dentalPrompt).toContain('odontológica');
     expect(dentalPrompt).toContain('endodoncia');
     expect(dentalPrompt).toContain('Pieza 3.6 con caries profunda.');
+    expect(dentalPrompt.length).toBeLessThanOrEqual(896);
+
+    const longPrompt = buildSegmentPrompt('dental', 'Antecedente extenso '.repeat(60) + 'Pieza 4.6 con pulpitis irreversible.');
+    expect(longPrompt.length).toBeLessThanOrEqual(896);
+    expect(longPrompt).toContain('Pieza 4.6 con pulpitis irreversible.');
 
     const clean = ExportFormatter.toCleanPlainText([
       {

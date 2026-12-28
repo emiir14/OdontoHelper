@@ -208,6 +208,30 @@ describe('Groq proxy: server-side recording quota accounting', () => {
     expect((await getQuota(env, token)).usedSecondsToday).toBe(23);
   });
 
+  it('clamps an oversized Whisper prompt to Groq\'s 896-character limit before forwarding', async () => {
+    const token = await registerFounder(env);
+    let forwardedPrompt = '';
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const body = init?.body as FormData | undefined;
+      forwardedPrompt = String(body?.get('prompt') || '');
+      return new Response(
+        JSON.stringify({
+          text: 'Paciente estable.',
+          duration: 7,
+          language: 'es',
+          segments: [{ start: 0, end: 7, text: 'Paciente estable.' }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    });
+
+    const oversized = `${'contexto clínico inicial '.repeat(60)}último bloque clínico`;
+    const res = await transcribe(env, token, makeWavBytes(7), { prompt: oversized });
+    expect(res.status).toBe(200);
+    expect(forwardedPrompt.length).toBeLessThanOrEqual(896);
+    expect(forwardedPrompt.endsWith('último bloque clínico')).toBe(true);
+  });
+
   it('rejects a block when remaining quota is lower than its cost without partial debit', async () => {
     const token = await registerFounder(env);
     const preConsume = await callApi(env, '/api/recording-quota/consume', {

@@ -10,6 +10,20 @@
 export const GROQ_SAMPLE_RATE = 16000;
 /** 10 minutos de WAV 16 kHz mono ≈ 19,2 MB, por debajo del límite de 25 MB. */
 export const GROQ_MAX_CHUNK_SECONDS = 600;
+/** Groq rechaza el prompt de Whisper si supera los 896 caracteres. */
+export const GROQ_PROMPT_MAX_CHARS = 896;
+
+/**
+ * Recorta el prompt al límite de Groq conservando el final (contexto rodante).
+ */
+export function clampGroqPrompt(
+  prompt: string,
+  maxChars: number = GROQ_PROMPT_MAX_CHARS
+): string {
+  const trimmed = prompt.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  return trimmed.slice(-Math.max(0, maxChars)).trimStart();
+}
 
 /**
  * Límites del proxy `/api/groq-transcribe` en Cloudflare Workers:

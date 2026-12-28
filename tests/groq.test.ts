@@ -1,8 +1,10 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import {
+  clampGroqPrompt,
   durationSeconds,
   encodeWav16BitMono,
   GROQ_MIN_AUDIO_SECONDS,
+  GROQ_PROMPT_MAX_CHARS,
   GROQ_MIN_BILLED_SECONDS,
   GROQ_PROXY_MAX_CHUNK_SECONDS,
   GROQ_PROXY_MAX_UPLOAD_BYTES,
@@ -77,6 +79,15 @@ function concat(parts: Float32Array[]): Float32Array {
 }
 
 describe('groqAudio', () => {
+  it('limita el prompt de Whisper a 896 caracteres conservando el final', () => {
+    expect(GROQ_PROMPT_MAX_CHARS).toBe(896);
+    const longPrompt = `${'contexto inicial '.repeat(100)}contexto clínico final`;
+    const clamped = clampGroqPrompt(longPrompt);
+    expect(clamped.length).toBeLessThanOrEqual(GROQ_PROMPT_MAX_CHARS);
+    expect(clamped.endsWith('contexto clínico final')).toBe(true);
+    expect(clampGroqPrompt('  prompt corto  ')).toBe('prompt corto');
+  });
+
   it('codifica un WAV PCM 16 bits mono con cabecera válida', async () => {
     const samples = makeTone(1);
     const blob = encodeWav16BitMono(samples);

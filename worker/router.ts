@@ -28,6 +28,7 @@ import {
   DEFAULT_USD_EXCHANGE_RATE,
 } from '../src/core/clinic/clinicHelpers.ts';
 import {
+  clampGroqPrompt,
   parseWavAudioInfo,
 } from '../src/core/transcription/groq/groqAudio.ts';
 import {
@@ -1248,7 +1249,10 @@ async function handleGroqTranscribe(request: Request, env: WorkerEnv): Promise<R
   forwardForm.append('response_format', 'verbose_json');
   forwardForm.append('temperature', '0');
   if (typeof prompt === 'string' && prompt.trim()) {
-    forwardForm.append('prompt', prompt.trim());
+    const safePrompt = clampGroqPrompt(prompt);
+    if (safePrompt) {
+      forwardForm.append('prompt', safePrompt);
+    }
   }
 
   let upstreamRes: Response;
