@@ -76,6 +76,7 @@ export interface ParsedRouteState {
   isNotFound: boolean;
   isLoginRoute: boolean;
   isSignupRoute: boolean;
+  isPasswordResetRoute: boolean;
   publicRoute: PublicMarketingRoute | null;
   requestedPlan: PaidSubscriptionPlanTier | null;
   requestedCycle: SubscriptionBillingCycle | null;
@@ -89,6 +90,7 @@ export interface ParsedRouteState {
   selectedAgendaDate: string | null;
   shareInviteToken: string | null;
   invitationToken: string | null;
+  passwordResetToken: string | null;
   nextPath: string | null;
   hadForbiddenPii: boolean;
   moduleQuery: ModuleUrlQueryState;
@@ -96,6 +98,7 @@ export interface ParsedRouteState {
 
 export const LOGIN_ROUTE = '/login';
 export const SIGNUP_ROUTE = '/registro';
+export const PASSWORD_RESET_ROUTE = '/restablecer';
 export const DEFAULT_AUTHENTICATED_ROUTE = '/inicio';
 
 const REPORT_IDS = new Set<string>([
@@ -430,6 +433,7 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     isNotFound: false,
     isLoginRoute: false,
     isSignupRoute: false,
+    isPasswordResetRoute: false,
     publicRoute: null,
     requestedPlan: sanitizePlanParam(safeParams.get('plan')),
     requestedCycle: sanitizeCycleParam(safeParams.get('ciclo')),
@@ -445,6 +449,7 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     invitationToken: isOpaqueEntityId(safeParams.get('invite'))
       ? (safeParams.get('invite') as string)
       : null,
+    passwordResetToken: null,
     nextPath: null,
     hadForbiddenPii,
     moduleQuery,
@@ -472,12 +477,18 @@ export function parseAppLocation(pathname: string, search = ''): ParsedRouteStat
     };
   }
 
-  if (!second && (first === 'login' || first === 'registro')) {
+  if (!second && (first === 'login' || first === 'registro' || first === 'restablecer')) {
+    const isPasswordResetRoute = first === 'restablecer';
+    const resetToken = safeParams.get('token');
     return {
       ...base,
       isLoginRoute: true,
-      isSignupRoute: first === 'registro' || safeParams.get('modo') === 'prueba',
-      nextPath: sanitizeInternalNextPath(safeParams.get('next')),
+      isSignupRoute:
+        !isPasswordResetRoute && (first === 'registro' || safeParams.get('modo') === 'prueba'),
+      isPasswordResetRoute,
+      passwordResetToken:
+        isPasswordResetRoute && isOpaqueEntityId(resetToken) ? resetToken : null,
+      nextPath: isPasswordResetRoute ? null : sanitizeInternalNextPath(safeParams.get('next')),
     };
   }
 

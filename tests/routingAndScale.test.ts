@@ -237,6 +237,25 @@ describe('Routing: Auth, Modules, URLs, and Patient Privacy', () => {
     expect(parseAppLocation('/privacidad').currentView).toBe('privacy');
     expect(parseAppLocation('/dictar/privacidad').currentView).toBe('privacy');
   });
+
+  it('reconoce el link de recuperación de contraseña con token opaco', () => {
+    const parsed = parseAppLocation('/restablecer', '?token=abcDEF123_-xyz');
+    expect(parsed.isLoginRoute).toBe(true);
+    expect(parsed.isPasswordResetRoute).toBe(true);
+    expect(parsed.isSignupRoute).toBe(false);
+    expect(parsed.passwordResetToken).toBe('abcDEF123_-xyz');
+    expect(parsed.isNotFound).toBe(false);
+
+    const missingToken = parseAppLocation('/restablecer');
+    expect(missingToken.isPasswordResetRoute).toBe(true);
+    expect(missingToken.passwordResetToken).toBeNull();
+
+    const unsafeToken = parseAppLocation('/restablecer', '?token=con%20espacios');
+    expect(unsafeToken.passwordResetToken).toBeNull();
+
+    const nested = parseAppLocation('/restablecer/extra');
+    expect(nested.isNotFound).toBe(true);
+  });
 });
 
 describe('SPA Server Fallback Classifier', () => {

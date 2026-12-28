@@ -186,6 +186,14 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
 )`,
+  `CREATE TABLE IF NOT EXISTS password_reset_tokens (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+)`,
   `CREATE TABLE IF NOT EXISTS patient_files (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL,
@@ -494,6 +502,10 @@ export const INIT_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_lab_ws ON lab_orders(workspace_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_odontograms_pat ON odontograms(patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_odontograms_ws_pat ON odontograms(workspace_id, patient_id, deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires_at
+  ON password_reset_tokens(expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id
+  ON password_reset_tokens(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_patients_ws ON patients(workspace_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_periodontograms_pat ON periodontograms(patient_id, deleted_at)`,
   `CREATE INDEX IF NOT EXISTS idx_periodontograms_ws_pat ON periodontograms(workspace_id, patient_id, deleted_at)`,

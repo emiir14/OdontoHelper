@@ -125,6 +125,60 @@ export function hasPasswordChangeFieldErrors(errors: PasswordChangeFieldErrors):
   return hasFieldErrors(errors);
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEmail(value: string): boolean {
+  return EMAIL_PATTERN.test(value.trim());
+}
+
+export const FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE = 'Ingresá el correo de tu cuenta.';
+export const FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE = 'Ingresá un correo electrónico válido.';
+
+export type ForgotPasswordFieldKey = 'email';
+
+export type ForgotPasswordFieldErrors = FieldErrors<ForgotPasswordFieldKey>;
+
+export function validateForgotPasswordEmail(value: string): string | null {
+  const required = validateRequiredText(value, FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE);
+  if (required) return required;
+  if (!isValidEmail(value)) return FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE;
+  return null;
+}
+
+export function validateForgotPasswordFields(values: {
+  email: string;
+}): ForgotPasswordFieldErrors {
+  return {
+    email: validateForgotPasswordEmail(values.email),
+  };
+}
+
+export function hasForgotPasswordFieldErrors(errors: ForgotPasswordFieldErrors): boolean {
+  return hasFieldErrors(errors);
+}
+
+export type PasswordResetFieldKey = 'password' | 'confirmPassword';
+
+export type PasswordResetFieldErrors = FieldErrors<PasswordResetFieldKey>;
+
+export interface PasswordResetValidationValues {
+  password: string;
+  confirmPassword: string;
+}
+
+export function validatePasswordResetFields(
+  values: PasswordResetValidationValues
+): PasswordResetFieldErrors {
+  return {
+    password: validatePassword(values.password),
+    confirmPassword: validateConfirmPassword(values.password, values.confirmPassword),
+  };
+}
+
+export function hasPasswordResetFieldErrors(errors: PasswordResetFieldErrors): boolean {
+  return hasFieldErrors(errors);
+}
+
 export interface PasswordStrength {
   bars: 1 | 2 | 3;
   level: 'weak' | 'medium' | 'strong';

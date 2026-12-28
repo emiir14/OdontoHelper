@@ -119,12 +119,22 @@ export default function App() {
       applyPublicSeoMetadata(parsed.publicRoute);
     } else if (!hasActiveSession && parsed.isLoginRoute) {
       applyPrivateNoIndexMetadata(
-        parsed.isSignupRoute
+        parsed.isPasswordResetRoute
+          ? 'Restablecer contraseña · OdontoHelper'
+          : parsed.isSignupRoute
           ? 'Prueba gratis 7 días · OdontoHelper Uruguay'
           : 'Iniciar sesión · OdontoHelper'
       );
     }
-  }, [hasActiveSession, parsed.isNotFound, parsed.publicRoute, parsed.isLoginRoute, parsed.isSignupRoute, urlKey]);
+  }, [
+    hasActiveSession,
+    parsed.isNotFound,
+    parsed.publicRoute,
+    parsed.isLoginRoute,
+    parsed.isSignupRoute,
+    parsed.isPasswordResetRoute,
+    urlKey,
+  ]);
 
   const navigateToUrl = useCallback((targetUrl: string, replace = false) => {
     if (typeof window === 'undefined') return;
@@ -140,14 +150,14 @@ export default function App() {
   // tada bajo la URL de ingreso (p. ej. al volver con el botón Atrás): se
   // normaliza la URL al destino interno o al inicio del consultorio.
   useEffect(() => {
-    if (!hasActiveSession || !parsed.isLoginRoute) return;
+    if (!hasActiveSession || !parsed.isLoginRoute || parsed.isPasswordResetRoute) return;
     const destination =
       sanitizeInternalNextPath(parsed.nextPath) || DEFAULT_AUTHENTICATED_ROUTE;
     if (typeof window !== 'undefined') {
       window.history.replaceState(null, '', destination);
     }
     setUrlKey(destination);
-  }, [hasActiveSession, parsed.isLoginRoute, parsed.nextPath]);
+  }, [hasActiveSession, parsed.isLoginRoute, parsed.isPasswordResetRoute, parsed.nextPath]);
 
   const handleNavigateMarketing = useCallback(
     (route: PublicMarketingRoute) => {
@@ -195,6 +205,11 @@ export default function App() {
     navigateToUrl('/', true);
   }, [navigateToUrl]);
 
+  const handlePasswordResetCompleted = useCallback(() => {
+    setCloudflareAuthToken(null);
+    setHasActiveSession(false);
+  }, []);
+
   if (parsed.isNotFound) {
     return (
       <Suspense fallback={<ShellLoadingFallback />}>
@@ -218,6 +233,21 @@ export default function App() {
           onGoToWorkspace={() => navigateToUrl(DEFAULT_AUTHENTICATED_ROUTE)}
           onNavigateMarketing={handleNavigateMarketing}
           onNavigateAuth={handleNavigateAuth}
+        />
+      </Suspense>
+    );
+  }
+
+  // Password reset link works even if another session is open in this browser.
+  if (parsed.isPasswordResetRoute) {
+    return (
+      <Suspense fallback={<ShellLoadingFallback />}>
+        <CloudflareAuthView
+          onAuthenticated={handleAuthenticated}
+          initialMode="reset"
+          passwordResetToken={parsed.passwordResetToken}
+          onPasswordResetCompleted={handlePasswordResetCompleted}
+          onBackToLanding={() => navigateToUrl('/')}
         />
       </Suspense>
     );

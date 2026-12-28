@@ -242,8 +242,9 @@ formato internacional sin `+`). Se puede pisar en el build con
 
 ### 8.2 Emails transaccionales (Resend)
 
-El Worker envía las invitaciones y el aviso de cambio de contraseña con la API HTTP de
-Resend (no usa el binding `send_email` de Cloudflare). El plan Free de Resend incluye
+El Worker envía las invitaciones, el aviso de cambio de contraseña y los links de
+recuperación de contraseña con la API HTTP de Resend (no usa el binding `send_email` de
+Cloudflare). El plan Free de Resend incluye
 3.000 mails/mes (máximo 100/día) y permite verificar dominios propios.
 
 1. Crear una cuenta en Resend y agregar `odontohelper.app` en **Domains**. Cargar en
@@ -271,12 +272,19 @@ cambio de contraseña tampoco bloquea el cambio si el envío falla; la respuesta
 ### 8.3 Contraseña y recuperación
 
 - Cada usuario cambia su contraseña desde **Perfil → Cambiar contraseña de acceso**
-  (pide la actual y una nueva de 6+ caracteres; se guarda con PBKDF2-SHA256). Si el envío
+  (pide la actual y una nueva de 8+ caracteres; se guarda con PBKDF2-SHA256). Si el envío
   está configurado, se manda un aviso por email a la dirección de la cuenta.
-- **No hay “olvidé mi contraseña” automático** todavía. Si un usuario la olvida, hoy hace
-  falta un reset administrativo manual sobre D1. Si vas a operar con muchos consultorios,
-  conviene agregar un flujo de recuperación por email usando el mismo canal de envío
-  (Resend).
+- En **/login → ¿Olvidaste tu contraseña?** el usuario ingresa su correo y recibe un link
+  a **/restablecer?token=...** válido por 1 hora y de un solo uso. La respuesta de la API
+  es siempre genérica para no revelar si el correo existe; el token se guarda hasheado
+  (SHA-256) en `password_reset_tokens` y pedir un link nuevo invalida los anteriores.
+  Al guardar la nueva contraseña (mínimo 8 caracteres) se invalida el link y se cierran
+  todas las sesiones abiertas de esa cuenta; el usuario vuelve al login con la nueva.
+  Las rutas públicas son `POST /api/auth/forgot-password`,
+  `GET /api/auth/password-reset?token=...` y `POST /api/auth/password-reset`, con rate
+  limit por IP igual que el resto de las rutas de autenticación. Si Resend no está
+  configurado o falla, la respuesta sigue siendo genérica y el token queda creado en D1
+  (el link se puede reenviar o entregar a mano desde soporte).
 
 ### 8.4 Google Calendar (sincronización directa opcional)
 
@@ -417,8 +425,8 @@ Los umbrales están en `src/core/clinic/subscriptionPlans.ts`
 (`TRIAL_WARNING_DAYS`, `MONTHLY_PLAN_WARNING_DAYS`, `MULTI_MONTH_PLAN_WARNING_DAYS`).
 
 Al vencer, el Worker pasa la cuenta a **solo lectura**: se permiten `GET` (consultar,
-exportar, descargar respaldo) y las rutas de login, logout, cambio de contraseña e
-informe de la transferencia; cualquier otra escritura devuelve `403` con código
+exportar, descargar respaldo) y las rutas de login, logout, cambio y recuperación de
+contraseña e informe de la transferencia; cualquier otra escritura devuelve `403` con código
 `SUBSCRIPTION_EXPIRED`. El dictado y el consumo de Groq quedan bloqueados. Al registrar
 una transferencia y activar el plan, la cuenta vuelve a escribir normalmente.
 

@@ -447,7 +447,7 @@ const initializedDbs = new WeakMap<object, string>();
  * Así cada isolate nuevo resuelve el estado del esquema con 2 lecturas baratas en D1
  * en lugar de re-ejecutar todo el DDL (26 tablas + PRAGMAs) en cada arranque en frío.
  */
-const SCHEMA_VERSION = '2026-12-23.1';
+const SCHEMA_VERSION = '2026-12-28.1';
 
 export async function ensureDatabaseReady(db: D1Database): Promise<void> {
   const dbKey = db as unknown as object;

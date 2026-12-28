@@ -365,6 +365,42 @@ export async function changeCloudflarePassword(input: {
   });
 }
 
+export interface PasswordResetInfo {
+  email: string;
+  fullName: string | null;
+  expiresAt: number;
+}
+
+export async function requestPasswordReset(email: string): Promise<string> {
+  const res = await apiRequest<{ ok: boolean; message?: string }>('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+  return (
+    res.message ||
+    'Si existe una cuenta con ese correo, te enviamos un link para restablecer tu contraseña.'
+  );
+}
+
+export async function fetchPasswordResetInfo(token: string): Promise<PasswordResetInfo> {
+  const res = await apiRequest<{ ok: boolean; reset: PasswordResetInfo }>(
+    `/api/auth/password-reset?token=${encodeURIComponent(token)}`,
+    { method: 'GET' }
+  );
+  return res.reset;
+}
+
+export async function resetPasswordWithCloudflare(input: {
+  token: string;
+  password: string;
+}): Promise<string> {
+  const res = await apiRequest<{ ok: boolean; message?: string }>('/api/auth/password-reset', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.message || 'Tu contraseña se actualizó. Ya podés iniciar sesión con la nueva.';
+}
+
 export async function fetchCloudflareBootstrap(): Promise<BootstrapResponse> {
   return apiRequest<BootstrapResponse>('/api/bootstrap', { method: 'GET' });
 }

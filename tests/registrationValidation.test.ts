@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
   evaluatePasswordStrength,
+  FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE,
+  FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE,
+  hasForgotPasswordFieldErrors,
   hasLoginFieldErrors,
   hasPasswordChangeFieldErrors,
+  hasPasswordResetFieldErrors,
   hasSignupFieldErrors,
   LOGIN_IDENTIFIER_REQUIRED_MESSAGE,
   LOGIN_PASSWORD_REQUIRED_MESSAGE,
   SIGNUP_MIN_PASSWORD_LENGTH,
   validateConfirmPassword,
+  validateForgotPasswordFields,
   validateFullName,
   validateLoginFields,
   validatePassword,
   validatePasswordChangeFields,
+  validatePasswordResetFields,
   validateSignupFields,
 } from '../src/core/auth/registrationValidation';
 
@@ -128,5 +134,39 @@ describe('Validación del alta por invitación', () => {
     expect(fuerte?.level).toBe('strong');
     expect(fuerte?.bars).toBe(3);
     expect(fuerte?.hint).toBeNull();
+  });
+
+  it('valida el correo en la solicitud de recuperación de contraseña', () => {
+    expect(validateForgotPasswordFields({ email: '' }).email).toBe(
+      FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE
+    );
+    expect(validateForgotPasswordFields({ email: '   ' }).email).toBe(
+      FORGOT_PASSWORD_EMAIL_REQUIRED_MESSAGE
+    );
+    expect(validateForgotPasswordFields({ email: 'sin-arroba' }).email).toBe(
+      FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE
+    );
+    expect(validateForgotPasswordFields({ email: 'dra@clinica.uy' })).toEqual({ email: null });
+    expect(hasForgotPasswordFieldErrors({ email: null })).toBe(false);
+    expect(hasForgotPasswordFieldErrors({ email: FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE })).toBe(
+      true
+    );
+  });
+
+  it('valida la nueva contraseña del link de recuperación con el patrón del alta', () => {
+    const errores = validatePasswordResetFields({
+      password: '1234567',
+      confirmPassword: 'otra',
+    });
+    expect(errores.password).toBe('La contraseña debe tener al menos 8 caracteres.');
+    expect(errores.confirmPassword).toBe('Las contraseñas no coinciden');
+    expect(hasPasswordResetFieldErrors(errores)).toBe(true);
+
+    const valido = validatePasswordResetFields({
+      password: 'NuevaClave123!',
+      confirmPassword: 'NuevaClave123!',
+    });
+    expect(valido).toEqual({ password: null, confirmPassword: null });
+    expect(hasPasswordResetFieldErrors(valido)).toBe(false);
   });
 });

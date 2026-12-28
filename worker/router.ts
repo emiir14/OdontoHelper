@@ -1,4 +1,8 @@
-import { SIGNUP_MIN_PASSWORD_LENGTH } from '../src/core/auth/registrationValidation.ts';
+import {
+  FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE,
+  isValidEmail,
+  SIGNUP_MIN_PASSWORD_LENGTH,
+} from '../src/core/auth/registrationValidation.ts';
 import {
   buildWorkspaceCalendarFeedIcs,
   isValidCalendarFeedToken,
@@ -107,6 +111,7 @@ import type { AuthenticatedContext, D1Database, WorkerEnv } from './types.ts';
 
 const SESSION_COOKIE_NAME = 'oh_session';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const GROQ_TRANSCRIPTION_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
 const MAX_GROQ_UPLOAD_BYTES = 24 * 1024 * 1024;
@@ -1787,6 +1792,8 @@ const WRITE_PATHS_ALLOWED_WHEN_EXPIRED = new Set([
   '/api/auth/demo',
   '/api/auth/logout',
   '/api/auth/change-password',
+  '/api/auth/forgot-password',
+  '/api/auth/password-reset',
   '/api/admin/invitations',
   // Permite informar la transferencia y reactivar el plan.
   '/api/subscriptions/transfer',
@@ -2080,6 +2087,179 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
         intendedCycle: row.intended_cycle,
         expiresAt: Number(row.expires_at),
       },
+    });
+  }
+
+  if (path === '/api/auth/forgot-password' && method === 'POST') {
+    const limited = await enforceAuthRateLimit(
+      env.DB,
+      request,
+      'forgot-password',
+      10,
+      15 * 60 * 1000,
+      'Demasiadas solicitudes de recuperación desde esta conexión. Esperá unos minutos antes de reintentar.'
+    );
+    if (limited) return limited;
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const email = (asOptStr(body.email) || '').toLowerCase();
+    if (!email || !isValidEmail(email)) {
+      return errorJson(FORGOT_PASSWORD_EMAIL_INVALID_MESSAGE);
+    }
+
+    const genericMessage =
+      'Si existe una cuenta con ese correo, te enviamos un link para restablecer tu contraseña. Revisá también la carpeta de spam.';
+    const user = await env.DB
+      .prepare(`SELECT id, email, full_name FROM users WHERE lower(email) = ? LIMIT 1`)
+      .bind(email)
+      .first<{ id: string; email: string; full_name: string | null }>();
+
+    if (user) {
+      const now = Date.now();
+      const token = generateOpaqueToken(32);
+      const tokenHash = await sha256Hex(token);
+      const expiresAt = now + PASSWORD_RESET_TTL_MS;
+      await env.DB
+        .prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`)
+        .bind(now, user.id)
+        .run();
+      await env.DB
+        .prepare(
+          `INSERT INTO password_reset_tokens
+             (id, user_id, token_hash, expires_at, used_at, created_at)
+           VALUES (?, ?, ?, ?, NULL, ?)`
+        )
+        .bind(generateRecordId('prst'), user.id, tokenHash, expiresAt, now)
+        .run();
+
+      const siteUrl = (env.SITE_URL || url.origin).replace(/\/+$/, '');
+      const resetUrl = `${siteUrl}/restablecer?token=${encodeURIComponent(token)}`;
+      try {
+        await sendTransactionalEmail(env, {
+          to: user.email,
+          subject: 'Restablecé tu contraseña de OdontoHelper',
+          text: [
+            `Hola${user.full_name ? ` ${user.full_name}` : ''}:`,
+            '',
+            'Recibimos una solicitud para restablecer la contraseña de tu cuenta en OdontoHelper.',
+            'Creá una nueva contraseña desde este link:',
+            resetUrl,
+            '',
+            'El link vence en 1 hora y se puede usar una sola vez.',
+            'Si no solicitaste este cambio, ignorá este mensaje: tu contraseña actual sigue funcionando.',
+          ].join('\n'),
+        });
+      } catch {
+        // La respuesta sigue siendo genérica para no filtrar si el correo existe.
+      }
+    }
+
+    return json({ ok: true, message: genericMessage });
+  }
+
+  if (path === '/api/auth/password-reset' && method === 'GET') {
+    const token = (url.searchParams.get('token') || '').trim();
+    if (!token) return errorJson('Falta el código de recuperación.');
+    const tokenHash = await sha256Hex(token);
+    const row = await env.DB
+      .prepare(
+        `SELECT u.email, u.full_name, t.expires_at, t.used_at
+         FROM password_reset_tokens t
+         INNER JOIN users u ON u.id = t.user_id
+         WHERE t.token_hash = ?
+         LIMIT 1`
+      )
+      .bind(tokenHash)
+      .first<{
+        email: string;
+        full_name: string | null;
+        expires_at: number;
+        used_at: number | null;
+      }>();
+    if (!row) return errorJson('El link de recuperación no es válido.', 404);
+    if (row.used_at) {
+      return errorJson('Este link de recuperación ya fue utilizado. Pedí uno nuevo.', 409);
+    }
+    if (Number(row.expires_at) < Date.now()) {
+      return errorJson('El link de recuperación venció. Pedí uno nuevo.', 410);
+    }
+    return json({
+      ok: true,
+      reset: {
+        email: row.email,
+        fullName: row.full_name,
+        expiresAt: Number(row.expires_at),
+      },
+    });
+  }
+
+  if (path === '/api/auth/password-reset' && method === 'POST') {
+    const limited = await enforceAuthRateLimit(
+      env.DB,
+      request,
+      'password-reset',
+      20,
+      15 * 60 * 1000,
+      'Demasiados intentos de recuperación desde esta conexión. Esperá unos minutos antes de reintentar.'
+    );
+    if (limited) return limited;
+    const body = await readJsonBody(request);
+    if (!body) return errorJson('Datos inválidos.');
+    const token = asOptStr(body.token) || '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!token) return errorJson('Falta el código de recuperación.');
+    if (password.length < SIGNUP_MIN_PASSWORD_LENGTH) {
+      return errorJson(
+        `La contraseña debe tener al menos ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres.`
+      );
+    }
+
+    const tokenHash = await sha256Hex(token);
+    const now = Date.now();
+    const row = await env.DB
+      .prepare(
+        `SELECT id, user_id, expires_at, used_at
+         FROM password_reset_tokens
+         WHERE token_hash = ?
+         LIMIT 1`
+      )
+      .bind(tokenHash)
+      .first<{
+        id: string;
+        user_id: string;
+        expires_at: number;
+        used_at: number | null;
+      }>();
+    if (!row) return errorJson('El link de recuperación no es válido.', 404);
+    if (row.used_at) {
+      return errorJson('Este link de recuperación ya fue utilizado. Pedí uno nuevo.', 409);
+    }
+    if (Number(row.expires_at) < now) {
+      return errorJson('El link de recuperación venció. Pedí uno nuevo.', 410);
+    }
+
+    const nextHash = await hashPassword(password);
+    const claim = await env.DB
+      .prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL`)
+      .bind(now, row.id)
+      .run();
+    if (Number(claim.meta?.changes || 0) !== 1) {
+      return errorJson('Este link de recuperación ya fue utilizado. Pedí uno nuevo.', 409);
+    }
+
+    await env.DB.batch([
+      env.DB
+        .prepare(`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`)
+        .bind(nextHash, now, row.user_id),
+      env.DB.prepare(`DELETE FROM auth_sessions WHERE user_id = ?`).bind(row.user_id),
+      env.DB
+        .prepare(`UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL`)
+        .bind(now, row.user_id),
+    ]);
+
+    return json({
+      ok: true,
+      message: 'Tu contraseña se actualizó. Ya podés iniciar sesión con la nueva.',
     });
   }
 
@@ -2465,8 +2645,10 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
     if (!body) return errorJson('Datos inválidos.');
     const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
-    if (newPassword.length < 6) {
-      return errorJson('La nueva contraseña debe tener al menos 6 caracteres.');
+    if (newPassword.length < SIGNUP_MIN_PASSWORD_LENGTH) {
+      return errorJson(
+        `La nueva contraseña debe tener al menos ${SIGNUP_MIN_PASSWORD_LENGTH} caracteres.`
+      );
     }
     const row = await env.DB
       .prepare(`SELECT password_hash FROM users WHERE id = ? LIMIT 1`)
