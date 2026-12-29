@@ -634,6 +634,57 @@ describe('Seguridad y operación del Worker', () => {
     expect(patchForeignPatient.status).toBe(403);
   });
 
+  it('limpia el error anterior de una sesión al pasar a un estado exitoso', async () => {
+    const owner = await createWorkspaceUser(env, {
+      email: 'sesion-error@clinica.uy',
+      fullName: 'Dra. Sesión',
+      clinicName: 'Consultorio Sesión',
+      password: 'password123',
+    });
+    const created = await callApi(env, '/api/sessions', {
+      method: 'POST',
+      token: owner.token,
+      body: { id: 'ses_error_clear', title: 'Consulta con error previo' },
+    });
+    expect(created.status).toBe(201);
+
+    const patchSession = async (body: Record<string, unknown>) => {
+      const res = await callApi(env, '/api/sessions/ses_error_clear', {
+        method: 'PATCH',
+        token: owner.token,
+        body,
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        session: { title: string; status: string; error?: string };
+      };
+    };
+
+    const failed = await patchSession({ status: 'error', error: 'prompt too long' });
+    expect(failed.session.status).toBe('error');
+    expect(failed.session.error).toBe('prompt too long');
+
+    const transcribing = await patchSession({ status: 'transcribing' });
+    expect(transcribing.session.status).toBe('transcribing');
+    expect(transcribing.session.error).toBeUndefined();
+
+    await patchSession({ status: 'error', error: 'fallo previo' });
+    const completed = await patchSession({ status: 'completed' });
+    expect(completed.session.status).toBe('completed');
+    expect(completed.session.error).toBeUndefined();
+
+    await patchSession({ status: 'error', error: 'fallo persistente' });
+    const renamed = await patchSession({ title: 'Renombrada sin cambiar estado' });
+    expect(renamed.session.title).toBe('Renombrada sin cambiar estado');
+    expect(renamed.session.error).toBe('fallo persistente');
+
+    const explicitlyFailed = await patchSession({
+      status: 'completed',
+      error: 'detalle explícito',
+    });
+    expect(explicitlyFailed.session.error).toBe('detalle explícito');
+  });
+
   it('expone un health check operativo sin datos sensibles', async () => {
     const health = await callApi(env, '/api/health');
     expect(health.status).toBe(200);

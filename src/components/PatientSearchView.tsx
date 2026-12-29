@@ -68,6 +68,10 @@ import {
 import { canMutateClinicalRecord } from '../core/clinic/referralExport';
 import { isPreviewablePatientFileMime } from '../core/clinical/patientFiles';
 import { normalizeFdiTooth } from '../core/clinical/fdi';
+import {
+  isAnamnesisDraftDirty,
+  isPhysicalExamDraftDirty,
+} from '../core/clinical/clinicalRecord';
 import { validateEvolutionFields } from '../core/clinic/evolutionValidation';
 import type { EvolutionFieldKey } from '../core/clinic/evolutionValidation';
 import { getRecordingQuotaStatusCopy } from '../core/clinic/subscriptionPlans';
@@ -499,12 +503,7 @@ export const PatientSearchView: React.FC = () => {
     const baseAllergies = selectedPatient.allergies || '';
     const baseMedHist = selectedPatient.medicalHistory || '';
     const baseMedDetail = selectedPatient.anamnesis?.medicationDetail || '';
-    if (
-      anamSaved?.data &&
-      (anamSaved.data.allergiesDraft !== baseAllergies ||
-        anamSaved.data.medicalHistoryDraft !== baseMedHist ||
-        anamSaved.data.medicationDetailDraft !== baseMedDetail)
-    ) {
+    if (anamSaved?.data && isAnamnesisDraftDirty(anamSaved.data, selectedPatient)) {
       setAllergiesDraft(anamSaved.data.allergiesDraft);
       setMedicalHistoryDraft(anamSaved.data.medicalHistoryDraft);
       setMedicationDetailDraft(anamSaved.data.medicationDetailDraft);
@@ -523,7 +522,7 @@ export const PatientSearchView: React.FC = () => {
     // 2. Physical Exam draft
     const physSaved = loadLocalDraft<PatientPhysicalExam>(`patient_search:physical:${patId}`);
     const basePhys = selectedPatient.physicalExam || {};
-    if (physSaved?.data && JSON.stringify(physSaved.data) !== JSON.stringify(basePhys)) {
+    if (physSaved?.data && isPhysicalExamDraftDirty(physSaved.data, basePhys)) {
       setPhysicalDraft(physSaved.data);
       setPhysicalDraftRestored(true);
       setPhysicalExamOpen(true);
@@ -579,10 +578,10 @@ export const PatientSearchView: React.FC = () => {
   useEffect(() => {
     if (!selectedPatient || draftPatInitRef.current !== selectedPatient.id) return;
     const patId = selectedPatient.id;
-    const isAnamDirty =
-      allergiesDraft !== (selectedPatient.allergies || '') ||
-      medicalHistoryDraft !== (selectedPatient.medicalHistory || '') ||
-      medicationDetailDraft !== (selectedPatient.anamnesis?.medicationDetail || '');
+    const isAnamDirty = isAnamnesisDraftDirty(
+      { allergiesDraft, medicalHistoryDraft, medicationDetailDraft },
+      selectedPatient
+    );
     if (isAnamDirty) {
       saveLocalDraft(`patient_search:anamnesis:${patId}`, {
         allergiesDraft,
@@ -601,8 +600,7 @@ export const PatientSearchView: React.FC = () => {
   useEffect(() => {
     if (!selectedPatient || draftPatInitRef.current !== selectedPatient.id) return;
     const patId = selectedPatient.id;
-    const isPhysDirty =
-      JSON.stringify(physicalDraft) !== JSON.stringify(selectedPatient.physicalExam || {});
+    const isPhysDirty = isPhysicalExamDraftDirty(physicalDraft, selectedPatient.physicalExam);
     if (isPhysDirty) {
       saveLocalDraft(`patient_search:physical:${patId}`, physicalDraft);
       setDraftDirty(`patient_physical:${patId}`, `Examen físico de ${selectedPatient.fullName}`);
@@ -1018,15 +1016,23 @@ export const PatientSearchView: React.FC = () => {
 
   const handleSaveAnamnesisDetails = async () => {
     if (!selectedPatient) return;
+    const trimmedAllergies = allergiesDraft.trim();
+    const trimmedMedicalHistory = medicalHistoryDraft.trim();
+    const trimmedMedicationDetail = medicationDetailDraft.trim();
     await updatePatient(selectedPatient.id, {
-      allergies: allergiesDraft.trim() || undefined,
-      medicalHistory: medicalHistoryDraft.trim() || undefined,
+      // Enviar '' (no undefined) para que el PATCH borre el campo en D1:
+      // JSON.stringify omite undefined y el Worker conservaría el valor viejo.
+      allergies: trimmedAllergies,
+      medicalHistory: trimmedMedicalHistory,
       anamnesis: {
         ...(selectedPatient.anamnesis || {}),
-        medicationDetail: medicationDetailDraft.trim() || undefined,
+        medicationDetail: trimmedMedicationDetail || undefined,
         updatedAt: Date.now(),
       },
     });
+    setAllergiesDraft(trimmedAllergies);
+    setMedicalHistoryDraft(trimmedMedicalHistory);
+    setMedicationDetailDraft(trimmedMedicationDetail);
     clearLocalDraft(`patient_search:anamnesis:${selectedPatient.id}`);
     setDraftDirty(`patient_anamnesis:${selectedPatient.id}`, null);
     setAnamnesisDraftRestored(false);

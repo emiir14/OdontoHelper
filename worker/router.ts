@@ -3879,6 +3879,13 @@ export async function handleWorkerRequest(request: Request, env: WorkerEnv): Pro
       if (!body) return errorJson('Datos inválidos.');
       const curr = mapSessionRow(existingRow);
       const merged = { ...curr, ...body, id, workspaceId: wsId, updatedAt: Date.now() };
+      // Al salir de un estado de error sin mandar un error explícito, limpiamos
+      // el mensaje anterior para no arrastrarlo a una sesión ya transcrita.
+      const nextStatus = typeof body.status === 'string' ? body.status : undefined;
+      const hasExplicitError = Object.prototype.hasOwnProperty.call(body, 'error');
+      if (nextStatus && nextStatus !== 'error' && !hasExplicitError) {
+        merged.error = undefined;
+      }
       await env.DB
         .prepare(
           `UPDATE sessions SET

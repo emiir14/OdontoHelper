@@ -144,3 +144,44 @@ export function buildPatientFieldsFromClinicalNote(
 export function clinicalNotePatientName(note: ClinicalNote, session: Session): string {
   return (note.patient?.fullName || session.reference || '').trim();
 }
+
+const PHYSICAL_EXAM_TEXT_FIELDS = [
+  'bloodPressure',
+  'mucosa',
+  'lymphNodes',
+  'tmj',
+  'occlusion',
+  'oralHygiene',
+  'observations',
+] as const;
+
+/**
+ * Compara solo los campos editables del examen físico. `updatedAt` es
+ * metadata del guardado y no debe marcar el borrador como pendiente.
+ */
+export function isPhysicalExamDraftDirty(
+  draft: PatientPhysicalExam | undefined,
+  saved: PatientPhysicalExam | undefined
+): boolean {
+  return PHYSICAL_EXAM_TEXT_FIELDS.some(
+    (key) => (draft?.[key] || '') !== (saved?.[key] || '')
+  );
+}
+
+export interface PatientAnamnesisDraftFields {
+  allergiesDraft: string;
+  medicalHistoryDraft: string;
+  medicationDetailDraft: string;
+}
+
+/** Compara los campos editables de anamnesis contra lo persistido. */
+export function isAnamnesisDraftDirty(
+  draft: PatientAnamnesisDraftFields,
+  saved: Pick<Patient, 'allergies' | 'medicalHistory' | 'anamnesis'>
+): boolean {
+  return (
+    draft.allergiesDraft !== (saved.allergies || '') ||
+    draft.medicalHistoryDraft !== (saved.medicalHistory || '') ||
+    draft.medicationDetailDraft !== (saved.anamnesis?.medicationDetail || '')
+  );
+}

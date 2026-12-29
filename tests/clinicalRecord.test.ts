@@ -3,6 +3,8 @@ import {
   buildPatientFieldsFromClinicalNote,
   clinicalNotePatientName,
   findPatientForClinicalNote,
+  isAnamnesisDraftDirty,
+  isPhysicalExamDraftDirty,
 } from '../src/core/clinical/clinicalRecord';
 import {
   buildDraftClinicalNote,
@@ -295,5 +297,56 @@ describe('Ficha clínica odontológica (Uruguay)', () => {
     expect(meta.maritalStatus).toBe('Casada');
     expect(meta.emergencyContactName).toBe('Juan Gómez');
     expect(meta.emergencyContactPhone).toBe('098 123 456');
+  });
+
+  it('no marca el examen físico como pendiente por updatedAt ni por campos vacíos', () => {
+    expect(
+      isPhysicalExamDraftDirty(
+        { bloodPressure: '120/80 mmHg', observations: 'Sin hallazgos', updatedAt: 1 },
+        { observations: 'Sin hallazgos', bloodPressure: '120/80 mmHg', updatedAt: 99 }
+      )
+    ).toBe(false);
+    expect(isPhysicalExamDraftDirty({ bloodPressure: '' }, {})).toBe(false);
+    expect(isPhysicalExamDraftDirty({}, { bloodPressure: '120/80 mmHg' })).toBe(true);
+    expect(
+      isPhysicalExamDraftDirty(
+        { bloodPressure: '120/80 mmHg' },
+        { bloodPressure: '130/85 mmHg' }
+      )
+    ).toBe(true);
+  });
+
+  it('detecta cambios reales en el borrador de anamnesis y no los datos ya guardados', () => {
+    const saved = {
+      allergies: 'Penicilina',
+      medicalHistory: 'HTA controlada',
+      anamnesis: { medicationDetail: 'Losartán 50 mg' },
+    };
+    expect(
+      isAnamnesisDraftDirty(
+        {
+          allergiesDraft: 'Penicilina',
+          medicalHistoryDraft: 'HTA controlada',
+          medicationDetailDraft: 'Losartán 50 mg',
+        },
+        saved
+      )
+    ).toBe(false);
+    expect(
+      isAnamnesisDraftDirty(
+        {
+          allergiesDraft: 'Penicilina ',
+          medicalHistoryDraft: 'HTA controlada',
+          medicationDetailDraft: 'Losartán 50 mg',
+        },
+        saved
+      )
+    ).toBe(true);
+    expect(
+      isAnamnesisDraftDirty(
+        { allergiesDraft: '', medicalHistoryDraft: '', medicationDetailDraft: '' },
+        { allergies: undefined, medicalHistory: undefined }
+      )
+    ).toBe(false);
   });
 });
