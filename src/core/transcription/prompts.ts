@@ -1,5 +1,5 @@
 import { TranscriptionMode } from '../types';
-import { clampGroqPrompt, GROQ_PROMPT_MAX_CHARS } from './groq/groqAudio';
+import { clampGroqPrompt, GROQ_PROMPT_MAX_BYTES } from './groq/groqAudio';
 
 /**
  * Whisper Prompts for OdontoHelper
@@ -19,7 +19,8 @@ const CLINICAL_WHISPER_INITIAL_PROMPT =
  */
 export function buildSegmentPrompt(_mode: TranscriptionMode = 'dental', previousText?: string): string {
   const basePrompt = clampGroqPrompt(CLINICAL_WHISPER_INITIAL_PROMPT);
-  if (basePrompt.length >= GROQ_PROMPT_MAX_CHARS) {
+  const baseBytes = new TextEncoder().encode(basePrompt).length;
+  if (baseBytes >= GROQ_PROMPT_MAX_BYTES) {
     return basePrompt;
   }
 
@@ -28,17 +29,14 @@ export function buildSegmentPrompt(_mode: TranscriptionMode = 'dental', previous
     return basePrompt;
   }
 
-  // Keep the last ~150 characters of previous transcribed text to preserve rolling context,
-  // but never exceed Groq's 896-character prompt limit.
-  const available = Math.max(0, GROQ_PROMPT_MAX_CHARS - basePrompt.length - 1);
-  const tailBudget = Math.min(150, available);
+  // Keep the tail of previous transcribed text to preserve rolling context,
+  // but never exceed Groq's 896-byte UTF-8 prompt limit.
+  const availableBytes = Math.max(0, GROQ_PROMPT_MAX_BYTES - baseBytes - 1);
+  const tailBudget = Math.min(150, availableBytes);
   if (tailBudget <= 0) {
     return basePrompt;
   }
-  const rollingTail =
-    trimmedPrev.length > tailBudget
-      ? trimmedPrev.slice(-tailBudget).replace(/^\S*\s+/, '')
-      : trimmedPrev;
+  const rollingTail = clampGroqPrompt(trimmedPrev, tailBudget);
   if (!rollingTail) {
     return basePrompt;
   }

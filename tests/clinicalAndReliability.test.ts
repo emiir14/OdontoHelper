@@ -160,14 +160,15 @@ describe('Clinical FDI Parser & Structured Note Builder', () => {
   it('builds clinical dental rolling prompts cleanly and formats clean plain text without timestamps', async () => {
     const { buildSegmentPrompt } = await import('../src/core/transcription/prompts');
 
+    const encoder = new TextEncoder();
     const dentalPrompt = buildSegmentPrompt('dental', 'Pieza 3.6 con caries profunda.');
     expect(dentalPrompt).toContain('odontológica');
     expect(dentalPrompt).toContain('endodoncia');
     expect(dentalPrompt).toContain('Pieza 3.6 con caries profunda.');
-    expect(dentalPrompt.length).toBeLessThanOrEqual(896);
+    expect(encoder.encode(dentalPrompt).length).toBeLessThanOrEqual(896);
 
     const longPrompt = buildSegmentPrompt('dental', 'Antecedente extenso '.repeat(60) + 'Pieza 4.6 con pulpitis irreversible.');
-    expect(longPrompt.length).toBeLessThanOrEqual(896);
+    expect(encoder.encode(longPrompt).length).toBeLessThanOrEqual(896);
     expect(longPrompt).toContain('Pieza 4.6 con pulpitis irreversible.');
 
     const clean = ExportFormatter.toCleanPlainText([

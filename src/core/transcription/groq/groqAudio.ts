@@ -10,19 +10,29 @@
 export const GROQ_SAMPLE_RATE = 16000;
 /** 10 minutos de WAV 16 kHz mono ≈ 19,2 MB, por debajo del límite de 25 MB. */
 export const GROQ_MAX_CHUNK_SECONDS = 600;
-/** Groq rechaza el prompt de Whisper si supera los 896 caracteres. */
-export const GROQ_PROMPT_MAX_CHARS = 896;
+/** Groq limita el prompt de Whisper a 896 bytes UTF-8 (no caracteres). */
+export const GROQ_PROMPT_MAX_BYTES = 896;
+/** Alias histórico; el límite real se mide en bytes UTF-8. */
+export const GROQ_PROMPT_MAX_CHARS = GROQ_PROMPT_MAX_BYTES;
 
 /**
- * Recorta el prompt al límite de Groq conservando el final (contexto rodante).
+ * Recorta el prompt al límite de Groq (bytes UTF-8) conservando el final
+ * (contexto rodante) y sin partir caracteres multibyte.
  */
 export function clampGroqPrompt(
   prompt: string,
-  maxChars: number = GROQ_PROMPT_MAX_CHARS
+  maxBytes: number = GROQ_PROMPT_MAX_BYTES
 ): string {
   const trimmed = prompt.trim();
-  if (trimmed.length <= maxChars) return trimmed;
-  return trimmed.slice(-Math.max(0, maxChars)).trimStart();
+  if (maxBytes <= 0) return '';
+  const encoded = new TextEncoder().encode(trimmed);
+  if (encoded.length <= maxBytes) return trimmed;
+  let start = encoded.length - maxBytes;
+  // Avanzar hasta el siguiente carácter UTF-8 completo (no iniciar en 10xxxxxx).
+  while (start < encoded.length && (encoded[start] & 0xc0) === 0x80) {
+    start++;
+  }
+  return new TextDecoder().decode(encoded.subarray(start)).trimStart();
 }
 
 /**

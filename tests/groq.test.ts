@@ -79,12 +79,15 @@ function concat(parts: Float32Array[]): Float32Array {
 }
 
 describe('groqAudio', () => {
-  it('limita el prompt de Whisper a 896 caracteres conservando el final', () => {
+  it('limita el prompt de Whisper a 896 bytes UTF-8 conservando el final', () => {
     expect(GROQ_PROMPT_MAX_CHARS).toBe(896);
-    const longPrompt = `${'contexto inicial '.repeat(100)}contexto clínico final`;
+    const encoder = new TextEncoder();
+    const longPrompt = `${'contexto clínico inicial '.repeat(100)}última frase con acentuación`;
     const clamped = clampGroqPrompt(longPrompt);
-    expect(clamped.length).toBeLessThanOrEqual(GROQ_PROMPT_MAX_CHARS);
-    expect(clamped.endsWith('contexto clínico final')).toBe(true);
+    expect(encoder.encode(clamped).length).toBeLessThanOrEqual(GROQ_PROMPT_MAX_CHARS);
+    expect(clamped.endsWith('última frase con acentuación')).toBe(true);
+    // No debe dejar caracteres de reemplazo al cortar en medio de un multibyte.
+    expect(clamped).not.toContain('\uFFFD');
     expect(clampGroqPrompt('  prompt corto  ')).toBe('prompt corto');
   });
 
