@@ -36,6 +36,7 @@ import {
   treatmentPlanRepo,
   useAppStore,
 } from '../src/store/useAppStore';
+import { sharedPatientShareRepo } from '../src/adapters/repositoryRegistry';
 import { mapSettingsRow } from '../worker/mappers';
 import { SEED_PATIENTS, SEED_PROVIDERS } from '../worker/seed';
 import { REPORT_DEFINITIONS, buildReportData } from '../src/core/clinic/reportEngine';
@@ -472,6 +473,33 @@ describe('OdontoHelper Clinic Workflows (Personal Profile, Evolution, Budget -> 
     vi.spyOn(useAppStore.getState(), 'loadEmrData').mockResolvedValue(undefined);
     vi.spyOn(activityRepo, 'add').mockResolvedValue(undefined);
     vi.spyOn(activityRepo, 'getAll').mockResolvedValue([]);
+  });
+
+  it('usa el id y el token de derivación devueltos por el servidor al crear el enlace', async () => {
+    const createSpy = vi.spyOn(sharedPatientShareRepo, 'create').mockResolvedValue({
+      id: 'share_servidor_1',
+      ownerWorkspaceId: 'ws_test',
+      ownerName: 'Dr. Marcos',
+      patientId: 'pat_1',
+      patientNameSnapshot: 'Lucía Fernández',
+      inviteToken: 'token_servidor_real',
+      referralNote: 'Interconsulta',
+      status: 'pending',
+      createdAt: 100,
+      updatedAt: 100,
+    });
+
+    const created = await useAppStore
+      .getState()
+      .createPatientShareInvite('pat_1', 'Interconsulta');
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(created?.id).toBe('share_servidor_1');
+    expect(created?.inviteToken).toBe('token_servidor_real');
+    const stored = useAppStore.getState().patientShares;
+    expect(stored).toHaveLength(1);
+    expect(stored[0].id).toBe('share_servidor_1');
+    expect(stored[0].inviteToken).toBe('token_servidor_real');
   });
 
   it('creates clinical evolution entry attributed to active personal practitioner', async () => {

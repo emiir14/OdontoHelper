@@ -4430,18 +4430,23 @@ export const useAppStore = create<AppState>((set, get) => {
     };
 
     try {
-      await patientShareRepo.create(share);
+      // El Worker genera el id y el token definitivos: el enlace que se
+      // muestra al usuario debe usar el token persistido, no el optimista.
+      const persisted = (await patientShareRepo.create(share)) || share;
       set((s) => ({
-        patientShares: [share, ...s.patientShares],
+        patientShares: [
+          persisted,
+          ...s.patientShares.filter((item) => item.id !== persisted.id),
+        ],
       }));
       await get().logActivity(
         'created',
         'share',
         `Enlace único creado para compartir ficha de ${patient.fullName}`,
-        share.id
+        persisted.id
       );
       get().showToast('Enlace único generado para compartir por WhatsApp', 'success');
-      return share;
+      return persisted;
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'No se pudo generar el enlace de derivación.';
