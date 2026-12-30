@@ -991,7 +991,15 @@ export const SharePatientModal: React.FC<SharePatientModalProps> = ({ patient, o
                                       confirmText: isAccepted ? 'Desvincular' : 'Revocar',
                                       cancelText: 'Cancelar',
                                       isDestructive: true,
-                                      onConfirm: () => unlinkPatientShare(share.id),
+                                      onConfirm: async () => {
+                                        await unlinkPatientShare(share.id);
+                                        setLatestGeneratedShare((prev) =>
+                                          prev && prev.id === share.id ? null : prev
+                                        );
+                                        setCopiedInviteId((prev) =>
+                                          prev === share.id ? null : prev
+                                        );
+                                      },
                                     })
                                   }
                                 >
